@@ -32,7 +32,7 @@
   let sortKey = $state<SortKey>("startedAt");
   let sortDir = $state<"asc" | "desc">("desc");
   let page = $state(1);
-  let pageSize = $state(25);
+  let pageSize = $state(20);
 
   let expanded = $state<Record<string, boolean>>({});
   const LOG_DELETED_TIP = "Original log file was removed; data kept in local database";
@@ -240,7 +240,7 @@
   </div>
   <nav class="pagination" aria-label="Session pages">
     <label>Rows per page <select bind:value={pageSize} onchange={() => (page = 1)} aria-label="Rows per page">
-      {#each [10, 25, 50, 100] as size}<option value={size}>{size}</option>{/each}
+      {#each [10, 20, 25, 50, 100] as size}<option value={size}>{size}</option>{/each}
     </select></label>
     <button class="icon" title="Previous page" aria-label="Previous page" disabled={currentPage === 1} onclick={() => page--}>‹</button>
     <span>Page {currentPage} of {pageCount}</span>

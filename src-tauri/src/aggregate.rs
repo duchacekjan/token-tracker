@@ -181,10 +181,9 @@ pub fn summarize_group(g: &SessionGroup, prices: &PriceTable) -> SessionSummary 
         .or(g.transcripts.first())
         .map(|s| s.file_path.clone())
         .unwrap_or_default();
-    let project = match main {
-        Some(m) => m.project.clone(),
-        None => g.transcripts.iter().find_map(|s| s.project.clone()),
-    };
+    let project = main
+        .and_then(|m| m.project.clone())
+        .or_else(|| g.transcripts.iter().find_map(|s| s.project.clone()));
     let mut models: BTreeSet<String> = BTreeSet::new();
     let mut unpriced: BTreeSet<String> = BTreeSet::new();
     let mut usage = TokenUsage::default();
@@ -535,6 +534,27 @@ mod tests {
         assert_eq!(sum.file_path, "a-path");
         assert_eq!(sum.project.as_deref(), Some("pa"));
         assert_eq!(sum.subagent_count, 2);
+    }
+
+    #[test]
+    fn group_project_prefers_main_and_falls_back_to_subagent() {
+        let mut main = main_s("s", "main", vec![turn(M, None, 0, 1)]);
+        let mut worker = sub("s", "worker", "a", vec![turn(M, None, 1, 1)]);
+        worker.project = Some("worker-project".into());
+        let prices = table();
+
+        let groups = group(vec![worker.clone(), main.clone()]);
+        assert_eq!(
+            summarize_group(&groups[0], &prices).project.as_deref(),
+            Some("proj")
+        );
+
+        main.project = None;
+        let groups = group(vec![worker, main]);
+        assert_eq!(
+            detail_group(&groups[0], &prices).summary.project.as_deref(),
+            Some("worker-project")
+        );
     }
 
     #[test]

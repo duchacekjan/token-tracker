@@ -134,7 +134,7 @@ button:focus-visible {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 14px 16px 24px;
+  padding: 14px 16px 16px;
 }
 
 .toolbar {
