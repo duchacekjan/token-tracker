@@ -11,7 +11,7 @@
   },
   "app": {
     "windows": [
-      { "title": "Token Tracker", "width": 1100, "height": 873 }
+      { "title": "Token Tracker", "width": 1100, "height": 900 }
     ],
     "security": { "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost",
       "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost ws://localhost:1420 http://localhost:1420" }
