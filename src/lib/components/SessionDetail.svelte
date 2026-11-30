@@ -94,8 +94,13 @@
       {/if}
     </div>
   </div>
-  <div class="card full">
-    <div class="label">Session id</div><div class="value small mono">{s.id}</div>
+  <div class="identity-fields">
+    <div class="card">
+      <div class="label">Session id</div><div class="value small mono">{s.id}</div>
+    </div>
+    <div class="card">
+      <div class="label">Project</div><div class="value small">{s.project ? projectName(s.project) : "-"}</div>
+    </div>
   </div>
   <div class="card full">
     <div class="label">File</div>
@@ -228,3 +233,12 @@
     </table>
   </div>
 {/if}
+
+<style>
+  .identity-fields {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 10px;
+  }
+</style>
