@@ -1,5 +1,6 @@
 <script lang="ts">
   import "./app.css";
+  import { version } from "../package.json";
   import { getDbWarning, listSessions } from "./lib/api";
   import type { SessionFilter, SessionSummary } from "./lib/types";
   import { applyFilter, defaultFilter } from "./lib/filters";
@@ -46,6 +47,7 @@
 <div class="app">
   <header class="topbar">
     <h1>Token Tracker</h1>
+    <span class="muted">v{version}</span>
     <button
       class="icon"
       title="Settings"
