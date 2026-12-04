@@ -109,12 +109,11 @@
   const currentPage = $derived(Math.min(page, pageCount));
   const pageSessions = $derived(sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize));
   const harnesses = $derived.by(() => {
-    const groups = new Map<Source, { source: Source; tokens: number; cost: number; priced: number; incomplete: boolean }>();
+    const groups = new Map<Source, { source: Source; tokens: number; cost: number; priced: number }>();
     for (const s of sessions) {
-      const group = groups.get(s.source) ?? { source: s.source, tokens: 0, cost: 0, priced: 0, incomplete: false };
+      const group = groups.get(s.source) ?? { source: s.source, tokens: 0, cost: 0, priced: 0 };
       group.tokens += sessionTotal(s);
       if (s.costUsd != null) { group.cost += s.costUsd; group.priced++; }
-      if (s.costUsd == null || s.unpricedModels.length) group.incomplete = true;
       groups.set(s.source, group);
     }
     const total = [...groups.values()].reduce((sum, group) => sum + group.tokens, 0);
@@ -265,9 +264,9 @@
     <div class="harness-breakdown">
       <button class="harness-pie" style:background={pieBackground} aria-label="Harness breakdown by tokens" aria-describedby="harness-tooltip"></button>
       <div class="harness-tooltip" id="harness-tooltip" role="tooltip">
-        <strong>Harness breakdown by tokens</strong>
+        <strong>By harness</strong>
         {#each harnesses as h (h.source)}
-          <div class="harness-line"><span class="dot" style:background="var(--{h.source})"></span><span>{SOURCE_LABEL[h.source]}</span><span>{fmtInt(h.tokens)} tokens · {fmtUsd(h.priced ? h.cost : null)}{h.incomplete && h.priced ? ' partial' : ''} · {h.share.toFixed(1)}%</span></div>
+          <div class="harness-line"><span class="dot" style:background="var(--{h.source})"></span><span>{SOURCE_LABEL[h.source]}</span><span>{fmtCompact(h.tokens)} tokens · {fmtUsd(h.priced ? h.cost : null)} · {h.share.toFixed(1)}%</span></div>
         {:else}
           <div>No matching sessions</div>
         {/each}
