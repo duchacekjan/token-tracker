@@ -252,25 +252,31 @@ fn antigravity_windows(snapshot: &Value, now: DateTime<Utc>) -> Vec<QuotaWindow>
             if !(0.0..=1.0).contains(&remaining) {
                 return None;
             }
-            let reset = match bucket.get("reset_time") {
-                Some(Value::String(value)) => Some(
-                    DateTime::parse_from_rfc3339(value)
-                        .ok()?
-                        .with_timezone(&Utc),
-                ),
-                Some(Value::Null) | None => match bucket.get("reset_in_seconds") {
-                    Some(Value::Number(value)) => {
-                        let seconds = value.as_i64().filter(|seconds| *seconds >= 0)?;
-                        Some(
-                            observed_at
-                                .checked_add_signed(chrono::Duration::try_seconds(seconds)?)?,
-                        )
-                    }
-                    Some(Value::Null) | None => None,
+            let reset =
+                match bucket.get("reset_time") {
+                    Some(Value::String(value)) => Some(
+                        DateTime::parse_from_rfc3339(value)
+                            .ok()?
+                            .with_timezone(&Utc),
+                    ),
+                    Some(Value::Null) | None => match bucket.get("reset_in_seconds") {
+                        Some(Value::Number(value)) => {
+                            let seconds = value
+                                .as_f64()
+                                .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)?;
+                            let millis = (seconds * 1000.0).ceil();
+                            if millis > i64::MAX as f64 {
+                                return None;
+                            }
+                            Some(observed_at.checked_add_signed(
+                                chrono::Duration::try_milliseconds(millis as i64)?,
+                            )?)
+                        }
+                        Some(Value::Null) | None => None,
+                        _ => return None,
+                    },
                     _ => return None,
-                },
-                _ => return None,
-            };
+                };
             if reset.is_some_and(|reset| reset <= now) {
                 return None;
             }
@@ -789,7 +795,7 @@ mod tests {
             .with_timezone(&Utc);
         let snapshot = json!({"observedAt":"2026-07-01T12:00:00Z", "quota": {
             "gemini-weekly":{"remaining_fraction":0.75,"reset_time":"2026-07-06T07:50:32Z","reset_in_seconds":1},
-            "gemini-session":{"remaining_fraction":0.2,"reset_in_seconds":3600},
+            "gemini-session":{"remaining_fraction":0.2,"reset_in_seconds":3600.125},
             "gemini-other":{"remaining_fraction":1.0}
         }});
         let windows = antigravity_windows(&snapshot, now);
@@ -802,7 +808,10 @@ mod tests {
         );
         let session = windows.iter().find(|w| w.label == "Session").unwrap();
         assert_eq!(session.used_percent, 80.0);
-        assert_eq!(session.resets_at.unwrap(), now + chrono::Duration::hours(1));
+        assert_eq!(
+            session.resets_at.unwrap(),
+            now + chrono::Duration::milliseconds(3_600_125)
+        );
         assert!(weekly.detail.as_deref().unwrap().contains("gemini-weekly"));
         assert!(windows.iter().all(|w| w.harness == Source::Antigravity));
     }

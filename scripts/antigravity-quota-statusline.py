@@ -23,6 +23,8 @@ def save_snapshot(payload, output_path=OUTPUT_PATH):
         return False
 
     quota = {}
+    has_readable_fraction = False
+    now = datetime.now(timezone.utc)
     for bucket_id, bucket in payload["quota"].items():
         if not isinstance(bucket_id, str) or not bucket_id or not isinstance(bucket, dict):
             continue
@@ -43,12 +45,27 @@ def save_snapshot(payload, output_path=OUTPUT_PATH):
         if isinstance(bucket.get("disabled"), bool):
             entry["disabled"] = bucket["disabled"]
         quota[bucket_id] = entry
+        bucket_name = bucket_id.lower()
+        known_window = any(marker in bucket_name for marker in ("weekly", "session", "5h", "five-hour", "five_hour"))
+        if "remaining_fraction" not in entry or bucket.get("disabled") is True or not known_window:
+            continue
+        reset_time = bucket.get("reset_time")
+        if reset_time is not None:
+            try:
+                parsed_reset = datetime.fromisoformat(reset_time.replace("Z", "+00:00"))
+                if parsed_reset.tzinfo is None or parsed_reset <= now:
+                    continue
+            except (ValueError, TypeError, AttributeError):
+                continue
+        elif seconds is not None and (not number(seconds) or seconds <= 0):
+            continue
+        has_readable_fraction = True
 
-    if not quota:
+    if not has_readable_fraction:
         return False
 
     snapshot = {
-        "observedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "observedAt": now.isoformat().replace("+00:00", "Z"),
         "quota": quota,
     }
     output_path = Path(output_path)
