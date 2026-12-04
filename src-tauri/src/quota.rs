@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -30,7 +31,20 @@ fn duration_label(minutes: u64) -> String {
     }
 }
 
+const MAX_SNAPSHOT_AGE: chrono::Duration = chrono::Duration::minutes(15);
+
 fn codex_windows(limits: &Value, timestamp: DateTime<Utc>, now: DateTime<Utc>) -> Vec<QuotaWindow> {
+    if timestamp > now + chrono::Duration::minutes(1) || now - timestamp > MAX_SNAPSHOT_AGE {
+        return Vec::new();
+    }
+    let name = limits["limit_name"]
+        .as_str()
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            limits["limit_id"]
+                .as_str()
+                .filter(|id| !id.is_empty() && *id != "codex")
+        });
     if ["primary", "secondary"].iter().any(|key| {
         limits[*key]["resets_at"]
             .as_i64()
@@ -50,7 +64,8 @@ fn codex_windows(limits: &Value, timestamp: DateTime<Utc>, now: DateTime<Utc>) -
             Some(QuotaWindow {
                 harness: Source::Codex,
                 label: format!(
-                    "{} · cached {}",
+                    "{}{} · cached {}",
+                    name.map(|name| format!("{name} · ")).unwrap_or_default(),
                     duration_label(window["window_minutes"].as_u64().unwrap_or(0)),
                     timestamp.format("%Y-%m-%d %H:%M UTC")
                 ),
@@ -61,7 +76,20 @@ fn codex_windows(limits: &Value, timestamp: DateTime<Utc>, now: DateTime<Utc>) -
         .collect()
 }
 
-fn local_codex(dirs: &[PathBuf]) -> Vec<QuotaWindow> {
+fn codex_bucket_key(limits: &Value) -> String {
+    limits["limit_id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .or_else(|| {
+            limits["limit_name"]
+                .as_str()
+                .filter(|name| !name.is_empty())
+        })
+        .unwrap_or("codex")
+        .to_string()
+}
+
+fn local_codex(dirs: &[PathBuf]) -> (BTreeMap<String, Vec<QuotaWindow>>, bool) {
     let mut files: Vec<_> = discovery::find_jsonl(dirs)
         .into_iter()
         .filter_map(|path| {
@@ -70,7 +98,7 @@ fn local_codex(dirs: &[PathBuf]) -> Vec<QuotaWindow> {
         })
         .collect();
     files.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-    let mut latest: Option<(DateTime<Utc>, Vec<QuotaWindow>)> = None;
+    let mut latest: BTreeMap<String, (DateTime<Utc>, Value)> = BTreeMap::new();
     for (_, path) in files.into_iter().take(32) {
         let Ok(mut file) = std::fs::File::open(path) else {
             continue;
@@ -104,19 +132,31 @@ fn local_codex(dirs: &[PathBuf]) -> Vec<QuotaWindow> {
             else {
                 continue;
             };
-            if latest
-                .as_ref()
-                .is_some_and(|(previous, _)| timestamp <= *previous)
-            {
+            let limits = &event["payload"]["rate_limits"];
+            if !limits.is_object() {
                 continue;
             }
-            let windows = codex_windows(&event["payload"]["rate_limits"], timestamp, Utc::now());
-            if event["payload"]["rate_limits"].is_object() {
-                latest = Some((timestamp, windows));
+            let key = codex_bucket_key(limits);
+            if latest
+                .get(&key)
+                .is_none_or(|(previous, _)| timestamp > *previous)
+            {
+                latest.insert(key, (timestamp, limits.clone()));
             }
         }
     }
-    latest.map(|(_, windows)| windows).unwrap_or_default()
+    let mut buckets = BTreeMap::new();
+    let mut needs_live = latest.is_empty();
+    let now = Utc::now();
+    for (key, (timestamp, limits)) in latest {
+        let windows = codex_windows(&limits, timestamp, now);
+        if windows.is_empty() {
+            needs_live = true;
+        } else {
+            buckets.insert(key, windows);
+        }
+    }
+    (buckets, needs_live)
 }
 
 fn credential_json(path: &Path) -> Option<Value> {
@@ -234,21 +274,21 @@ async fn claude_usage(client: &reqwest::Client, token: Option<String>) -> Vec<Qu
         .unwrap_or_default()
 }
 
-async fn codex_usage(client: &reqwest::Client) -> Vec<QuotaWindow> {
+async fn codex_usage(client: &reqwest::Client) -> BTreeMap<String, Vec<QuotaWindow>> {
     let Some(home) = std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|p| p.join(".codex")))
     else {
-        return vec![];
+        return BTreeMap::new();
     };
     let Some(auth) = credential_json(&home.join("auth.json")) else {
-        return vec![];
+        return BTreeMap::new();
     };
     let (Some(token), Some(account)) = (
         auth["tokens"]["access_token"].as_str(),
         auth["tokens"]["account_id"].as_str(),
     ) else {
-        return vec![];
+        return BTreeMap::new();
     };
     let Ok(response) = client
         .get("https://chatgpt.com/backend-api/wham/usage")
@@ -259,18 +299,43 @@ async fn codex_usage(client: &reqwest::Client) -> Vec<QuotaWindow> {
         .send()
         .await
     else {
-        return vec![];
+        return BTreeMap::new();
     };
     if !response.status().is_success() {
-        return vec![];
+        return BTreeMap::new();
     }
     let Ok(value) = response.json::<Value>().await else {
-        return vec![];
+        return BTreeMap::new();
     };
+    codex_live_buckets(&value)
+}
+
+fn codex_live_buckets(value: &Value) -> BTreeMap<String, Vec<QuotaWindow>> {
+    let mut buckets = BTreeMap::new();
+    let default = codex_live_windows(&value["rate_limit"], None);
+    if !default.is_empty() {
+        buckets.insert("codex".to_string(), default);
+    }
+    if let Some(additional) = value["additional_rate_limits"].as_array() {
+        for entry in additional {
+            let name = entry["limit_name"]
+                .as_str()
+                .filter(|name| !name.is_empty())
+                .or_else(|| entry["limit_id"].as_str().filter(|id| !id.is_empty()));
+            let windows = codex_live_windows(&entry["rate_limit"], name);
+            if !windows.is_empty() {
+                buckets.insert(codex_bucket_key(entry), windows);
+            }
+        }
+    }
+    buckets
+}
+
+fn codex_live_windows(limits: &Value, name: Option<&str>) -> Vec<QuotaWindow> {
     ["primary_window", "secondary_window"]
         .into_iter()
         .filter_map(|key| {
-            let item = &value["rate_limit"][key];
+            let item = &limits[key];
             let used = item["used_percent"].as_f64()?;
             let seconds = item["limit_window_seconds"].as_u64().unwrap_or(0);
             let unstarted = seconds > 0
@@ -279,7 +344,11 @@ async fn codex_usage(client: &reqwest::Client) -> Vec<QuotaWindow> {
                     .is_some_and(|n| n >= seconds);
             Some(QuotaWindow {
                 harness: Source::Codex,
-                label: duration_label(seconds / 60),
+                label: format!(
+                    "{}{}",
+                    name.map(|name| format!("{name} · ")).unwrap_or_default(),
+                    duration_label(seconds / 60)
+                ),
                 used_percent: if unstarted {
                     0.0
                 } else {
@@ -306,7 +375,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> Vec<QuotaWindow> {
         .map(|p| discovery::load_settings(&p))
         .unwrap_or_default();
     let (_, dirs, _, _) = discovery::effective_dirs(&settings);
-    let (mut codex, token) =
+    let ((mut codex, needs_live), token) =
         tokio::task::spawn_blocking(move || (local_codex(&dirs), claude_token()))
             .await
             .unwrap_or_default();
@@ -315,14 +384,17 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> Vec<QuotaWindow> {
         .timeout(Duration::from_secs(8))
         .build()
     else {
-        return codex;
+        return codex.into_values().flatten().collect();
     };
     let claude = claude_usage(&client, token).await;
-    if codex.is_empty() {
-        codex = codex_usage(&client).await;
+    if needs_live {
+        for (key, windows) in codex_usage(&client).await {
+            codex.insert(key, windows);
+        }
     }
-    codex.extend(claude);
-    codex
+    let mut windows: Vec<_> = codex.into_values().flatten().collect();
+    windows.extend(claude);
+    windows
 }
 
 #[cfg(test)]
@@ -345,5 +417,44 @@ mod tests {
         assert_eq!(windows[0].label, "weekly Opus");
         let fallback = json!({"five_hour":{"utilization": 40.0}});
         assert_eq!(claude_windows(&fallback)[0].used_percent, 40.0);
+    }
+    #[test]
+    fn stale_snapshot_without_reset_is_rejected() {
+        let now = DateTime::from_timestamp(1_000_000, 0).unwrap();
+        let value =
+            json!({"primary": {"used_percent": 20, "window_minutes": 300, "resets_at": null}});
+        assert!(codex_windows(&value, now - chrono::Duration::minutes(16), now).is_empty());
+        assert_eq!(codex_windows(&value, now, now).len(), 1);
+    }
+
+    #[test]
+    fn local_reports_keep_distinct_buckets_and_latest_per_bucket() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = Utc::now();
+        let event = |time: DateTime<Utc>, id: &str, percent: f64| {
+            json!({"type":"event_msg", "timestamp":time.to_rfc3339(), "payload":{"type":"token_count", "rate_limits":{"limit_id":id, "primary":{"used_percent":percent, "window_minutes":300, "resets_at":null}}}}).to_string()
+        };
+        let events = [
+            event(now - chrono::Duration::minutes(2), "codex", 10.0),
+            event(now - chrono::Duration::minutes(1), "model-x", 30.0),
+            event(now, "codex", 20.0),
+        ]
+        .join("\n");
+        std::fs::write(dir.path().join("session.jsonl"), events).unwrap();
+        let (buckets, needs_live) = local_codex(&[dir.path().to_path_buf()]);
+        assert!(!needs_live);
+        assert_eq!(buckets.len(), 2);
+        assert_eq!(buckets["codex"][0].used_percent, 20.0);
+        assert_eq!(buckets["model-x"][0].used_percent, 30.0);
+        assert!(buckets["model-x"][0].label.starts_with("model-x"));
+    }
+
+    #[test]
+    fn live_response_includes_additional_buckets() {
+        let response = json!({"rate_limit":{"primary_window":{"used_percent":10,"limit_window_seconds":18000}}, "additional_rate_limits":[{"limit_id":"model-x", "limit_name":"Model X", "rate_limit":{"primary_window":{"used_percent":30,"limit_window_seconds":18000}}}]});
+        let buckets = codex_live_buckets(&response);
+        assert_eq!(buckets.len(), 2);
+        assert_eq!(buckets["model-x"][0].used_percent, 30.0);
+        assert!(buckets["model-x"][0].label.starts_with("Model X"));
     }
 }
