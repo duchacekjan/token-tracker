@@ -7,7 +7,7 @@
   }
 </script>
 
-<select aria-label="Date range" value={range.preset} onchange={(e) => selectPreset(e.currentTarget.value as DatePreset)}>
+<select data-testid="date-preset" aria-label="Date range" value={range.preset} onchange={(e) => selectPreset(e.currentTarget.value as DatePreset)}>
   <option value="all">All dates</option>
   <option value="today">Today</option>
   <option value="yesterday">Yesterday</option>
@@ -18,10 +18,10 @@
   <option value="custom">Custom</option>
 </select>
 {#if range.preset === "custom"}
-  <label class="date">From <input type="date" value={range.from ?? ""} max={range.to ?? undefined} oninput={(e) => onchange({ ...range, from: e.currentTarget.value || null })} /></label>
-  <label class="date">To <input type="date" value={range.to ?? ""} min={range.from ?? undefined} oninput={(e) => onchange({ ...range, to: e.currentTarget.value || null })} /></label>
+  <label class="date">From <input data-testid="date-from" type="date" value={range.from ?? ""} max={range.to ?? undefined} oninput={(e) => onchange({ ...range, from: e.currentTarget.value || null })} /></label>
+  <label class="date">To <input data-testid="date-to" type="date" value={range.to ?? ""} min={range.from ?? undefined} oninput={(e) => onchange({ ...range, to: e.currentTarget.value || null })} /></label>
 {/if}
-<button onclick={() => selectPreset("all")} disabled={range.preset === "all"}>Clear dates</button>
+<button data-testid="clear-dates" onclick={() => selectPreset("all")} disabled={range.preset === "all"}>Clear dates</button>
 
 <style>
   .date { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }

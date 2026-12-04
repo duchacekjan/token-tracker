@@ -249,7 +249,7 @@
         {:else}{fmtInt(count)} {level === "session" ? "sessions" : "transcripts"}{/if}
       </span>
       <button type="button" onclick={onclose}>Cancel</button>
-      <button type="button" class="primary" disabled={!canExport} onclick={doExport}>{busy ? "Exporting…" : "Export"}</button>
+      <button data-testid="confirm-export" type="button" class="primary" disabled={!canExport} onclick={doExport}>{busy ? "Exporting…" : "Export"}</button>
     </div>
   </form>
 </dialog>

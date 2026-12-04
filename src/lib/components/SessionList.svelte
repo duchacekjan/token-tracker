@@ -157,6 +157,7 @@
         {#each pageSessions as s (keyOf(s))}
           {@const open = !!expanded[keyOf(s)]}
           <tr
+            data-testid="session-row"
             class="clickable"
             tabindex="0"
             onclick={() => onopen(s)}
@@ -231,7 +232,7 @@
             {/each}
           {/if}
         {:else}
-          <tr><td colspan={columns.length} class="state">No sessions match the filters.</td></tr>
+          <tr><td data-testid="no-matches" colspan={columns.length} class="state">No sessions match the filters.</td></tr>
         {/each}
         <tr class="table-spacer" aria-hidden="true"><td colspan={columns.length}></td></tr>
       </tbody>
@@ -262,12 +263,12 @@
   </div>
   <nav class="pagination" aria-label="Session pages">
     <div class="harness-breakdown">
-      <button class="harness-pie" style:background={pieBackground} aria-label="Harness breakdown by tokens" aria-describedby="harness-tooltip"></button>
-      <div class="harness-tooltip" id="harness-tooltip" role="tooltip">
+      <button data-testid="harness-pie" class="harness-pie" style:background={pieBackground} aria-label="Harness breakdown by tokens" aria-describedby="harness-tooltip"></button>
+      <div data-testid="harness-tooltip" class="harness-tooltip" id="harness-tooltip" role="tooltip">
         <strong>By harness</strong>
         <div class="harness-rows">
         {#each harnesses as h (h.source)}
-          <div class="harness-line"><span class="share">{h.share.toFixed(1)}%</span><span class="dot" style:background="var(--{h.source})"></span><span class="harness-name">{SOURCE_LABEL[h.source]}</span><span class="amount">{fmtCompact(h.tokens)}</span><span class="amount">{fmtUsd(h.priced ? h.cost : null)}</span></div>
+          <div data-testid="harness-{h.source}" class="harness-line"><span class="share">{h.share.toFixed(1)}%</span><span class="dot" style:background="var(--{h.source})"></span><span class="harness-name">{SOURCE_LABEL[h.source]}</span><span class="amount">{fmtCompact(h.tokens)}</span><span class="amount">{fmtUsd(h.priced ? h.cost : null)}</span></div>
         {:else}
           <div>No matching sessions</div>
         {/each}

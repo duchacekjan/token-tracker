@@ -17,7 +17,7 @@
 </script>
 
 <div class="toolbar">
-  <select bind:value={filter.source} aria-label="Source filter">
+  <select data-testid="source-filter" bind:value={filter.source} aria-label="Source filter">
     <option value="all">All sources</option>
     <option value="claude">Claude</option>
     <option value="codex">Codex</option>
@@ -26,14 +26,15 @@
   </select>
   <input
     class="grow"
+    data-testid="search-filter"
     type="search"
     placeholder="Search project, session id, model, worker…"
     aria-label="Search sessions"
     bind:value={filter.search}
   />
   <DateRangePicker {range} onchange={onrangechange} />
-  <span class="count">{matched} of {total} sessions</span>
+  <span class="count" data-testid="session-count">{matched} of {total} sessions</span>
   <button onclick={onreload} disabled={loading}>{loading ? "Loading…" : "Reload"}</button>
-  <button onclick={onexport} disabled={total === 0}>Export CSV</button>
+  <button data-testid="open-export" onclick={onexport} disabled={total === 0}>Export CSV</button>
 </div>
 
