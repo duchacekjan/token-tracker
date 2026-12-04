@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-  import { getQuotaWindows, getSettings, refreshAntigravityQuota, refreshQuotaAuth } from "../api";
+  import { getQuotaWindows, getSettings, refreshQuotaAuth } from "../api";
   import type { QuotaWindow, Settings, Source } from "../types";
 
   const harnesses: { id: Source; name: string }[] = [
@@ -75,11 +75,8 @@
     antigravityRefreshing = true;
     antigravityError = false;
     try {
-      const result = await refreshAntigravityQuota();
-      if (refreshing) await refreshing;
-      windows = [...windows.filter((entry) => entry.harness !== "antigravity"), ...result];
-    } catch {
-      antigravityError = true;
+      await refresh();
+      antigravityError = error;
     } finally {
       antigravityRefreshing = false;
     }
@@ -159,7 +156,7 @@
     {#each harnesses as harness (harness.id)}
       {@const quota = windows.filter((entry) => entry.harness === harness.id)}
       {@const canReconnect = harness.id === "claude" && !quota.length && authRequired.includes(harness.id) && refreshableAuth.includes(harness.id)}
-      {@const canRefreshAntigravity = harness.id === "antigravity" && antigravityCliAvailable}
+      {@const canRefreshAntigravity = harness.id === "antigravity" && !antigravityCliAvailable}
       {#if (quota.length || canReconnect || canRefreshAntigravity) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
         <section class={harness.id} data-tauri-drag-region>
           <div class="harness-heading" data-tauri-drag-region>
@@ -222,7 +219,7 @@
         </section>
       {/if}
     {/each}
-    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
+    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(!antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
   </div>
 </div>
 

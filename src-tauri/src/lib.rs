@@ -91,6 +91,11 @@ pub fn run() {
             app.manage(quota::AntigravityQuotaState::default());
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
             apply_background_mode(app.handle(), settings.background_mode)?;
+            if !settings.background_mode {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.show()?;
+                }
+            }
             let cache_dir = app.path().app_cache_dir()?;
             let db_path = app.path().app_data_dir()?.join("token-tracker.sqlite");
             let (store, db_warning) = startup::open_store_with_recovery(&db_path);

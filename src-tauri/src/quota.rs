@@ -810,8 +810,12 @@ pub async fn refresh_quota_auth(harness: Source) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
-    let manual_antigravity =
-        cached_manual_antigravity(&app.state::<AntigravityQuotaState>(), Utc::now());
+    let manual_antigravity = if antigravity_executable().is_some() {
+        refresh_antigravity_quota(app.clone()).await.unwrap_or_else(|_|
+            cached_manual_antigravity(&app.state::<AntigravityQuotaState>(), Utc::now()))
+    } else {
+        Vec::new()
+    };
     let settings = app
         .path()
         .app_config_dir()
