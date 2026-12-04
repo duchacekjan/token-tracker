@@ -5,15 +5,97 @@ pub mod discovery;
 pub mod model;
 pub mod parsers;
 pub mod pricing;
+pub mod quota;
 pub mod startup;
+mod widget_state;
 
-use tauri::Manager;
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(if enabled {
+        tauri::ActivationPolicy::Accessory
+    } else {
+        tauri::ActivationPolicy::Regular
+    })?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, enabled);
+    Ok(())
+}
+
+fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
+    let widget = MenuItem::with_id(app, "toggle-widget", "Toggle widget", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &widget, &separator, &quit])?;
+    let size = 36;
+    let mut pixels = vec![0; size * size * 4];
+    // Three filled bars form a simple usage chart at a 2x menu-bar resolution.
+    for (left, top) in [(3, 18), (15, 8), (27, 13)] {
+        for y in top..32 {
+            for x in left..left + 6 {
+                pixels[(y * size + x) * 4 + 3] = 255;
+            }
+        }
+    }
+    TrayIconBuilder::new()
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .icon(Image::new_owned(pixels, size as u32, size as u32))
+        .icon_as_template(true)
+        .build(app)?;
+    Ok(())
+}
+
+fn handle_menu(app: &tauri::AppHandle, id: &str) {
+    match id {
+        "open" => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }
+        "toggle-widget" => {
+            if let Some(window) = app.get_webview_window("widget") {
+                if window.is_visible().unwrap_or(false) {
+                    if window.hide().is_ok() {
+                        widget_state::set_visible(app, false);
+                    }
+                } else {
+                    widget_state::ensure_visible(&window);
+                    if window.show().is_ok() {
+                        widget_state::set_visible(app, true);
+                        let _ = window.emit("widget-shown", ());
+                    }
+                }
+            }
+        }
+        "quit" => {
+            widget_state::capture(app);
+            app.exit(0);
+        }
+        _ => {}
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            app.manage(quota::AntigravityQuotaState::default());
+            let settings = discovery::load_settings(&app.path().app_config_dir()?);
+            apply_background_mode(app.handle(), settings.background_mode)?;
+            if !settings.background_mode {
+                if let Some(window) = app.get_webview_window("main") {
+                    window.show()?;
+                }
+            }
             let cache_dir = app.path().app_cache_dir()?;
             let db_path = app.path().app_data_dir()?.join("token-tracker.sqlite");
             let (store, db_warning) = startup::open_store_with_recovery(&db_path);
@@ -22,7 +104,51 @@ pub fn run() {
                 store,
                 db_warning,
             ));
+            let widget = WebviewWindowBuilder::new(
+                app,
+                "widget",
+                WebviewUrl::App("index.html?view=widget".into()),
+            )
+            .title("Token Tracker Widget")
+            .inner_size(194.0, 100.0)
+            .transparent(true)
+            .visible(false)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .build()?;
+            widget_state::initialize(app.handle(), &widget)?;
+            setup_tray(app.handle())?;
             Ok(())
+        })
+        .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
+        .on_window_event(|window, event| {
+            if window.label() == "widget" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    if window.hide().is_ok() {
+                        widget_state::set_visible(window.app_handle(), false);
+                    }
+                }
+            }
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let app = window.app_handle();
+                    let background = app
+                        .path()
+                        .app_config_dir()
+                        .ok()
+                        .map(|dir| discovery::load_settings(&dir).background_mode)
+                        .unwrap_or(false);
+                    if background {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    } else {
+                        widget_state::capture(app);
+                        app.exit(0);
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_sessions,
@@ -33,7 +159,23 @@ pub fn run() {
             commands::save_settings,
             commands::refresh_pricing,
             commands::get_db_warning,
+            quota::get_quota_windows,
+            quota::refresh_antigravity_quota,
+            quota::refresh_quota_auth,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            if matches!(_event, tauri::RunEvent::ExitRequested { .. }) {
+                widget_state::capture(_app);
+            }
+            #[cfg(target_os = "macos")]
+            if matches!(_event, tauri::RunEvent::Reopen { .. }) {
+                if let Some(window) = _app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }
+        });
 }

@@ -62,6 +62,26 @@ export interface Settings {
   extraCodexDirs: string[];
   extraGeminiDirs: string[];
   extraAntigravityDirs: string[];
+  widgetChartStyle: "progress_bar" | "donut";
+  widgetShowRemaining: boolean;
+  widgetHarnesses: Source[];
+  widgetThresholds?: { warning: number; critical: number; blocked: number };
+  backgroundMode: boolean;
+}
+
+export interface QuotaWindow {
+  harness: Source;
+  label: string;
+  detail?: string | null;
+  usedPercent: number;
+  resetsAt: string | null;
+}
+
+export interface QuotaResult {
+  windows: QuotaWindow[];
+  authRequired: Source[];
+  refreshableAuth?: Source[];
+  antigravityCliAvailable?: boolean;
 }
 
 export interface PricingStatus {

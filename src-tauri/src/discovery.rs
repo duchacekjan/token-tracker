@@ -1,7 +1,39 @@
+use crate::model::Source;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetChartStyle {
+    #[default]
+    ProgressBar,
+    Donut,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WidgetThresholds {
+    pub warning: u8,
+    pub critical: u8,
+    pub blocked: u8,
+}
+
+impl Default for WidgetThresholds {
+    fn default() -> Self {
+        Self {
+            warning: 75,
+            critical: 90,
+            blocked: 100,
+        }
+    }
+}
+
+impl WidgetThresholds {
+    fn is_valid(&self) -> bool {
+        self.warning < self.critical && self.critical < self.blocked && self.blocked <= 100
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub extra_claude_dirs: Vec<String>,
@@ -10,6 +42,41 @@ pub struct Settings {
     pub extra_gemini_dirs: Vec<String>,
     #[serde(default)]
     pub extra_antigravity_dirs: Vec<String>,
+    #[serde(default)]
+    pub widget_chart_style: WidgetChartStyle,
+    #[serde(default)]
+    pub widget_show_remaining: bool,
+    #[serde(default)]
+    pub background_mode: bool,
+    #[serde(default = "default_widget_harnesses")]
+    pub widget_harnesses: Vec<Source>,
+    #[serde(default)]
+    pub widget_thresholds: WidgetThresholds,
+}
+
+fn default_widget_harnesses() -> Vec<Source> {
+    vec![
+        Source::Claude,
+        Source::Codex,
+        Source::Gemini,
+        Source::Antigravity,
+    ]
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            extra_claude_dirs: Vec::new(),
+            extra_codex_dirs: Vec::new(),
+            extra_gemini_dirs: Vec::new(),
+            extra_antigravity_dirs: Vec::new(),
+            widget_chart_style: WidgetChartStyle::default(),
+            widget_show_remaining: false,
+            background_mode: false,
+            widget_harnesses: default_widget_harnesses(),
+            widget_thresholds: WidgetThresholds::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,11 +214,27 @@ pub fn find_files(dirs: &[PathBuf], exts: &[&str]) -> Vec<PathBuf> {
 pub fn load_settings(config_dir: &Path) -> Settings {
     std::fs::read_to_string(config_dir.join("settings.json"))
         .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|mut value| {
+            if let Some(settings) = value.as_object_mut() {
+                if let Some(thresholds) = settings.get("widgetThresholds") {
+                    let valid = serde_json::from_value::<WidgetThresholds>(thresholds.clone())
+                        .is_ok_and(|thresholds| thresholds.is_valid());
+                    if !valid {
+                        settings.remove("widgetThresholds");
+                    }
+                }
+            }
+            serde_json::from_value(value).ok()
+        })
         .unwrap_or_default()
 }
 
 pub fn save_settings(config_dir: &Path, s: &Settings) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        s.widget_thresholds.is_valid(),
+        "Widget thresholds must satisfy 0 ≤ warning < critical < blocked ≤ 100"
+    );
     std::fs::create_dir_all(config_dir)?;
     let json = serde_json::to_string_pretty(s)?;
     let tmp = config_dir.join("settings.json.tmp");
@@ -310,12 +393,87 @@ mod tests {
             extra_gemini_dirs: vec![],
             extra_antigravity_dirs: vec![],
             extra_codex_dirs: vec!["/b".into(), "/c".into()],
+            ..Default::default()
         };
         save_settings(&dir, &s).unwrap();
         let l = load_settings(&dir);
         assert_eq!(l.extra_claude_dirs, s.extra_claude_dirs);
         assert_eq!(l.extra_codex_dirs, s.extra_codex_dirs);
         assert!(!dir.join("settings.json.tmp").exists());
+    }
+
+    #[test]
+    fn old_settings_keep_directories_and_default_widget_options() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"extraClaudeDirs":["/claude"],"extraCodexDirs":["/codex"]}"#)
+                .unwrap();
+        assert_eq!(settings.extra_claude_dirs, vec!["/claude"]);
+        assert_eq!(settings.extra_codex_dirs, vec!["/codex"]);
+        assert!(matches!(
+            settings.widget_chart_style,
+            WidgetChartStyle::ProgressBar
+        ));
+        assert!(!settings.widget_show_remaining);
+        assert!(!settings.background_mode);
+        assert_eq!(settings.widget_harnesses, default_widget_harnesses());
+        assert_eq!(settings.widget_thresholds, WidgetThresholds::default());
+        assert_eq!(
+            Settings::default().widget_harnesses,
+            default_widget_harnesses()
+        );
+    }
+
+    #[test]
+    fn empty_widget_harness_selection_roundtrips() {
+        let t = tempdir().unwrap();
+        let settings = Settings {
+            widget_harnesses: Vec::new(),
+            ..Default::default()
+        };
+        save_settings(t.path(), &settings).unwrap();
+        assert!(load_settings(t.path()).widget_harnesses.is_empty());
+    }
+
+    #[test]
+    fn widget_thresholds_roundtrip_and_reject_invalid_values() {
+        let t = tempdir().unwrap();
+        let mut settings = Settings {
+            widget_thresholds: WidgetThresholds {
+                warning: 60,
+                critical: 80,
+                blocked: 95,
+            },
+            ..Default::default()
+        };
+        save_settings(t.path(), &settings).unwrap();
+        assert_eq!(
+            load_settings(t.path()).widget_thresholds,
+            settings.widget_thresholds
+        );
+        settings.widget_thresholds.critical = 60;
+        assert!(save_settings(t.path(), &settings).is_err());
+        assert_eq!(load_settings(t.path()).widget_thresholds.critical, 80);
+        settings.widget_thresholds.critical = 80;
+        settings.widget_thresholds.blocked = 101;
+        assert!(save_settings(t.path(), &settings).is_err());
+    }
+
+    #[test]
+    fn invalid_persisted_thresholds_preserve_other_settings() {
+        let t = tempdir().unwrap();
+        for thresholds in [
+            r#"{"warning":90,"critical":80,"blocked":100}"#,
+            r#"{"warning":75,"critical":90,"blocked":300}"#,
+            "null",
+        ] {
+            let json = format!(
+                r#"{{"extraClaudeDirs":["/claude"],"extraCodexDirs":[],"widgetThresholds":{thresholds}}}"#
+            );
+            fs::write(t.path().join("settings.json"), json).unwrap();
+            let settings = load_settings(t.path());
+            assert_eq!(settings.extra_claude_dirs, vec!["/claude"]);
+            assert_eq!(settings.widget_thresholds, WidgetThresholds::default());
+        }
     }
 
     #[test]
@@ -342,6 +500,7 @@ mod tests {
             extra_gemini_dirs: vec![],
             extra_antigravity_dirs: vec![],
             extra_codex_dirs: vec![y.to_string_lossy().into()],
+            ..Default::default()
         };
         let (c, d, _, _) = effective_dirs(&s);
         assert_eq!(c.iter().filter(|p| **p == x).count(), 1);
