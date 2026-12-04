@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   PricingStatus,
-  QuotaWindow,
+  QuotaResult,
   SessionDetail,
   SessionKey,
   SessionSummary,
@@ -22,8 +22,11 @@ export const getSession = (source: Source, id: string): Promise<SessionDetail> =
 export const getSettings = (): Promise<SettingsView> =>
   inTauri ? invoke<SettingsView>("get_settings") : mockApi.getSettings();
 
-export const getQuotaWindows = (): Promise<QuotaWindow[]> =>
-  inTauri ? invoke<QuotaWindow[]>("get_quota_windows") : Promise.resolve([]);
+export const getQuotaWindows = (): Promise<QuotaResult> =>
+  inTauri ? invoke<QuotaResult>("get_quota_windows") : Promise.resolve({ windows: [], authRequired: [] });
+
+export const refreshQuotaAuth = (harness: Source): Promise<void> =>
+  inTauri ? invoke<void>("refresh_quota_auth", { harness }) : Promise.resolve();
 
 export const saveSettings = (settings: Settings): Promise<SettingsView> =>
   inTauri ? invoke<SettingsView>("save_settings", { settings }) : mockApi.saveSettings(settings);

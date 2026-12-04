@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-  import { getQuotaWindows, getSettings } from "../api";
+  import { getQuotaWindows, getSettings, refreshQuotaAuth } from "../api";
   import type { QuotaWindow, Settings, Source } from "../types";
 
   const harnesses: { id: Source; name: string }[] = [
@@ -12,11 +12,14 @@
     { id: "antigravity", name: "Antigravity" },
   ];
   let windows = $state<QuotaWindow[]>([]);
+  let authRequired = $state<Source[]>([]);
+  let authRefreshing = $state<Source[]>([]);
+  let authFailed = $state<Source[]>([]);
   let settings = $state<Settings | null>(null);
   let loading = $state(true);
   let error = $state(false);
   let content: HTMLElement;
-  let refreshing = false;
+  let refreshing: Promise<void> | null = null;
 
   function amount(used: number): number {
     const value = Math.max(0, Math.min(100, used));
@@ -42,17 +45,36 @@
     return `${Math.floor(hours / 24)}d ${hours % 24}h`;
   }
 
-  async function refresh() {
-    if (refreshing) return;
-    refreshing = true;
+  function refresh(): Promise<void> {
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      try {
+        const result = await getQuotaWindows();
+        windows = result.windows;
+        authRequired = result.authRequired;
+        error = false;
+      } catch {
+        error = true;
+      } finally {
+        loading = false;
+        refreshing = null;
+      }
+    })();
+    return refreshing;
+  }
+
+  async function reconnect(harness: Source) {
+    if (authRefreshing.includes(harness)) return;
+    authRefreshing = [...authRefreshing, harness];
+    authFailed = authFailed.filter((item) => item !== harness);
     try {
-      windows = await getQuotaWindows();
-      error = false;
+      await refreshQuotaAuth(harness);
+      if (refreshing) await refreshing;
+      await refresh();
     } catch {
-      error = true;
+      authFailed = [...authFailed, harness];
     } finally {
-      loading = false;
-      refreshing = false;
+      authRefreshing = authRefreshing.filter((item) => item !== harness);
     }
   }
 
@@ -107,7 +129,8 @@
   <div class="harnesses" data-tauri-drag-region>
     {#each harnesses as harness (harness.id)}
       {@const quota = windows.filter((entry) => entry.harness === harness.id)}
-      {#if quota.length && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
+      {@const needsAuth = harness.id === "claude" && authRequired.includes(harness.id)}
+      {#if (quota.length || needsAuth) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
         <section class={harness.id} data-tauri-drag-region>
           <h2 data-tauri-drag-region>{harness.name}</h2>
           {#if settings?.widgetChartStyle === "donut"}
@@ -144,10 +167,19 @@
               </div>
             {/each}
           {/if}
+          {#if needsAuth}
+            <div class="auth-row">
+              <span>Sign-in expired</span>
+              <button type="button" disabled={authRefreshing.includes(harness.id)} onclick={() => reconnect(harness.id)} aria-label={`Refresh ${harness.name} sign-in`}>
+                {authRefreshing.includes(harness.id) ? "Refreshing…" : "Refresh"}
+              </button>
+            </div>
+            {#if authFailed.includes(harness.id)}<p class="error" role="alert">Sign-in refresh failed. Try again.</p>{/if}
+          {/if}
         </section>
       {/if}
     {/each}
-    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
+    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
   </div>
 </div>
 
@@ -173,4 +205,6 @@
   .ring-track { stroke: var(--surface-2); }
   .ring-fill { stroke: var(--harness); }
   .ring-details { flex: 1; min-width: 0; }
+  .auth-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; color: var(--muted); font-size: 10px; }
+  .auth-row button { padding: 2px 6px; font-size: 10px; }
 </style>

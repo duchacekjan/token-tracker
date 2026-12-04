@@ -77,6 +77,11 @@ export interface QuotaWindow {
   resetsAt: string | null;
 }
 
+export interface QuotaResult {
+  windows: QuotaWindow[];
+  authRequired: Source[];
+}
+
 export interface PricingStatus {
   source: "online" | "cache" | "bundled";
   updatedAt: string | null;
