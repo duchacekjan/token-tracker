@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { SessionSummary } from "../types";
   import { keyOf, trLabel } from "../filters";
+  import { SOURCE_LABEL } from "../charts/data";
+  import type { Source } from "../types";
   import {
     durationMs,
     fmtCompact,
@@ -106,6 +108,26 @@
   });
   const currentPage = $derived(Math.min(page, pageCount));
   const pageSessions = $derived(sorted.slice((currentPage - 1) * pageSize, currentPage * pageSize));
+  const harnesses = $derived.by(() => {
+    const groups = new Map<Source, { source: Source; tokens: number; cost: number; priced: number }>();
+    for (const s of sessions) {
+      const group = groups.get(s.source) ?? { source: s.source, tokens: 0, cost: 0, priced: 0 };
+      group.tokens += sessionTotal(s);
+      if (s.costUsd != null) { group.cost += s.costUsd; group.priced++; }
+      groups.set(s.source, group);
+    }
+    const total = [...groups.values()].reduce((sum, group) => sum + group.tokens, 0);
+    let offset = 0;
+    return [...groups.values()].map(group => {
+      const start = offset;
+      const share = total ? group.tokens / total * 100 : 0;
+      offset += share;
+      return { ...group, share, start, end: offset };
+    });
+  });
+  const pieBackground = $derived(harnesses.some(h => h.tokens > 0)
+    ? `conic-gradient(${harnesses.filter(h => h.tokens > 0).map(h => `var(--${h.source}) ${h.start}% ${h.end}%`).join(', ')})`
+    : 'var(--border)');
 </script>
 
 {#if error}
@@ -239,6 +261,19 @@
     </table>
   </div>
   <nav class="pagination" aria-label="Session pages">
+    <div class="harness-breakdown">
+      <button class="harness-pie" style:background={pieBackground} aria-label="Harness breakdown by tokens" aria-describedby="harness-tooltip"></button>
+      <div class="harness-tooltip" id="harness-tooltip" role="tooltip">
+        <strong>By harness</strong>
+        <div class="harness-rows">
+        {#each harnesses as h (h.source)}
+          <div class="harness-line"><span class="share">{h.share.toFixed(1)}%</span><span class="dot" style:background="var(--{h.source})"></span><span class="harness-name">{SOURCE_LABEL[h.source]}</span><span class="amount">{fmtCompact(h.tokens)}</span><span class="amount">{fmtUsd(h.priced ? h.cost : null)}</span></div>
+        {:else}
+          <div>No matching sessions</div>
+        {/each}
+        </div>
+      </div>
+    </div>
     <label>Rows per page <select bind:value={pageSize} onchange={() => (page = 1)} aria-label="Rows per page">
       {#each [10, 20, 25, 50, 100] as size}<option value={size}>{size}</option>{/each}
     </select></label>
@@ -262,4 +297,15 @@
     gap: 0.75rem;
     padding-top: 0.75rem;
   }
+  .harness-breakdown { position: relative; margin-right: auto; }
+  .harness-pie { display: block; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 50%; cursor: help; }
+  .harness-tooltip { display: none; position: absolute; z-index: 10; bottom: 100%; left: 0; width: 22rem; max-width: 90vw; padding: 0.65rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.4rem; box-shadow: 0 3px 12px #0003; font-size: 0.8rem; }
+  .harness-breakdown:hover .harness-tooltip, .harness-breakdown:focus-within .harness-tooltip { display: block; }
+  .harness-rows { display: grid; grid-template-columns: max-content 0.6rem minmax(0, 1fr) max-content max-content; align-items: center; column-gap: 0.4rem; row-gap: 0.3rem; margin-top: 0.3rem; }
+  .harness-line { display: contents; }
+  .share { text-align: left; font-variant-numeric: tabular-nums; }
+  .harness-name { text-align: left; }
+  .amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; flex: none; }
+  @media (max-width: 480px) { .pagination { flex-wrap: wrap; } .harness-tooltip { min-width: 0; width: 85vw; } }
 </style>
