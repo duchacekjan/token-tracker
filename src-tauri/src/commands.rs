@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, RwLock};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 /// Group map key. `Source` is not `Hash`, so use its stable name.
@@ -317,6 +317,9 @@ pub fn save_settings(
     settings: Settings,
 ) -> Result<SettingsView, String> {
     discovery::save_settings(&config_dir(&app)?, &settings).map_err(|e| e.to_string())?;
+    crate::apply_background_mode(&app, settings.background_mode).map_err(|e| e.to_string())?;
+    app.emit("settings-changed", &settings)
+        .map_err(|e| e.to_string())?;
     settings_view(&app, &state)
 }
 

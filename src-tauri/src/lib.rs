@@ -7,13 +7,74 @@ pub mod parsers;
 pub mod pricing;
 pub mod startup;
 
-use tauri::Manager;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(if enabled {
+        tauri::ActivationPolicy::Accessory
+    } else {
+        tauri::ActivationPolicy::Regular
+    })?;
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, enabled);
+    Ok(())
+}
+
+fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
+    let widget = MenuItem::with_id(
+        app,
+        "toggle-widget",
+        "Show or Hide Widget",
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &widget, &quit])?;
+    let mut tray = TrayIconBuilder::new()
+        .menu(&menu)
+        .show_menu_on_left_click(true);
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn handle_menu(app: &tauri::AppHandle, id: &str) {
+    match id {
+        "open" => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }
+        "toggle-widget" => {
+            if let Some(window) = app.get_webview_window("widget") {
+                if window.is_visible().unwrap_or(false) {
+                    let _ = window.hide();
+                } else {
+                    let _ = window.show();
+                    let _ = window.emit("widget-shown", ());
+                }
+            }
+        }
+        "quit" => app.exit(0),
+        _ => {}
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            let settings = discovery::load_settings(&app.path().app_config_dir()?);
+            apply_background_mode(app.handle(), settings.background_mode)?;
             let cache_dir = app.path().app_cache_dir()?;
             let db_path = app.path().app_data_dir()?.join("token-tracker.sqlite");
             let (store, db_warning) = startup::open_store_with_recovery(&db_path);
@@ -22,7 +83,40 @@ pub fn run() {
                 store,
                 db_warning,
             ));
+            WebviewWindowBuilder::new(
+                app,
+                "widget",
+                WebviewUrl::App("index.html?view=widget".into()),
+            )
+            .title("Token Tracker Widget")
+            .inner_size(340.0, 420.0)
+            .visible(false)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .build()?;
+            setup_tray(app.handle())?;
             Ok(())
+        })
+        .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let app = window.app_handle();
+                    let background = app
+                        .path()
+                        .app_config_dir()
+                        .ok()
+                        .map(|dir| discovery::load_settings(&dir).background_mode)
+                        .unwrap_or(false);
+                    if background {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    } else {
+                        app.exit(0);
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_sessions,

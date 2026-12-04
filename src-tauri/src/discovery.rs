@@ -2,6 +2,14 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetChartStyle {
+    #[default]
+    ProgressBar,
+    Donut,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub extra_claude_dirs: Vec<String>,
@@ -10,6 +18,12 @@ pub struct Settings {
     pub extra_gemini_dirs: Vec<String>,
     #[serde(default)]
     pub extra_antigravity_dirs: Vec<String>,
+    #[serde(default)]
+    pub widget_chart_style: WidgetChartStyle,
+    #[serde(default)]
+    pub widget_show_remaining: bool,
+    #[serde(default)]
+    pub background_mode: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -310,12 +324,28 @@ mod tests {
             extra_gemini_dirs: vec![],
             extra_antigravity_dirs: vec![],
             extra_codex_dirs: vec!["/b".into(), "/c".into()],
+            ..Default::default()
         };
         save_settings(&dir, &s).unwrap();
         let l = load_settings(&dir);
         assert_eq!(l.extra_claude_dirs, s.extra_claude_dirs);
         assert_eq!(l.extra_codex_dirs, s.extra_codex_dirs);
         assert!(!dir.join("settings.json.tmp").exists());
+    }
+
+    #[test]
+    fn old_settings_keep_directories_and_default_widget_options() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"extraClaudeDirs":["/claude"],"extraCodexDirs":["/codex"]}"#)
+                .unwrap();
+        assert_eq!(settings.extra_claude_dirs, vec!["/claude"]);
+        assert_eq!(settings.extra_codex_dirs, vec!["/codex"]);
+        assert!(matches!(
+            settings.widget_chart_style,
+            WidgetChartStyle::ProgressBar
+        ));
+        assert!(!settings.widget_show_remaining);
+        assert!(!settings.background_mode);
     }
 
     #[test]
@@ -342,6 +372,7 @@ mod tests {
             extra_gemini_dirs: vec![],
             extra_antigravity_dirs: vec![],
             extra_codex_dirs: vec![y.to_string_lossy().into()],
+            ..Default::default()
         };
         let (c, d, _, _) = effective_dirs(&s);
         assert_eq!(c.iter().filter(|p| **p == x).count(), 1);
