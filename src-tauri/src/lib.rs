@@ -26,16 +26,8 @@ pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> ta
 }
 
 fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
-    let widget = MenuItem::with_id(
-        app,
-        "toggle-widget",
-        "Show or Hide Widget",
-        true,
-        None::<&str>,
-    )?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &widget, &quit])?;
+    let widget = MenuItem::with_id(app, "toggle-widget", "Toggle widget", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&widget])?;
     let size = 36;
     let mut pixels = vec![0; size * size * 4];
     // Three filled bars form a simple usage chart at a 2x menu-bar resolution.
@@ -57,13 +49,6 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 fn handle_menu(app: &tauri::AppHandle, id: &str) {
     match id {
-        "open" => {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
-        }
         "toggle-widget" => {
             if let Some(window) = app.get_webview_window("widget") {
                 if window.is_visible().unwrap_or(false) {
@@ -74,7 +59,6 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
                 }
             }
         }
-        "quit" => app.exit(0),
         _ => {}
     }
 }
@@ -141,6 +125,16 @@ pub fn run() {
             commands::get_db_warning,
             quota::get_quota_windows,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if matches!(_event, tauri::RunEvent::Reopen { .. }) {
+                if let Some(window) = _app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }
+        });
 }
