@@ -7,6 +7,7 @@ pub mod parsers;
 pub mod pricing;
 pub mod quota;
 pub mod startup;
+mod widget_state;
 
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -62,14 +63,22 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
         "toggle-widget" => {
             if let Some(window) = app.get_webview_window("widget") {
                 if window.is_visible().unwrap_or(false) {
-                    let _ = window.hide();
+                    if window.hide().is_ok() {
+                        widget_state::set_visible(app, false);
+                    }
                 } else {
-                    let _ = window.show();
-                    let _ = window.emit("widget-shown", ());
+                    widget_state::ensure_visible(&window);
+                    if window.show().is_ok() {
+                        widget_state::set_visible(app, true);
+                        let _ = window.emit("widget-shown", ());
+                    }
                 }
             }
         }
-        "quit" => app.exit(0),
+        "quit" => {
+            widget_state::capture(app);
+            app.exit(0);
+        }
         _ => {}
     }
 }
@@ -89,7 +98,7 @@ pub fn run() {
                 store,
                 db_warning,
             ));
-            WebviewWindowBuilder::new(
+            let widget = WebviewWindowBuilder::new(
                 app,
                 "widget",
                 WebviewUrl::App("index.html?view=widget".into()),
@@ -102,11 +111,20 @@ pub fn run() {
             .always_on_top(true)
             .skip_taskbar(true)
             .build()?;
+            widget_state::initialize(app.handle(), &widget)?;
             setup_tray(app.handle())?;
             Ok(())
         })
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
         .on_window_event(|window, event| {
+            if window.label() == "widget" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    if window.hide().is_ok() {
+                        widget_state::set_visible(window.app_handle(), false);
+                    }
+                }
+            }
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let app = window.app_handle();
@@ -120,6 +138,7 @@ pub fn run() {
                         api.prevent_close();
                         let _ = window.hide();
                     } else {
+                        widget_state::capture(app);
                         app.exit(0);
                     }
                 }
@@ -140,6 +159,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            if matches!(_event, tauri::RunEvent::ExitRequested { .. }) {
+                widget_state::capture(_app);
+            }
             #[cfg(target_os = "macos")]
             if matches!(_event, tauri::RunEvent::Reopen { .. }) {
                 if let Some(window) = _app.get_webview_window("main") {
