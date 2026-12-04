@@ -64,6 +64,7 @@ export interface Settings {
   extraAntigravityDirs: string[];
   widgetChartStyle: "progress_bar" | "donut";
   widgetShowRemaining: boolean;
+  widgetHarnesses: Source[];
   backgroundMode: boolean;
 }
 

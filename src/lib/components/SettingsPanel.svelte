@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getSettings, refreshPricing, saveSettings } from "../api";
-  import type { Settings, SettingsView } from "../types";
+  import type { Settings, SettingsView, Source } from "../types";
   import { fmtDateTime } from "../format";
 
   interface Props {
@@ -43,6 +43,19 @@
     } finally {
       saving = false;
     }
+  }
+
+  const harnesses: { id: Source; name: string }[] = [
+    { id: "claude", name: "Claude Code" },
+    { id: "codex", name: "Codex CLI" },
+    { id: "gemini", name: "Gemini CLI" },
+    { id: "antigravity", name: "Antigravity" },
+  ];
+
+  function updateHarness(id: Source, enabled: boolean) {
+    if (!view) return;
+    const selected = view.settings.widgetHarnesses;
+    updatePreferences({ widgetHarnesses: enabled ? [...selected, id] : selected.filter((item) => item !== id) });
   }
 
   function updatePreferences(changes: Partial<Settings>) {
@@ -111,6 +124,12 @@
       <span>Show remaining instead of used</span>
       <input type="checkbox" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
     </label>
+    <fieldset class="harness-picker" disabled={saving}>
+      <legend>Visible harnesses</legend>
+      {#each harnesses as harness (harness.id)}
+        <label><input type="checkbox" checked={view.settings.widgetHarnesses.includes(harness.id)} onchange={(e) => updateHarness(harness.id, e.currentTarget.checked)} /> {harness.name}</label>
+      {/each}
+    </fieldset>
     <label class="preference">
       <span>Run in menu bar without Dock icon</span>
       <input type="checkbox" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
@@ -186,5 +205,8 @@
 <style>
   .preferences { padding: 4px 14px; }
   .preference { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
-  .preference + .preference { border-top: 1px solid var(--border); }
+  .preference + .preference, .harness-picker + .preference { border-top: 1px solid var(--border); }
+  .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
+  .harness-picker legend { padding: 0 6px 0 0; }
+  .harness-picker label { white-space: nowrap; }
 </style>

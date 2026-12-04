@@ -155,7 +155,7 @@ const details: SessionDetail[] = [
   build("019a-ffff-0003", "codex", "/home/dev/side/preview-test", { models: ["codex-next-preview"], n: 5, scale: 0.5, start: 3600 }),
 ];
 
-let mockSettings: Settings = { extraClaudeDirs: ["/mnt/backup/.claude/projects"], extraCodexDirs: [], extraGeminiDirs: [], extraAntigravityDirs: [], widgetChartStyle: "progress_bar", widgetShowRemaining: false, backgroundMode: false };
+let mockSettings: Settings = { extraClaudeDirs: ["/mnt/backup/.claude/projects"], extraCodexDirs: [], extraGeminiDirs: [], extraAntigravityDirs: [], widgetChartStyle: "progress_bar", widgetShowRemaining: false, widgetHarnesses: ["claude", "codex", "gemini", "antigravity"], backgroundMode: false };
 let pricingUpdated: string | null = new Date().toISOString();
 
 const delay = <T>(v: T, ms = 150) => new Promise<T>((r) => setTimeout(() => r(v), ms));

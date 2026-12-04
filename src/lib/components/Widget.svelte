@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
   import { getQuotaWindows, getSettings } from "../api";
   import type { QuotaWindow, Settings, Source } from "../types";
 
@@ -15,6 +15,7 @@
   let settings = $state<Settings | null>(null);
   let loading = $state(true);
   let error = $state(false);
+  let content: HTMLElement;
   let refreshing = false;
 
   function amount(used: number): number {
@@ -22,10 +23,15 @@
     return settings?.widgetShowRemaining ? 100 - value : value;
   }
 
-  function resetTime(value: string | null): string | null {
-    if (!value) return null;
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? null : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  function resetTime(value: string | null): string {
+    if (!value) return "";
+    const remaining = new Date(value).getTime() - Date.now();
+    if (!Number.isFinite(remaining) || remaining <= 0) return "";
+    const minutes = Math.ceil(remaining / 60_000);
+    if (minutes < 60) return `${minutes}m`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ${minutes % 60}m`;
+    return `${Math.floor(hours / 24)}d ${hours % 24}h`;
   }
 
   async function refresh() {
@@ -47,6 +53,14 @@
     let settingsChanged = false;
     const inTauri = "__TAURI_INTERNALS__" in window;
     const listeners: (() => void)[] = [];
+    document.documentElement.classList.add("widget-host");
+    const observer = new ResizeObserver(() => {
+      if (inTauri && active) {
+        const height = Math.min(600, Math.max(48, Math.ceil(content.scrollHeight)));
+        getCurrentWindow().setSize(new LogicalSize(260, height)).catch(() => {});
+      }
+    });
+    observer.observe(content);
     const refreshIfVisible = async () => {
       try {
         const visible = inTauri ? await getCurrentWindow().isVisible() : !document.hidden;
@@ -70,67 +84,85 @@
     const timer = setInterval(refreshIfVisible, 60_000);
     const onVisibility = () => { if (!document.hidden) refreshIfVisible(); };
     document.addEventListener("visibilitychange", onVisibility);
-    return () => { active = false; clearInterval(timer); document.removeEventListener("visibilitychange", onVisibility); listeners.forEach((stop) => stop()); };
+    return () => {
+      active = false;
+      observer.disconnect();
+      document.documentElement.classList.remove("widget-host");
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      listeners.forEach((stop) => stop());
+    };
   });
 </script>
 
-<div class="widget">
-  <header data-tauri-drag-region>
-    <strong data-tauri-drag-region>Consumption windows</strong>
-    <span data-tauri-drag-region>{settings?.widgetShowRemaining ? "Remaining" : "Used"}</span>
-  </header>
-  {#if error}<p class="error" role="alert">Could not refresh quota usage.</p>{/if}
-  <div class="harnesses">
+<div class="widget" bind:this={content} data-tauri-drag-region>
+  <div class="harnesses" data-tauri-drag-region>
     {#each harnesses as harness (harness.id)}
       {@const quota = windows.filter((entry) => entry.harness === harness.id)}
-      <section class={harness.id}>
-        <h2>{harness.name}</h2>
-        {#if loading}
-          <p>Loading…</p>
-        {:else if quota.length === 0}
-          <p>Quota unavailable</p>
-        {:else}
-          {#each quota as entry, index (`${entry.label}-${index}`)}
-            {@const value = amount(entry.usedPercent)}
-            <div class="window">
-              {#if settings?.widgetChartStyle === "donut"}
-                <div class="donut" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)} style={`--value: ${value}%;`}><span>{Math.round(value)}%</span></div>
-              {/if}
-              <div class="window-details">
-                <div class="window-heading"><span>{entry.label}</span>{#if settings?.widgetChartStyle !== "donut"}<strong>{Math.round(value)}%</strong>{/if}</div>
-                {#if settings?.widgetChartStyle !== "donut"}
-                  <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}><div class="fill" style={`width: ${value}%`}></div></div>
-                {/if}
-                {#if resetTime(entry.resetsAt)}<p>Resets {resetTime(entry.resetsAt)}</p>{/if}
+      {#if quota.length && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
+        <section class={harness.id} data-tauri-drag-region>
+          <h2 data-tauri-drag-region>{harness.name}</h2>
+          {#if settings?.widgetChartStyle === "donut"}
+            {#each Array.from({ length: Math.ceil(quota.length / 2) }, (_, index) => quota.slice(index * 2, index * 2 + 2)) as pair, index (index)}
+              <div class="ring-row">
+                <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
+                  <path class="ring-track" d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" />
+                  <path class="ring-fill" d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
+                  {#if pair[1]}
+                    <path class="ring-track" d="M 38.7 25 A 17 17 0 0 1 5.3 25" pathLength="100" />
+                    <path class="ring-fill" d="M 38.7 25 A 17 17 0 0 1 5.3 25" pathLength="100" stroke-dasharray={`${amount(pair[1].usedPercent)} 100`} />
+                  {/if}
+                </svg>
+                <div class="ring-details">
+                  {#each pair as entry, entryIndex (`${entry.label}-${entryIndex}`)}
+                    {@const value = amount(entry.usedPercent)}
+                    <div class="window" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}>
+                      <span class="window-label" title={entry.label}>{entry.label}</span>
+                      {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
+                      <strong>{Math.round(value)}%</strong>
+                    </div>
+                  {/each}
+                </div>
               </div>
-            </div>
-          {/each}
-        {/if}
-      </section>
+            {/each}
+          {:else}
+            {#each quota as entry, index (`${entry.label}-${index}`)}
+              {@const value = amount(entry.usedPercent)}
+              <div class="window">
+                <span class="window-label" title={entry.label}>{entry.label}</span>
+                <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}><div class="fill" style={`width: ${value}%`}></div></div>
+                {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
+                <strong>{Math.round(value)}%</strong>
+              </div>
+            {/each}
+          {/if}
+        </section>
+      {/if}
     {/each}
+    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
   </div>
 </div>
 
 <style>
-  .widget { height: 100vh; display: flex; flex-direction: column; background: var(--surface); }
-  header { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--border); user-select: none; cursor: grab; }
-  header span { color: var(--muted); font-size: 11px; }
-  .harnesses { overflow: auto; padding: 0 14px 8px; }
-  section { padding: 10px 0; border-bottom: 1px solid var(--border); }
-  section:last-child { border-bottom: 0; }
+  :global(html.widget-host), :global(html.widget-host body) { background: transparent; }
+  .widget { width: 260px; max-height: 600px; overflow-y: auto; padding: 10px 11px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
+  section + section { margin-top: 8px; }
   section.claude { --harness: var(--claude); }
   section.codex { --harness: var(--codex); }
   section.gemini { --harness: var(--gemini); }
   section.antigravity { --harness: var(--antigravity); }
-  h2 { font-size: 12px; margin: 0 0 6px; color: var(--harness); }
-  p { color: var(--muted); font-size: 11px; margin: 3px 0 0; }
-  .error { color: var(--danger); padding: 4px 14px; }
-  .window { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
-  .window-details { flex: 1; min-width: 0; }
-  .window-heading { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
-  .window-heading strong { font-variant-numeric: tabular-nums; }
-  .track { height: 6px; background: var(--surface-2); border-radius: 6px; overflow: hidden; margin-top: 5px; }
+  h2 { font-size: 12px; line-height: 1.25; margin: 0 0 3px; color: var(--harness); }
+  p { color: var(--muted); font-size: 11px; margin: 0; }
+  .error { color: var(--danger); }
+  .window { display: flex; align-items: center; gap: 6px; min-height: 20px; font-size: 11px; }
+  .window-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
+  .window strong { width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+  .reset { color: var(--muted); font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .track { width: 56px; height: 6px; flex: 0 0 56px; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
   .fill { height: 100%; background: var(--harness); border-radius: inherit; }
-  .donut { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--harness) var(--value), var(--surface-2) 0); }
-  .donut span { display: grid; place-items: center; width: 34px; height: 34px; background: var(--surface); border-radius: 50%; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .ring-row { display: flex; align-items: center; gap: 8px; }
+  .ring { width: 42px; height: 42px; flex: 0 0 42px; fill: none; stroke-width: 5; stroke-linecap: round; }
+  .ring-track { stroke: var(--surface-2); }
+  .ring-fill { stroke: var(--harness); }
+  .ring-details { flex: 1; min-width: 0; }
 </style>
