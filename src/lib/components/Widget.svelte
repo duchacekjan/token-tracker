@@ -57,7 +57,7 @@
     const observer = new ResizeObserver(() => {
       if (inTauri && active) {
         const height = Math.max(48, Math.ceil(content.getBoundingClientRect().height));
-        getCurrentWindow().setSize(new LogicalSize(218, height)).catch(() => {});
+        getCurrentWindow().setSize(new LogicalSize(194, height)).catch(() => {});
       }
     });
     observer.observe(content);
@@ -145,7 +145,7 @@
 
 <style>
   :global(html.widget-host), :global(html.widget-host body) { background: transparent; overflow: hidden; }
-  .widget { width: min(218px, 100vw); padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
+  .widget { width: min(194px, 100vw); padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
   section + section { margin-top: 8px; }
   section.claude { --harness: var(--claude); }
   section.codex { --harness: var(--codex); }
@@ -154,7 +154,7 @@
   h2 { font-size: 12px; line-height: 1.25; margin: 0 0 3px; color: var(--harness); }
   p { color: var(--muted); font-size: 11px; margin: 0; }
   .error { color: var(--danger); }
-  .window { display: flex; align-items: center; gap: 6px; min-height: 20px; font-size: 11px; }
+  .window { display: flex; align-items: center; gap: 6px; min-height: 16px; font-size: 11px; }
   .window-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; font-size: 10px; }
   .window strong { width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
   .reset { color: var(--muted); font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
