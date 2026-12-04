@@ -26,8 +26,10 @@ pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> ta
 }
 
 fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
     let widget = MenuItem::with_id(app, "toggle-widget", "Toggle widget", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&widget])?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &widget, &quit])?;
     let size = 36;
     let mut pixels = vec![0; size * size * 4];
     // Three filled bars form a simple usage chart at a 2x menu-bar resolution.
@@ -49,6 +51,13 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 fn handle_menu(app: &tauri::AppHandle, id: &str) {
     match id {
+        "open" => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }
         "toggle-widget" => {
             if let Some(window) = app.get_webview_window("widget") {
                 if window.is_visible().unwrap_or(false) {
@@ -59,6 +68,7 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
                 }
             }
         }
+        "quit" => app.exit(0),
         _ => {}
     }
 }
