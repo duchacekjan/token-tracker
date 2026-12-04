@@ -154,11 +154,11 @@
   h2 { font-size: 12px; line-height: 1.25; margin: 0 0 3px; color: var(--harness); }
   p { color: var(--muted); font-size: 11px; margin: 0; }
   .error { color: var(--danger); }
-  .window { display: flex; align-items: center; gap: 6px; min-height: 16px; font-size: 11px; }
+  .window { display: flex; align-items: center; gap: 4px; min-height: 16px; font-size: 11px; }
   .window-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; font-size: 10px; }
   .window strong { width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
   .reset { color: var(--muted); font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .track { width: 56px; height: 6px; flex: 0 0 56px; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
+  .track { width: 40px; height: 6px; flex: 0 0 40px; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
   .fill { height: 100%; background: var(--harness); border-radius: inherit; }
   .ring-row { display: flex; align-items: center; gap: 8px; }
   .ring { width: 22px; height: 22px; flex: 0 0 22px; fill: none; stroke-width: 5; stroke-linecap: round; }
