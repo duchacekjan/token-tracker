@@ -266,7 +266,7 @@
       <div class="harness-tooltip" id="harness-tooltip" role="tooltip">
         <strong>By harness</strong>
         {#each harnesses as h (h.source)}
-          <div class="harness-line"><span class="dot" style:background="var(--{h.source})"></span><span>{SOURCE_LABEL[h.source]}</span><span>{fmtCompact(h.tokens)} tokens · {fmtUsd(h.priced ? h.cost : null)} · {h.share.toFixed(1)}%</span></div>
+          <div class="harness-line"><span class="share">{h.share.toFixed(1)}%</span><span class="dot" style:background="var(--{h.source})"></span><span>{SOURCE_LABEL[h.source]}</span><span>{fmtCompact(h.tokens)} · {fmtUsd(h.priced ? h.cost : null)}</span></div>
         {:else}
           <div>No matching sessions</div>
         {/each}
@@ -299,8 +299,9 @@
   .harness-pie { display: block; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 50%; cursor: help; }
   .harness-tooltip { display: none; position: absolute; z-index: 10; bottom: 100%; left: 0; min-width: max-content; max-width: min(90vw, 32rem); padding: 0.65rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.4rem; box-shadow: 0 3px 12px #0003; font-size: 0.8rem; }
   .harness-breakdown:hover .harness-tooltip, .harness-breakdown:focus-within .harness-tooltip { display: block; }
-  .harness-line { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.3rem; }
+  .harness-line { display: grid; grid-template-columns: 3.5rem 0.6rem minmax(0, 1fr) auto; align-items: center; gap: 0.4rem; margin-top: 0.3rem; }
+  .share { text-align: right; font-variant-numeric: tabular-nums; }
   .harness-line span:last-child { margin-left: auto; }
   .dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; flex: none; }
-  @media (max-width: 480px) { .pagination { flex-wrap: wrap; } .harness-tooltip { min-width: 0; width: 85vw; } .harness-line { flex-wrap: wrap; } }
+  @media (max-width: 480px) { .pagination { flex-wrap: wrap; } .harness-tooltip { min-width: 0; width: 85vw; } }
 </style>
