@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getQuotaWindows, getSettings } from "../api";
   import type { QuotaWindow, Settings, Source } from "../types";
 
@@ -44,20 +45,30 @@
   onMount(() => {
     let active = true;
     let settingsChanged = false;
+    const inTauri = "__TAURI_INTERNALS__" in window;
     const listeners: (() => void)[] = [];
+    const refreshIfVisible = async () => {
+      try {
+        const visible = inTauri ? await getCurrentWindow().isVisible() : !document.hidden;
+        if (active && visible) await refresh();
+      } catch {
+        // A closed window cannot be refreshed.
+      }
+    };
     getSettings().then((view) => { if (active && !settingsChanged) settings = view.settings; }).catch(() => {});
-    if ("__TAURI_INTERNALS__" in window) {
+    if (inTauri) {
       const keepListener = (stop: () => void) => { if (active) listeners.push(stop); else stop(); };
       listen<Settings>("settings-changed", (event) => { settingsChanged = true; settings = event.payload; })
         .then(keepListener)
         .catch(() => {});
-      listen("widget-shown", refresh)
-        .then(keepListener)
+      listen("widget-shown", refreshIfVisible)
+        .then((stop) => { keepListener(stop); refreshIfVisible(); })
         .catch(() => {});
+    } else {
+      refreshIfVisible();
     }
-    refresh();
-    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 60_000);
-    const onVisibility = () => { if (!document.hidden) refresh(); };
+    const timer = setInterval(refreshIfVisible, 60_000);
+    const onVisibility = () => { if (!document.hidden) refreshIfVisible(); };
     document.addEventListener("visibilitychange", onVisibility);
     return () => { active = false; clearInterval(timer); document.removeEventListener("visibilitychange", onVisibility); listeners.forEach((stop) => stop()); };
   });

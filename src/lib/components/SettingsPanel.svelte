@@ -45,6 +45,11 @@
     }
   }
 
+  function updatePreferences(changes: Partial<Settings>) {
+    if (!view) return;
+    save({ ...$state.snapshot(view.settings), ...changes });
+  }
+
   function add(kind: "claude" | "codex" | "gemini" | "antigravity") {
     if (!view) return;
     const s = structuredClone($state.snapshot(view.settings));
@@ -97,18 +102,18 @@
   <div class="section preferences">
     <label class="preference">
       <span>Visualization</span>
-      <select disabled={saving} value={view.settings.widgetChartStyle} onchange={(e) => save({ ...view!.settings, widgetChartStyle: e.currentTarget.value as Settings["widgetChartStyle"] })}>
+      <select disabled={saving} value={view.settings.widgetChartStyle} onchange={(e) => updatePreferences({ widgetChartStyle: e.currentTarget.value as Settings["widgetChartStyle"] })}>
         <option value="progress_bar">Progress bar</option>
         <option value="donut">Donut</option>
       </select>
     </label>
     <label class="preference">
       <span>Show remaining instead of used</span>
-      <input type="checkbox" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => save({ ...view!.settings, widgetShowRemaining: e.currentTarget.checked })} />
+      <input type="checkbox" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
     </label>
     <label class="preference">
       <span>Run in menu bar without Dock icon</span>
-      <input type="checkbox" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => save({ ...view!.settings, backgroundMode: e.currentTarget.checked })} />
+      <input type="checkbox" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
     </label>
   </div>
   {#each [{ kind: "claude" as const, title: "Claude Code", dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: "Codex CLI", dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: "Gemini CLI", dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: "Antigravity", dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
