@@ -9,7 +9,7 @@ pub mod quota;
 pub mod startup;
 
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -28,8 +28,9 @@ pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> ta
 fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
     let widget = MenuItem::with_id(app, "toggle-widget", "Toggle widget", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &widget, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &widget, &separator, &quit])?;
     let size = 36;
     let mut pixels = vec![0; size * size * 4];
     // Three filled bars form a simple usage chart at a 2x menu-bar resolution.
