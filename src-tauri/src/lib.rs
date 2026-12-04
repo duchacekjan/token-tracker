@@ -135,6 +135,7 @@ pub fn run() {
             commands::refresh_pricing,
             commands::get_db_warning,
             quota::get_quota_windows,
+            quota::refresh_quota_auth,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

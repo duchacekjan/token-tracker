@@ -25,6 +25,7 @@ pub struct QuotaWindow {
 pub struct QuotaResponse {
     windows: Vec<QuotaWindow>,
     auth_required: Vec<Source>,
+    refreshable_auth: Vec<Source>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -60,6 +61,11 @@ fn quota_response(
     QuotaResponse {
         windows: codex,
         auth_required,
+        refreshable_auth: if cfg!(target_os = "macos") {
+            vec![Source::Claude]
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -441,6 +447,43 @@ fn codex_live_windows(limits: &Value, name: Option<&str>) -> Vec<QuotaWindow> {
         .collect()
 }
 
+const CLAUDE_LOGIN_SCRIPT: &str =
+    "tell application \"Terminal\"\nactivate\ndo script \"claude auth login\"\nend tell";
+
+fn auth_launch_script(harness: Source) -> Result<&'static str, String> {
+    match harness {
+        Source::Claude => Ok(CLAUDE_LOGIN_SCRIPT),
+        _ => Err("Authentication refresh is unavailable for this harness".to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn refresh_quota_auth(harness: Source) -> Result<(), String> {
+    let script = auth_launch_script(harness)?;
+    #[cfg(target_os = "macos")]
+    {
+        tokio::task::spawn_blocking(move || {
+            let status = std::process::Command::new("/usr/bin/osascript")
+                .arg("-e")
+                .arg(script)
+                .status()
+                .map_err(|_| "Could not open Terminal for Claude sign-in".to_string())?;
+            if status.success() {
+                Ok(())
+            } else {
+                Err("Could not open Terminal for Claude sign-in".to_string())
+            }
+        })
+        .await
+        .map_err(|_| "Could not open Terminal for Claude sign-in".to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = script;
+        Err("Claude sign-in is available on macOS only".to_string())
+    }
+}
+
 #[tauri::command]
 pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
     let settings = app
@@ -608,5 +651,27 @@ mod tests {
             assert_eq!(response_status(status), Err(QuotaFailure::Unavailable));
         }
         assert_eq!(response_status(reqwest::StatusCode::OK), Ok(()));
+    }
+    #[test]
+    fn authentication_handoff_is_fixed_and_claude_only() {
+        assert_eq!(
+            auth_launch_script(Source::Claude).unwrap(),
+            "tell application \"Terminal\"\nactivate\ndo script \"claude auth login\"\nend tell"
+        );
+        assert!(auth_launch_script(Source::Codex).is_err());
+        assert!(auth_launch_script(Source::Gemini).is_err());
+        assert!(auth_launch_script(Source::Antigravity).is_err());
+    }
+
+    #[test]
+    fn refreshable_auth_is_available_independently_of_quota_status() {
+        let response = quota_response(Vec::new(), None, Ok(Vec::new()));
+        let json = serde_json::to_value(response).unwrap();
+        let expected = if cfg!(target_os = "macos") {
+            json!(["claude"])
+        } else {
+            json!([])
+        };
+        assert_eq!(json["refreshableAuth"], expected);
     }
 }
