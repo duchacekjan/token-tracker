@@ -5,6 +5,9 @@
   import { getQuotaWindows, getSettings, refreshQuotaAuth } from "../api";
   import type { QuotaWindow, Settings, Source } from "../types";
 
+  // Temporary preview of the expired Claude sign-in layout.
+  const previewClaudeRefresh = true;
+
   const harnesses: { id: Source; name: string }[] = [
     { id: "claude", name: "Claude Code" },
     { id: "codex", name: "Codex CLI" },
@@ -135,8 +138,9 @@
 <div class="widget" bind:this={content} data-tauri-drag-region>
   <div class="harnesses" data-tauri-drag-region>
     {#each harnesses as harness (harness.id)}
-      {@const quota = windows.filter((entry) => entry.harness === harness.id)}
-      {@const canReconnect = harness.id === "claude" && !quota.length && authRequired.includes(harness.id) && refreshableAuth.includes(harness.id)}
+      {@const previewRefresh = previewClaudeRefresh && harness.id === "claude" && refreshableAuth.includes(harness.id)}
+      {@const quota = previewRefresh ? [] : windows.filter((entry) => entry.harness === harness.id)}
+      {@const canReconnect = harness.id === "claude" && refreshableAuth.includes(harness.id) && (previewRefresh || (!quota.length && authRequired.includes(harness.id)))}
       {#if (quota.length || canReconnect) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
         <section class={harness.id} data-tauri-drag-region>
           <h2 data-tauri-drag-region>{harness.name}</h2>
@@ -186,7 +190,7 @@
         </section>
       {/if}
     {/each}
-    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
+    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !((previewClaudeRefresh || authRequired.includes("claude")) && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
   </div>
 </div>
 
