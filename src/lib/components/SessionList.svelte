@@ -267,7 +267,7 @@
         <strong>By harness</strong>
         <div class="harness-rows">
         {#each harnesses as h (h.source)}
-          <div class="harness-line"><span class="share">{h.share.toFixed(1)}%</span><span class="dot" style:background="var(--{h.source})"></span><span>{SOURCE_LABEL[h.source]}</span><span>{fmtCompact(h.tokens)} · {fmtUsd(h.priced ? h.cost : null)}</span></div>
+          <div class="harness-line"><span class="share">{h.share.toFixed(1)}%</span><span class="dot" style:background="var(--{h.source})"></span><span class="harness-name">{SOURCE_LABEL[h.source]}</span><span class="amount">{fmtCompact(h.tokens)}</span><span class="amount">{fmtUsd(h.priced ? h.cost : null)}</span></div>
         {:else}
           <div>No matching sessions</div>
         {/each}
@@ -299,12 +299,13 @@
   }
   .harness-breakdown { position: relative; margin-right: auto; }
   .harness-pie { display: block; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 50%; cursor: help; }
-  .harness-tooltip { display: none; position: absolute; z-index: 10; bottom: 100%; left: 0; min-width: max-content; max-width: min(90vw, 32rem); padding: 0.65rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.4rem; box-shadow: 0 3px 12px #0003; font-size: 0.8rem; }
+  .harness-tooltip { display: none; position: absolute; z-index: 10; bottom: 100%; left: 0; width: 22rem; max-width: 90vw; padding: 0.65rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.4rem; box-shadow: 0 3px 12px #0003; font-size: 0.8rem; }
   .harness-breakdown:hover .harness-tooltip, .harness-breakdown:focus-within .harness-tooltip { display: block; }
-  .harness-rows { display: grid; grid-template-columns: 3.5rem 0.6rem minmax(max-content, 1fr) auto; align-items: center; column-gap: 0.4rem; row-gap: 0.3rem; margin-top: 0.3rem; }
+  .harness-rows { display: grid; grid-template-columns: max-content 0.6rem minmax(0, 1fr) max-content max-content; align-items: center; column-gap: 0.4rem; row-gap: 0.3rem; margin-top: 0.3rem; }
   .harness-line { display: contents; }
   .share { text-align: left; font-variant-numeric: tabular-nums; }
-  .harness-line span:last-child { text-align: right; white-space: nowrap; }
+  .harness-name { text-align: left; }
+  .amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; flex: none; }
   @media (max-width: 480px) { .pagination { flex-wrap: wrap; } .harness-tooltip { min-width: 0; width: 85vw; } }
 </style>
