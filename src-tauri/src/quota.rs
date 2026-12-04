@@ -15,8 +15,22 @@ use crate::{discovery, model::Source};
 pub struct QuotaWindow {
     harness: Source,
     label: String,
+    detail: Option<String>,
     used_percent: f64,
     resets_at: Option<DateTime<Utc>>,
+}
+
+fn window_label(minutes: u64, secondary: bool) -> String {
+    if minutes >= 7 * 24 * 60 || (minutes == 0 && secondary) {
+        "Weekly".to_string()
+    } else {
+        "Session".to_string()
+    }
+}
+
+fn is_weekly_label(label: &str) -> bool {
+    let label = label.to_ascii_lowercase();
+    label.contains("weekly") || label == "seven_day" || label == "7d"
 }
 
 fn duration_label(minutes: u64) -> String {
@@ -63,12 +77,16 @@ fn codex_windows(limits: &Value, timestamp: DateTime<Utc>, now: DateTime<Utc>) -
                 .and_then(|n| DateTime::from_timestamp(n, 0));
             Some(QuotaWindow {
                 harness: Source::Codex,
-                label: format!(
+                label: window_label(
+                    window["window_minutes"].as_u64().unwrap_or(0),
+                    key == "secondary",
+                ),
+                detail: Some(format!(
                     "{}{} · cached {}",
                     name.map(|name| format!("{name} · ")).unwrap_or_default(),
                     duration_label(window["window_minutes"].as_u64().unwrap_or(0)),
                     timestamp.format("%Y-%m-%d %H:%M UTC")
-                ),
+                )),
                 used_percent: used.clamp(0.0, 100.0),
                 resets_at: reset,
             })
@@ -226,9 +244,18 @@ fn claude_windows(value: &Value) -> Vec<QuotaWindow> {
                 }
                 Some(QuotaWindow {
                     harness: Source::Claude,
-                    label: model
-                        .map(|m| format!("{group} {m}"))
-                        .unwrap_or_else(|| group.to_string()),
+                    label: if is_weekly_label(group)
+                        || item["kind"].as_str().is_some_and(is_weekly_label)
+                    {
+                        "Weekly".to_string()
+                    } else {
+                        "Session".to_string()
+                    },
+                    detail: Some(
+                        model
+                            .map(|m| format!("{group} {m}"))
+                            .unwrap_or_else(|| group.to_string()),
+                    ),
                     used_percent: percent.clamp(0.0, 100.0),
                     resets_at: reset,
                 })
@@ -241,7 +268,13 @@ fn claude_windows(value: &Value) -> Vec<QuotaWindow> {
             let item = &value[key];
             Some(QuotaWindow {
                 harness: Source::Claude,
-                label: label.to_string(),
+                label: if key == "five_hour" {
+                    "Session"
+                } else {
+                    "Weekly"
+                }
+                .to_string(),
+                detail: Some(label.to_string()),
                 used_percent: item["utilization"].as_f64()?.clamp(0.0, 100.0),
                 resets_at: item["resets_at"]
                     .as_str()
@@ -344,11 +377,12 @@ fn codex_live_windows(limits: &Value, name: Option<&str>) -> Vec<QuotaWindow> {
                     .is_some_and(|n| n >= seconds);
             Some(QuotaWindow {
                 harness: Source::Codex,
-                label: format!(
+                label: window_label(seconds / 60, key == "secondary_window"),
+                detail: Some(format!(
                     "{}{}",
                     name.map(|name| format!("{name} · ")).unwrap_or_default(),
                     duration_label(seconds / 60)
-                ),
+                )),
                 used_percent: if unstarted {
                     0.0
                 } else {
@@ -414,7 +448,8 @@ mod tests {
     fn parses_claude_limits_and_scalar_fallback() {
         let limits = json!({"limits": [{"group":"weekly", "scope":{"model":{"display_name":"Opus"}}, "percent": 25.0, "resets_at":"2030-01-01T00:00:00Z"}]});
         let windows = claude_windows(&limits);
-        assert_eq!(windows[0].label, "weekly Opus");
+        assert_eq!(windows[0].label, "Weekly");
+        assert_eq!(windows[0].detail.as_deref(), Some("weekly Opus"));
         let fallback = json!({"five_hour":{"utilization": 40.0}});
         assert_eq!(claude_windows(&fallback)[0].used_percent, 40.0);
     }
@@ -446,7 +481,12 @@ mod tests {
         assert_eq!(buckets.len(), 2);
         assert_eq!(buckets["codex"][0].used_percent, 20.0);
         assert_eq!(buckets["model-x"][0].used_percent, 30.0);
-        assert!(buckets["model-x"][0].label.starts_with("model-x"));
+        assert_eq!(buckets["model-x"][0].label, "Session");
+        assert!(buckets["model-x"][0]
+            .detail
+            .as_deref()
+            .unwrap()
+            .starts_with("model-x"));
     }
 
     #[test]
@@ -455,6 +495,30 @@ mod tests {
         let buckets = codex_live_buckets(&response);
         assert_eq!(buckets.len(), 2);
         assert_eq!(buckets["model-x"][0].used_percent, 30.0);
-        assert!(buckets["model-x"][0].label.starts_with("Model X"));
+        assert_eq!(buckets["model-x"][0].label, "Session");
+        assert!(buckets["model-x"][0]
+            .detail
+            .as_deref()
+            .unwrap()
+            .starts_with("Model X"));
+    }
+
+    #[test]
+    fn normalizes_codex_window_labels_and_preserves_details() {
+        let now = DateTime::from_timestamp(1_000_000, 0).unwrap();
+        let limits = json!({"limit_name":"Model X", "primary":{"used_percent":20,"window_minutes":300}, "secondary":{"used_percent":70,"window_minutes":10080}});
+        let windows = codex_windows(&limits, now, now);
+        assert_eq!(
+            windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
+            ["Session", "Weekly"]
+        );
+        assert!(windows[0].detail.as_deref().unwrap().contains("cached"));
+        let live = json!({"primary_window":{"used_percent":20,"limit_window_seconds":18000},"secondary_window":{"used_percent":70,"limit_window_seconds":604800}});
+        let windows = codex_live_windows(&live, Some("Model X"));
+        assert_eq!(
+            windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
+            ["Session", "Weekly"]
+        );
+        assert_eq!(windows[1].detail.as_deref(), Some("Model X · 7 day"));
     }
 }
