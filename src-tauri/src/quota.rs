@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -26,12 +27,76 @@ pub struct QuotaResponse {
     windows: Vec<QuotaWindow>,
     auth_required: Vec<Source>,
     refreshable_auth: Vec<Source>,
+    antigravity_cli_available: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum QuotaFailure {
     AuthRequired,
     Unavailable,
+}
+
+#[derive(Default)]
+pub struct AntigravityQuotaState {
+    snapshot: Mutex<Option<(DateTime<Utc>, Vec<QuotaWindow>)>>,
+}
+
+fn antigravity_executable() -> Option<PathBuf> {
+    let mut directories = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+        .unwrap_or_default();
+    if let Some(home) = dirs::home_dir() {
+        directories.push(home.join(".local/bin"));
+    }
+    directories.extend([
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ]);
+    directories
+        .into_iter()
+        .map(|directory| directory.join("agy"))
+        .find(|path| is_executable(path))
+}
+
+fn is_executable(path: &Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn cached_manual_antigravity(
+    state: &AntigravityQuotaState,
+    now: DateTime<Utc>,
+) -> Vec<QuotaWindow> {
+    let snapshot = state
+        .snapshot
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    snapshot
+        .as_ref()
+        .filter(|(observed, _)| {
+            *observed <= now + chrono::Duration::minutes(1) && now - *observed <= MAX_SNAPSHOT_AGE
+        })
+        .map(|(_, windows)| {
+            windows
+                .iter()
+                .filter(|window| window.resets_at.is_none_or(|reset| reset > now))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn response_status(status: reqwest::StatusCode) -> Result<(), QuotaFailure> {
@@ -61,6 +126,7 @@ fn quota_response(
     QuotaResponse {
         windows: codex,
         auth_required,
+        antigravity_cli_available: antigravity_executable().is_some(),
         refreshable_auth: if cfg!(target_os = "macos") {
             vec![Source::Claude]
         } else {
@@ -547,6 +613,164 @@ fn codex_live_windows(limits: &Value, name: Option<&str>) -> Vec<QuotaWindow> {
         .collect()
 }
 
+const AGY_OUTPUT_LIMIT: u64 = 512 * 1024;
+const AGY_TIMEOUT: Duration = Duration::from_secs(20);
+
+fn supported_agy_version(output: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(output) else {
+        return false;
+    };
+    let mut parts = text.trim().split('.');
+    let (Some(major), Some(minor), Some(patch), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    if [major, minor, patch]
+        .iter()
+        .any(|part| part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return false;
+    }
+    let (Ok(major), Ok(minor), Ok(patch)) = (
+        major.parse::<u64>(),
+        minor.parse::<u64>(),
+        patch.parse::<u64>(),
+    ) else {
+        return false;
+    };
+    major == 1 && (minor, patch) >= (1, 11)
+}
+
+fn run_agy(executable: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    use std::process::{Command, Stdio};
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    let mut child = Command::new(executable)
+        .args(args)
+        .current_dir(std::env::temp_dir())
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|_| "Could not start Antigravity CLI".to_string())?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Could not read Antigravity CLI output".to_string())?;
+    let (sender, receiver) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = stdout
+            .take(AGY_OUTPUT_LIMIT + 1)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes);
+        let _ = sender.send(result);
+    });
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < AGY_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Antigravity CLI did not complete".to_string());
+            }
+        }
+    };
+    if !status.success() {
+        return Err("Antigravity CLI could not retrieve usage".to_string());
+    }
+    let bytes = receiver
+        .recv_timeout(Duration::from_secs(1))
+        .ok()
+        .and_then(Result::ok)
+        .ok_or_else(|| "Could not read Antigravity CLI output".to_string())?;
+    if bytes.len() as u64 > AGY_OUTPUT_LIMIT {
+        return Err("Antigravity CLI output is too large".to_string());
+    }
+    Ok(bytes)
+}
+
+fn parse_agy_usage(data: &[u8], now: DateTime<Utc>) -> Result<Vec<QuotaWindow>, String> {
+    let value: Value = serde_json::from_slice(data)
+        .map_err(|_| "Antigravity CLI returned invalid usage data".to_string())?;
+    if value["status"] != "SUCCESS"
+        || value["num_turns"] != 0
+        || value["conversation_id"] != ""
+        || value["command"]["name"] != "usage"
+    {
+        return Err("Antigravity CLI did not return builtin usage data".to_string());
+    }
+    let groups = value["command"]["data"]["groups"]
+        .as_array()
+        .ok_or_else(|| "Antigravity CLI returned invalid usage data".to_string())?;
+    let mut windows = Vec::new();
+    for group in groups {
+        let Some(buckets) = group["buckets"].as_array() else {
+            continue;
+        };
+        let group_name = group["name"].as_str().unwrap_or("");
+        for bucket in buckets {
+            let Some(id) = bucket["id"].as_str().filter(|id| !id.is_empty()) else {
+                continue;
+            };
+            let window = bucket["window"].as_str().unwrap_or("").to_ascii_lowercase();
+            let identity = if window.contains("week") || window == "7d" {
+                "weekly".to_string()
+            } else if window.contains("session")
+                || window.contains("5h")
+                || window.contains("five-hour")
+                || window.contains("five_hour")
+            {
+                "session".to_string()
+            } else {
+                id.to_string()
+            };
+            let snapshot =
+                serde_json::json!({"observedAt": now.to_rfc3339(), "quota": {identity: bucket}});
+            for mut parsed in antigravity_windows(&snapshot, now) {
+                parsed.detail = Some(if group_name.is_empty() {
+                    id.to_string()
+                } else {
+                    format!("{group_name} · {id}")
+                });
+                windows.push(parsed);
+            }
+        }
+    }
+    if windows.is_empty() {
+        return Err("Antigravity CLI returned no supported quota windows".to_string());
+    }
+    Ok(windows)
+}
+
+#[tauri::command]
+pub async fn refresh_antigravity_quota(app: tauri::AppHandle) -> Result<Vec<QuotaWindow>, String> {
+    let executable =
+        antigravity_executable().ok_or_else(|| "Antigravity CLI was not found".to_string())?;
+    let windows = tokio::task::spawn_blocking(move || {
+        let version = run_agy(&executable, &["--version"])?;
+        if !supported_agy_version(&version) {
+            return Err("Antigravity CLI version is not supported".to_string());
+        }
+        let data = run_agy(&executable, &["-p", "/usage", "--output-format", "json"])?;
+        parse_agy_usage(&data, Utc::now())
+    })
+    .await
+    .map_err(|_| "Could not retrieve Antigravity usage".to_string())??;
+    let state = app.state::<AntigravityQuotaState>();
+    *state
+        .snapshot
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some((Utc::now(), windows.clone()));
+    Ok(windows)
+}
+
 const CLAUDE_LOGIN_SCRIPT: &str =
     "tell application \"Terminal\"\ndo script \"claude auth login\"\nactivate\nend tell";
 
@@ -586,6 +810,8 @@ pub async fn refresh_quota_auth(harness: Source) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
+    let manual_antigravity =
+        cached_manual_antigravity(&app.state::<AntigravityQuotaState>(), Utc::now());
     let settings = app
         .path()
         .app_config_dir()
@@ -607,6 +833,11 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         .await
     else {
         return quota_response(Vec::new(), None, Err(QuotaFailure::Unavailable));
+    };
+    let antigravity = if manual_antigravity.is_empty() {
+        antigravity
+    } else {
+        manual_antigravity
     };
     let Ok(client) = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -847,5 +1078,66 @@ mod tests {
         )
         .unwrap();
         assert!(local_antigravity(&file).is_empty());
+    }
+    #[test]
+    fn agy_version_guard_accepts_only_supported_stable_versions() {
+        for version in ["1.1.11", "1.5.24\n", "1.20.0"] {
+            assert!(supported_agy_version(version.as_bytes()));
+        }
+        for version in [
+            "1.1.10",
+            "2.0.0",
+            "1.5.24-beta",
+            "agy 1.5.24",
+            "1.2",
+            "1.2.3.4",
+        ] {
+            assert!(!supported_agy_version(version.as_bytes()));
+        }
+    }
+
+    #[test]
+    fn agy_builtin_report_parses_grouped_windows_and_rejects_agent_output() {
+        let now = DateTime::parse_from_rfc3339("2026-07-01T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let mut report = json!({"status":"SUCCESS", "num_turns":0, "conversation_id":"", "command":{"name":"usage", "data":{"groups":[{"name":"Gemini", "buckets":[{"id":"gemini-a", "window":"5h", "remaining_fraction":0.75}, {"id":"gemini-b", "window":"weekly", "remaining_fraction":0.4}]}]}}});
+        let windows = parse_agy_usage(&serde_json::to_vec(&report).unwrap(), now).unwrap();
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].label, "Session");
+        assert_eq!(windows[0].used_percent, 25.0);
+        assert_eq!(windows[0].detail.as_deref(), Some("Gemini · gemini-a"));
+        assert_eq!(windows[1].label, "Weekly");
+        report["num_turns"] = json!(1);
+        assert!(parse_agy_usage(&serde_json::to_vec(&report).unwrap(), now).is_err());
+        report["num_turns"] = json!(0);
+        report["command"]["name"] = json!("answer");
+        assert!(parse_agy_usage(&serde_json::to_vec(&report).unwrap(), now).is_err());
+    }
+
+    #[test]
+    fn manual_quota_cache_expires_and_excludes_expired_windows() {
+        let now = Utc::now();
+        let state = AntigravityQuotaState::default();
+        let windows = antigravity_windows(
+            &json!({"observedAt":now.to_rfc3339(), "quota":{"gemini-weekly":{"remaining_fraction":0.75}}}),
+            now,
+        );
+        *state.snapshot.lock().unwrap() = Some((now, windows));
+        assert_eq!(cached_manual_antigravity(&state, now).len(), 1);
+        assert!(cached_manual_antigravity(&state, now + chrono::Duration::minutes(16)).is_empty());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn agy_process_reads_only_bounded_stdout_from_fixed_arguments() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let executable = dir.path().join("agy-fixture");
+        std::fs::write(&executable, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            run_agy(&executable, &["-p", "/usage", "--output-format", "json"]).unwrap(),
+            b"-p\n/usage\n--output-format\njson\n"
+        );
     }
 }

@@ -88,6 +88,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            app.manage(quota::AntigravityQuotaState::default());
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
             apply_background_mode(app.handle(), settings.background_mode)?;
             let cache_dir = app.path().app_cache_dir()?;
@@ -154,6 +155,7 @@ pub fn run() {
             commands::refresh_pricing,
             commands::get_db_warning,
             quota::get_quota_windows,
+            quota::refresh_antigravity_quota,
             quota::refresh_quota_auth,
         ])
         .build(tauri::generate_context!())
