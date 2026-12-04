@@ -66,6 +66,30 @@ npm run tauri build   # build a release bundle for your platform
 - Only `brain/<id>/.system_generated/logs/transcript.jsonl` is read. The model comes from the `steps` table of `conversations/<id>.db` in the same root, opened read-only, so a model switch in the middle of a session is attributed per turn. The project comes from `conversations/<id>.meta`. Google does not document the database, so an Antigravity update may break it. The model then falls back to the `.meta` file.
 - The trailing reasoning-effort suffix (`-minimal`, `-low`, `-medium`, `-high`) is dropped from the displayed model name, so `gemini-3.8-flash-medium` shows as `gemini-3.8-flash`.
 
+**Optional Antigravity quota widget**
+
+Antigravity CLI can pass quota state to a custom status-line command. To let Token Tracker read those updates, configure `statusLine.command` in `~/.gemini/antigravity-cli/settings.json` to call the included Python 3 script. The CLI passes JSON on standard input when its state changes. The script writes a sanitized snapshot to `~/.gemini/antigravity-cli/token-tracker-quota.json` and does not read credentials. This quota snapshot is separate from the session logs described above.
+
+Use the absolute script path, quoted so paths containing spaces work. Antigravity invokes this command and supplies its JSON payload on standard input:
+
+```sh
+python3 "/path with spaces/token-tracker/scripts/antigravity-quota-statusline.py"
+```
+
+Merge this `statusLine` object into `~/.gemini/antigravity-cli/settings.json`, replacing the example path with the quoted absolute path to your checkout:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "python3 \"/path with spaces/token-tracker/scripts/antigravity-quota-statusline.py\"",
+    "stack_with_default": true
+  }
+}
+```
+
+If you already have a customized `statusLine`, integrate this invocation into its current command or a wrapper, retaining the existing output and behavior. Antigravity accepts one command and invokes it on CLI state updates. Token Tracker does not poll `/usage`. It accepts percentage buckets with recognized session or weekly IDs, including optional reset times. Amount-only and unknown buckets are ignored. Snapshots older than 15 minutes are treated as unavailable. See Google's [status-line configuration and payload fields](https://antigravity.google/docs/cli/statusline/).
+
 Only directories that exist are used. Each one is scanned recursively for files ending in `.jsonl` (case-insensitive), and Gemini CLI also takes `.json` files. Symbolic links are not followed. Claude Code worker transcripts are found by the same scan. See [Sessions and worker transcripts](#sessions-and-worker-transcripts).
 
 **Extra directories**
