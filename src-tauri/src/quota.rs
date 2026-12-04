@@ -20,6 +20,49 @@ pub struct QuotaWindow {
     resets_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaResponse {
+    windows: Vec<QuotaWindow>,
+    auth_required: Vec<Source>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum QuotaFailure {
+    AuthRequired,
+    Unavailable,
+}
+
+fn response_status(status: reqwest::StatusCode) -> Result<(), QuotaFailure> {
+    if status.is_success() {
+        Ok(())
+    } else if status == reqwest::StatusCode::UNAUTHORIZED {
+        Err(QuotaFailure::AuthRequired)
+    } else {
+        Err(QuotaFailure::Unavailable)
+    }
+}
+
+fn quota_response(
+    mut codex: Vec<QuotaWindow>,
+    codex_error: Option<QuotaFailure>,
+    claude: Result<Vec<QuotaWindow>, QuotaFailure>,
+) -> QuotaResponse {
+    let mut auth_required = Vec::new();
+    if codex.is_empty() && codex_error == Some(QuotaFailure::AuthRequired) {
+        auth_required.push(Source::Codex);
+    }
+    match claude {
+        Ok(windows) => codex.extend(windows),
+        Err(QuotaFailure::AuthRequired) => auth_required.push(Source::Claude),
+        Err(QuotaFailure::Unavailable) => {}
+    }
+    QuotaResponse {
+        windows: codex,
+        auth_required,
+    }
+}
+
 fn window_label(minutes: u64, secondary: bool) -> String {
     if minutes >= 7 * 24 * 60 || (minutes == 0 && secondary) {
         "Weekly".to_string()
@@ -285,45 +328,46 @@ fn claude_windows(value: &Value) -> Vec<QuotaWindow> {
         .collect()
 }
 
-async fn claude_usage(client: &reqwest::Client, token: Option<String>) -> Vec<QuotaWindow> {
-    let Some(token) = token else { return vec![] };
-    let Ok(response) = client
+async fn claude_usage(
+    client: &reqwest::Client,
+    token: Option<String>,
+) -> Result<Vec<QuotaWindow>, QuotaFailure> {
+    let token = token
+        .filter(|token| !token.is_empty())
+        .ok_or(QuotaFailure::AuthRequired)?;
+    let response = client
         .get("https://api.anthropic.com/api/oauth/usage")
         .bearer_auth(token)
         .header("anthropic-beta", "oauth-2025-04-20")
         .header("user-agent", "claude-code/2.1.183")
         .send()
         .await
-    else {
-        return vec![];
-    };
-    if !response.status().is_success() {
-        return vec![];
-    }
-    response
+        .map_err(|_| QuotaFailure::Unavailable)?;
+    response_status(response.status())?;
+    let value = response
         .json::<Value>()
         .await
-        .map(|v| claude_windows(&v))
-        .unwrap_or_default()
+        .map_err(|_| QuotaFailure::Unavailable)?;
+    Ok(claude_windows(&value))
 }
 
-async fn codex_usage(client: &reqwest::Client) -> BTreeMap<String, Vec<QuotaWindow>> {
-    let Some(home) = std::env::var_os("CODEX_HOME")
+async fn codex_usage(
+    client: &reqwest::Client,
+) -> Result<BTreeMap<String, Vec<QuotaWindow>>, QuotaFailure> {
+    let home = std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|p| p.join(".codex")))
-    else {
-        return BTreeMap::new();
-    };
-    let Some(auth) = credential_json(&home.join("auth.json")) else {
-        return BTreeMap::new();
-    };
-    let (Some(token), Some(account)) = (
-        auth["tokens"]["access_token"].as_str(),
-        auth["tokens"]["account_id"].as_str(),
-    ) else {
-        return BTreeMap::new();
-    };
-    let Ok(response) = client
+        .ok_or(QuotaFailure::Unavailable)?;
+    let auth = credential_json(&home.join("auth.json")).ok_or(QuotaFailure::AuthRequired)?;
+    let token = auth["tokens"]["access_token"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .ok_or(QuotaFailure::AuthRequired)?;
+    let account = auth["tokens"]["account_id"]
+        .as_str()
+        .filter(|value| !value.is_empty())
+        .ok_or(QuotaFailure::AuthRequired)?;
+    let response = client
         .get("https://chatgpt.com/backend-api/wham/usage")
         .bearer_auth(token)
         .header("chatgpt-account-id", account)
@@ -331,16 +375,13 @@ async fn codex_usage(client: &reqwest::Client) -> BTreeMap<String, Vec<QuotaWind
         .header("user-agent", "codex_cli_rs/0.21.0")
         .send()
         .await
-    else {
-        return BTreeMap::new();
-    };
-    if !response.status().is_success() {
-        return BTreeMap::new();
-    }
-    let Ok(value) = response.json::<Value>().await else {
-        return BTreeMap::new();
-    };
-    codex_live_buckets(&value)
+        .map_err(|_| QuotaFailure::Unavailable)?;
+    response_status(response.status())?;
+    let value = response
+        .json::<Value>()
+        .await
+        .map_err(|_| QuotaFailure::Unavailable)?;
+    Ok(codex_live_buckets(&value))
 }
 
 fn codex_live_buckets(value: &Value) -> BTreeMap<String, Vec<QuotaWindow>> {
@@ -401,7 +442,7 @@ fn codex_live_windows(limits: &Value, name: Option<&str>) -> Vec<QuotaWindow> {
 }
 
 #[tauri::command]
-pub async fn get_quota_windows(app: tauri::AppHandle) -> Vec<QuotaWindow> {
+pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
     let settings = app
         .path()
         .app_config_dir()
@@ -409,26 +450,31 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> Vec<QuotaWindow> {
         .map(|p| discovery::load_settings(&p))
         .unwrap_or_default();
     let (_, dirs, _, _) = discovery::effective_dirs(&settings);
-    let ((mut codex, needs_live), token) =
-        tokio::task::spawn_blocking(move || (local_codex(&dirs), claude_token()))
-            .await
-            .unwrap_or_default();
+    let Ok(((mut codex, needs_live), token)) =
+        tokio::task::spawn_blocking(move || (local_codex(&dirs), claude_token())).await
+    else {
+        return quota_response(Vec::new(), None, Err(QuotaFailure::Unavailable));
+    };
     let Ok(client) = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(8))
         .build()
     else {
-        return codex.into_values().flatten().collect();
+        return quota_response(
+            codex.into_values().flatten().collect(),
+            None,
+            Err(QuotaFailure::Unavailable),
+        );
     };
     let claude = claude_usage(&client, token).await;
+    let mut codex_error = None;
     if needs_live {
-        for (key, windows) in codex_usage(&client).await {
-            codex.insert(key, windows);
+        match codex_usage(&client).await {
+            Ok(buckets) => codex.extend(buckets),
+            Err(error) => codex_error = Some(error),
         }
     }
-    let mut windows: Vec<_> = codex.into_values().flatten().collect();
-    windows.extend(claude);
-    windows
+    quota_response(codex.into_values().flatten().collect(), codex_error, claude)
 }
 
 #[cfg(test)]
@@ -520,5 +566,47 @@ mod tests {
             ["Session", "Weekly"]
         );
         assert_eq!(windows[1].detail.as_deref(), Some("Model X · 7 day"));
+    }
+    #[test]
+    fn auth_failure_only_marks_sources_without_usable_windows() {
+        let cached = codex_windows(
+            &json!({"primary":{"used_percent":10,"window_minutes":300}}),
+            Utc::now(),
+            Utc::now(),
+        );
+        let response = quota_response(
+            cached,
+            Some(QuotaFailure::AuthRequired),
+            Err(QuotaFailure::AuthRequired),
+        );
+        assert_eq!(response.auth_required, vec![Source::Claude]);
+        assert_eq!(response.windows.len(), 1);
+        let response = quota_response(
+            Vec::new(),
+            Some(QuotaFailure::AuthRequired),
+            Err(QuotaFailure::Unavailable),
+        );
+        assert_eq!(response.auth_required, vec![Source::Codex]);
+        let response = quota_response(Vec::new(), Some(QuotaFailure::Unavailable), Ok(Vec::new()));
+        assert!(response.auth_required.is_empty());
+        let json = serde_json::to_value(response).unwrap();
+        assert_eq!(json["authRequired"], json!([]));
+        assert_eq!(json["windows"], json!([]));
+    }
+
+    #[test]
+    fn only_unauthorized_http_status_requests_authentication() {
+        assert_eq!(
+            response_status(reqwest::StatusCode::UNAUTHORIZED),
+            Err(QuotaFailure::AuthRequired)
+        );
+        for status in [
+            reqwest::StatusCode::FORBIDDEN,
+            reqwest::StatusCode::TOO_MANY_REQUESTS,
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+        ] {
+            assert_eq!(response_status(status), Err(QuotaFailure::Unavailable));
+        }
+        assert_eq!(response_status(reqwest::StatusCode::OK), Ok(()));
     }
 }
