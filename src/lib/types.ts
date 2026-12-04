@@ -80,6 +80,7 @@ export interface QuotaWindow {
 export interface QuotaResult {
   windows: QuotaWindow[];
   authRequired: Source[];
+  refreshableAuth?: Source[];
 }
 
 export interface PricingStatus {

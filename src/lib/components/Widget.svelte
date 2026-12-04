@@ -13,6 +13,7 @@
   ];
   let windows = $state<QuotaWindow[]>([]);
   let authRequired = $state<Source[]>([]);
+  let refreshableAuth = $state<Source[]>([]);
   let authRefreshing = $state<Source[]>([]);
   let authFailed = $state<Source[]>([]);
   let settings = $state<Settings | null>(null);
@@ -52,6 +53,7 @@
         const result = await getQuotaWindows();
         windows = result.windows;
         authRequired = result.authRequired;
+        refreshableAuth = result.refreshableAuth ?? [];
         error = false;
       } catch {
         error = true;
@@ -129,7 +131,7 @@
   <div class="harnesses" data-tauri-drag-region>
     {#each harnesses as harness (harness.id)}
       {@const quota = windows.filter((entry) => entry.harness === harness.id)}
-      {@const needsAuth = harness.id === "claude" && authRequired.includes(harness.id)}
+      {@const needsAuth = harness.id === "claude" && authRequired.includes(harness.id) && refreshableAuth.includes(harness.id)}
       {#if (quota.length || needsAuth) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
         <section class={harness.id} data-tauri-drag-region>
           <h2 data-tauri-drag-region>{harness.name}</h2>
@@ -179,7 +181,7 @@
         </section>
       {/if}
     {/each}
-    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
+    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
   </div>
 </div>
 
