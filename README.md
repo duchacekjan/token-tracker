@@ -371,3 +371,7 @@ Each turn is priced separately, using the price for its timestamp. Prices are fl
 ## License
 
 BSD 3-Clause. See [LICENSE](LICENSE).
+
+### Browser end-to-end tests
+
+The Playwright suite runs against the browser preview and its mock data; it does not exercise the native Tauri backend. Install the browser once with `npx playwright install chromium`, then run `npm run test:e2e`. The suite starts its own Vite server on port 4173. To use an existing Chromium installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable path before running the suite.
