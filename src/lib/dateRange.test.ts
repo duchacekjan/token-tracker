@@ -20,7 +20,9 @@ describe("date ranges", () => {
     expect(parseDateRange(JSON.stringify(custom), now)).toEqual(custom);
   });
   it("ignores malformed saved settings", () => {
-    expect(parseDateRange('{')).toEqual({ preset: "all", from: null, to: null });
-    expect(parseDateRange(JSON.stringify({ preset: "custom", from: "2024-02-31", to: null }))).toEqual({ preset: "all", from: null, to: null });
+    expect(parseDateRange(null, now)).toEqual(resolve("this-month"));
+    expect(parseDateRange('{', now)).toEqual(resolve("this-month"));
+    expect(parseDateRange(JSON.stringify({ preset: "custom", from: "2024-02-31", to: null }), now)).toEqual(resolve("this-month"));
+    expect(parseDateRange(JSON.stringify({ preset: "all", from: null, to: null }), now)).toEqual({ preset: "all", from: null, to: null });
   });
 });

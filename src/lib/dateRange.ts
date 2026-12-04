@@ -1,13 +1,13 @@
 export type DatePreset = "all" | "today" | "yesterday" | "this-week" | "last-week" | "this-month" | "last-month" | "custom";
 export interface DateRange { preset: DatePreset; from: string | null; to: string | null }
-export const defaultDateRange = (): DateRange => ({ preset: "all", from: null, to: null });
+export const defaultDateRange = (now = new Date()): DateRange => resolveDateRange({ preset: "this-month", from: null, to: null }, now);
 const presets: DatePreset[] = ["all", "today", "yesterday", "this-week", "last-week", "this-month", "last-month", "custom"];
 const dayString = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** Resolve presets in local calendar time; weeks start on Monday. */
 export function resolveDateRange(range: DateRange, now = new Date()): DateRange {
   if (range.preset === "custom") return range;
-  if (range.preset === "all") return defaultDateRange();
+  if (range.preset === "all") return { preset: "all", from: null, to: null };
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const end = new Date(start);
   switch (range.preset) {
@@ -24,7 +24,7 @@ const validDate = (value: unknown): value is string | null => value === null || 
 export function parseDateRange(raw: string | null, now = new Date()): DateRange {
   try {
     const value = JSON.parse(raw ?? "null");
-    if (!value || !presets.includes(value.preset) || !validDate(value.from) || !validDate(value.to)) return defaultDateRange();
+    if (!value || !presets.includes(value.preset) || !validDate(value.from) || !validDate(value.to)) return defaultDateRange(now);
     return resolveDateRange({ preset: value.preset, from: value.from, to: value.to }, now);
-  } catch { return defaultDateRange(); }
+  } catch { return defaultDateRange(now); }
 }
