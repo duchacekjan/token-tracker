@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { SessionFilter } from "../types";
+  import type { DateRange } from "../dateRange";
+  import DateRangePicker from "./DateRange.svelte";
 
   interface Props {
     filter: SessionFilter;
@@ -8,16 +10,10 @@
     loading: boolean;
     onreload: () => void;
     onexport: () => void;
+    range: DateRange;
+    onrangechange: (range: DateRange) => void;
   }
-  let { filter = $bindable(), matched, total, loading, onreload, onexport }: Props = $props();
-
-  // Empty date input yields "" -> store null.
-  let from = $state(filter.from ?? "");
-  let to = $state(filter.to ?? "");
-  $effect(() => {
-    from = filter.from ?? "";
-    to = filter.to ?? "";
-  });
+  let { filter = $bindable(), matched, total, loading, onreload, onexport, range, onrangechange }: Props = $props();
 </script>
 
 <div class="toolbar">
@@ -35,41 +31,9 @@
     aria-label="Search sessions"
     bind:value={filter.search}
   />
-  <label class="date">
-    From
-    <input
-      type="date"
-      bind:value={from}
-      max={filter.to ?? undefined}
-      oninput={() => (filter.from = from || null)}
-    />
-  </label>
-  <label class="date">
-    To
-    <input
-      type="date"
-      bind:value={to}
-      min={filter.from ?? undefined}
-      oninput={() => (filter.to = to || null)}
-    />
-  </label>
-  <button
-    onclick={() => {
-      filter.from = null;
-      filter.to = null;
-    }}
-    disabled={!filter.from && !filter.to}>Clear dates</button
-  >
+  <DateRangePicker {range} onchange={onrangechange} />
   <span class="count">{matched} of {total} sessions</span>
   <button onclick={onreload} disabled={loading}>{loading ? "Loading…" : "Reload"}</button>
   <button onclick={onexport} disabled={total === 0}>Export CSV</button>
 </div>
 
-<style>
-  .date {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--muted);
-  }
-</style>

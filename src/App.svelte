@@ -3,6 +3,8 @@
   import { getDbWarning, listSessions } from "./lib/api";
   import type { SessionFilter, SessionSummary } from "./lib/types";
   import { applyFilter, defaultFilter } from "./lib/filters";
+  import { defaultDateRange, parseDateRange, resolveDateRange, type DateRange } from "./lib/dateRange";
+  import { onMount } from "svelte";
   import FilterBar from "./lib/components/FilterBar.svelte";
   import ExportModal from "./lib/components/ExportModal.svelte";
   import SessionList from "./lib/components/SessionList.svelte";
@@ -14,7 +16,27 @@
   let error = $state<string | null>(null);
   let view = $state<"list" | "detail" | "settings">("list");
   let selected = $state<SessionSummary | null>(null);
-  let filter = $state<SessionFilter>(defaultFilter());
+  const dateStorageKey = "token-tracker.date-range";
+  function loadDateRange(): DateRange {
+    try { return parseDateRange(localStorage.getItem(dateStorageKey)); }
+    catch { return defaultDateRange(); }
+  }
+  const initialRange = loadDateRange();
+  let range = $state<DateRange>(initialRange);
+  let filter = $state<SessionFilter>({ ...defaultFilter(), from: initialRange.from, to: initialRange.to });
+  function setRange(next: DateRange) {
+    range = next;
+    filter.from = next.from;
+    filter.to = next.to;
+    try { localStorage.setItem(dateStorageKey, JSON.stringify(next)); } catch { /* Storage may be unavailable. */ }
+  }
+  onMount(() => {
+    const refresh = () => setRange(resolveDateRange(range));
+    const timer = setInterval(refresh, 60_000);
+    const onVisibility = () => { if (!document.hidden) refresh(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisibility); };
+  });
   let tab = $state<"table" | "charts">("table");
   let exportOpen = $state(false);
   const filtered = $derived(applyFilter(sessions, filter));
@@ -69,6 +91,8 @@
     {:else}
       <FilterBar
         bind:filter
+        {range}
+        onrangechange={setRange}
         matched={filtered.length}
         total={sessions.length}
         {loading}
