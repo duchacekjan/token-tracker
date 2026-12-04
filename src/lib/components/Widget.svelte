@@ -136,7 +136,7 @@
   <div class="harnesses" data-tauri-drag-region>
     {#each harnesses as harness (harness.id)}
       {@const quota = windows.filter((entry) => entry.harness === harness.id)}
-      {@const canReconnect = harness.id === "claude" && refreshableAuth.includes(harness.id)}
+      {@const canReconnect = harness.id === "claude" && !quota.length && authRequired.includes(harness.id) && refreshableAuth.includes(harness.id)}
       {#if (quota.length || canReconnect) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
         <section class={harness.id} data-tauri-drag-region>
           <h2 data-tauri-drag-region>{harness.name}</h2>
@@ -176,16 +176,17 @@
           {/if}
           {#if canReconnect}
             <div class="auth-row">
-              <button type="button" disabled={authRefreshing.includes(harness.id)} onclick={() => reconnect(harness.id)}>
-                {authRefreshing.includes(harness.id) ? "Opening Terminal…" : "Reconnect Claude"}
+              <button type="button" disabled={authRefreshing.includes(harness.id)} onclick={() => reconnect(harness.id)} aria-label="Refresh Claude sign-in">
+                <svg class="auth-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2" /></svg>
+                <span>{authRefreshing.includes(harness.id) ? "Opening…" : "Refresh"}</span>
               </button>
             </div>
-            {#if authFailed.includes(harness.id)}<p class="error" role="alert">Could not open Terminal. Try again.</p>{:else if authLaunched.includes(harness.id)}<p role="status">Finish in Terminal.</p>{:else if authRequired.includes(harness.id)}<p>Sign-in expired.</p>{/if}
+            {#if authFailed.includes(harness.id)}<p class="error" role="alert">Could not open Terminal. Try again.</p>{:else if authLaunched.includes(harness.id)}<p role="status">Finish in Terminal.</p>{/if}
           {/if}
         </section>
       {/if}
     {/each}
-    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
+    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
   </div>
 </div>
 
@@ -211,6 +212,6 @@
   .ring-track { stroke: var(--surface-2); }
   .ring-fill { stroke: var(--harness); }
   .ring-details { flex: 1; min-width: 0; }
-  .auth-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; color: var(--muted); font-size: 10px; }
-  .auth-row button { padding: 2px 6px; font-size: 10px; }
+  .auth-row button { width: 100%; min-height: 36px; display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 11px; background: transparent; border: 0; text-align: left; }
+  .auth-icon { width: 22px; height: 22px; flex: 0 0 22px; color: var(--harness); }
 </style>
