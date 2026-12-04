@@ -1,3 +1,4 @@
+use crate::model::Source;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -9,7 +10,7 @@ pub enum WidgetChartStyle {
     Donut,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
     pub extra_claude_dirs: Vec<String>,
@@ -24,6 +25,32 @@ pub struct Settings {
     pub widget_show_remaining: bool,
     #[serde(default)]
     pub background_mode: bool,
+    #[serde(default = "default_widget_harnesses")]
+    pub widget_harnesses: Vec<Source>,
+}
+
+fn default_widget_harnesses() -> Vec<Source> {
+    vec![
+        Source::Claude,
+        Source::Codex,
+        Source::Gemini,
+        Source::Antigravity,
+    ]
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            extra_claude_dirs: Vec::new(),
+            extra_codex_dirs: Vec::new(),
+            extra_gemini_dirs: Vec::new(),
+            extra_antigravity_dirs: Vec::new(),
+            widget_chart_style: WidgetChartStyle::default(),
+            widget_show_remaining: false,
+            background_mode: false,
+            widget_harnesses: default_widget_harnesses(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -346,6 +373,22 @@ mod tests {
         ));
         assert!(!settings.widget_show_remaining);
         assert!(!settings.background_mode);
+        assert_eq!(settings.widget_harnesses, default_widget_harnesses());
+        assert_eq!(
+            Settings::default().widget_harnesses,
+            default_widget_harnesses()
+        );
+    }
+
+    #[test]
+    fn empty_widget_harness_selection_roundtrips() {
+        let t = tempdir().unwrap();
+        let settings = Settings {
+            widget_harnesses: Vec::new(),
+            ..Default::default()
+        };
+        save_settings(t.path(), &settings).unwrap();
+        assert!(load_settings(t.path()).widget_harnesses.is_empty());
     }
 
     #[test]

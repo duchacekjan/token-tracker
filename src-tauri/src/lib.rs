@@ -8,6 +8,7 @@ pub mod pricing;
 pub mod quota;
 pub mod startup;
 
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -35,13 +36,22 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     )?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &widget, &quit])?;
-    let mut tray = TrayIconBuilder::new()
-        .menu(&menu)
-        .show_menu_on_left_click(true);
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
+    let size = 36;
+    let mut pixels = vec![0; size * size * 4];
+    // Three filled bars form a simple usage chart at a 2x menu-bar resolution.
+    for (left, top) in [(3, 18), (15, 8), (27, 13)] {
+        for y in top..32 {
+            for x in left..left + 6 {
+                pixels[(y * size + x) * 4 + 3] = 255;
+            }
+        }
     }
-    tray.build(app)?;
+    TrayIconBuilder::new()
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .icon(Image::new_owned(pixels, size as u32, size as u32))
+        .icon_as_template(true)
+        .build(app)?;
     Ok(())
 }
 
@@ -90,7 +100,8 @@ pub fn run() {
                 WebviewUrl::App("index.html?view=widget".into()),
             )
             .title("Token Tracker Widget")
-            .inner_size(340.0, 420.0)
+            .inner_size(260.0, 100.0)
+            .transparent(true)
             .visible(false)
             .decorations(false)
             .always_on_top(true)
