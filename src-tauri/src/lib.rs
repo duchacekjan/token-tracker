@@ -5,6 +5,7 @@ pub mod discovery;
 pub mod model;
 pub mod parsers;
 pub mod pricing;
+pub mod quota;
 pub mod startup;
 
 use tauri::menu::{Menu, MenuItem};
@@ -127,6 +128,7 @@ pub fn run() {
             commands::save_settings,
             commands::refresh_pricing,
             commands::get_db_warning,
+            quota::get_quota_windows,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
