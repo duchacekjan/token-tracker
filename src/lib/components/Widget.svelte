@@ -23,6 +23,13 @@
     return settings?.widgetShowRemaining ? 100 - value : value;
   }
 
+  function quotaColor(used: number): string {
+    if (used >= 100) return "#e74c3c";
+    if (used >= 90) return "#e67e22";
+    if (used >= 75) return "#f1c40f";
+    return "var(--harness)";
+  }
+
   function resetTime(value: string | null): string {
     if (!value) return "";
     const remaining = new Date(value).getTime() - Date.now();
@@ -107,10 +114,10 @@
               <div class="ring-row">
                 <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
                   <path class="ring-track" d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" />
-                  <path class="ring-fill" d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
+                  <path class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
                   {#if pair[1]}
                     <path class="ring-track" d="M 38.7 25 A 17 17 0 0 1 5.3 25" pathLength="100" />
-                    <path class="ring-fill" d="M 38.7 25 A 17 17 0 0 1 5.3 25" pathLength="100" stroke-dasharray={`${amount(pair[1].usedPercent)} 100`} />
+                    <path class="ring-fill" style:stroke={quotaColor(pair[1].usedPercent)} d="M 38.7 25 A 17 17 0 0 1 5.3 25" pathLength="100" stroke-dasharray={`${amount(pair[1].usedPercent)} 100`} />
                   {/if}
                 </svg>
                 <div class="ring-details">
@@ -119,7 +126,7 @@
                     <div class="window" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}>
                       <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
                       {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
-                      <strong>{Math.round(value)}%</strong>
+                      <strong style:color={entry.usedPercent >= 75 ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
                     </div>
                   {/each}
                 </div>
@@ -130,9 +137,9 @@
               {@const value = amount(entry.usedPercent)}
               <div class="window">
                 <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
-                <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}><div class="fill" style={`width: ${value}%`}></div></div>
+                <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}><div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div></div>
                 {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
-                <strong>{Math.round(value)}%</strong>
+                <strong style:color={entry.usedPercent >= 75 ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
               </div>
             {/each}
           {/if}
