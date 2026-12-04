@@ -65,6 +65,7 @@ export interface Settings {
   widgetChartStyle: "progress_bar" | "donut";
   widgetShowRemaining: boolean;
   widgetHarnesses: Source[];
+  widgetThresholds?: { warning: number; critical: number; blocked: number };
   backgroundMode: boolean;
 }
 

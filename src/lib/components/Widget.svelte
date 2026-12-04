@@ -24,9 +24,10 @@
   }
 
   function quotaColor(used: number): string {
-    if (used >= 100) return "#e74c3c";
-    if (used >= 90) return "#e67e22";
-    if (used >= 75) return "#f1c40f";
+    const thresholds = settings?.widgetThresholds ?? { warning: 75, critical: 90, blocked: 100 };
+    if (used >= thresholds.blocked) return "#e74c3c";
+    if (used >= thresholds.critical) return "#e67e22";
+    if (used >= thresholds.warning) return "#f1c40f";
     return "var(--harness)";
   }
 
@@ -126,7 +127,7 @@
                     <div class="window" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}>
                       <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
                       {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
-                      <strong style:color={entry.usedPercent >= 75 ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
+                      <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
                     </div>
                   {/each}
                 </div>
@@ -139,7 +140,7 @@
                 <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
                 <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}><div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div></div>
                 {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
-                <strong style:color={entry.usedPercent >= 75 ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
+                <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
               </div>
             {/each}
           {/if}
