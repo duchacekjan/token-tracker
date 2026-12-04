@@ -542,7 +542,7 @@ fn codex_live_windows(limits: &Value, name: Option<&str>) -> Vec<QuotaWindow> {
 }
 
 const CLAUDE_LOGIN_SCRIPT: &str =
-    "tell application \"Terminal\"\nactivate\ndo script \"claude auth login\"\nend tell";
+    "tell application \"Terminal\"\ndo script \"claude auth login\"\nactivate\nend tell";
 
 fn auth_launch_script(harness: Source) -> Result<&'static str, String> {
     match harness {
@@ -764,7 +764,7 @@ mod tests {
     fn authentication_handoff_is_fixed_and_claude_only() {
         assert_eq!(
             auth_launch_script(Source::Claude).unwrap(),
-            "tell application \"Terminal\"\nactivate\ndo script \"claude auth login\"\nend tell"
+            "tell application \"Terminal\"\ndo script \"claude auth login\"\nactivate\nend tell"
         );
         assert!(auth_launch_script(Source::Codex).is_err());
         assert!(auth_launch_script(Source::Gemini).is_err());
