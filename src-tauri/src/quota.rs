@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -224,6 +224,100 @@ fn local_codex(dirs: &[PathBuf]) -> (BTreeMap<String, Vec<QuotaWindow>>, bool) {
         }
     }
     (buckets, needs_live)
+}
+
+const MAX_ANTIGRAVITY_SNAPSHOT_BYTES: u64 = 65_536;
+
+fn antigravity_windows(snapshot: &Value, now: DateTime<Utc>) -> Vec<QuotaWindow> {
+    let Some(observed_at) = snapshot["observedAt"]
+        .as_str()
+        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+        .map(|value| value.with_timezone(&Utc))
+    else {
+        return Vec::new();
+    };
+    if observed_at > now + chrono::Duration::minutes(1) || now - observed_at > MAX_SNAPSHOT_AGE {
+        return Vec::new();
+    }
+    let Some(buckets) = snapshot["quota"].as_object() else {
+        return Vec::new();
+    };
+    buckets
+        .iter()
+        .filter_map(|(id, bucket)| {
+            if id.is_empty() || bucket["disabled"].as_bool().unwrap_or(false) {
+                return None;
+            }
+            let remaining = bucket["remaining_fraction"].as_f64()?;
+            if !(0.0..=1.0).contains(&remaining) {
+                return None;
+            }
+            let reset = match bucket.get("reset_time") {
+                Some(Value::String(value)) => Some(
+                    DateTime::parse_from_rfc3339(value)
+                        .ok()?
+                        .with_timezone(&Utc),
+                ),
+                Some(Value::Null) | None => match bucket.get("reset_in_seconds") {
+                    Some(Value::Number(value)) => {
+                        let seconds = value.as_i64().filter(|seconds| *seconds >= 0)?;
+                        Some(
+                            observed_at
+                                .checked_add_signed(chrono::Duration::try_seconds(seconds)?)?,
+                        )
+                    }
+                    Some(Value::Null) | None => None,
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            if reset.is_some_and(|reset| reset <= now) {
+                return None;
+            }
+            let id_lower = id.to_ascii_lowercase();
+            let label = if id_lower.contains("weekly") {
+                "Weekly".to_string()
+            } else if id_lower.contains("session")
+                || id_lower.contains("5h")
+                || id_lower.contains("five-hour")
+                || id_lower.contains("five_hour")
+            {
+                "Session".to_string()
+            } else {
+                return None;
+            };
+            Some(QuotaWindow {
+                harness: Source::Antigravity,
+                label,
+                detail: Some(format!(
+                    "{} · cached {}",
+                    id,
+                    observed_at.format("%Y-%m-%d %H:%M UTC")
+                )),
+                used_percent: (1.0 - remaining) * 100.0,
+                resets_at: reset,
+            })
+        })
+        .collect()
+}
+
+fn local_antigravity(path: &Path) -> Vec<QuotaWindow> {
+    let Ok(file) = std::fs::File::open(path) else {
+        return Vec::new();
+    };
+    let mut contents = Vec::new();
+    if file
+        .take(MAX_ANTIGRAVITY_SNAPSHOT_BYTES + 1)
+        .read_to_end(&mut contents)
+        .is_err()
+        || contents.len() > MAX_ANTIGRAVITY_SNAPSHOT_BYTES as usize
+    {
+        return Vec::new();
+    }
+    serde_json::from_slice::<Value>(&contents)
+        .ok()
+        .map(|snapshot| antigravity_windows(&snapshot, Utc::now()))
+        .unwrap_or_default()
 }
 
 fn credential_json(path: &Path) -> Option<Value> {
@@ -493,8 +587,18 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         .map(|p| discovery::load_settings(&p))
         .unwrap_or_default();
     let (_, dirs, _, _) = discovery::effective_dirs(&settings);
-    let Ok(((mut codex, needs_live), token)) =
-        tokio::task::spawn_blocking(move || (local_codex(&dirs), claude_token())).await
+    let Ok(((mut codex, needs_live), token, antigravity)) =
+        tokio::task::spawn_blocking(move || {
+            let antigravity = dirs::home_dir()
+                .map(|home| {
+                    local_antigravity(
+                        &home.join(".gemini/antigravity-cli/token-tracker-quota.json"),
+                    )
+                })
+                .unwrap_or_default();
+            (local_codex(&dirs), claude_token(), antigravity)
+        })
+        .await
     else {
         return quota_response(Vec::new(), None, Err(QuotaFailure::Unavailable));
     };
@@ -503,11 +607,13 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         .timeout(Duration::from_secs(8))
         .build()
     else {
-        return quota_response(
+        let mut response = quota_response(
             codex.into_values().flatten().collect(),
             None,
             Err(QuotaFailure::Unavailable),
         );
+        response.windows.extend(antigravity);
+        return response;
     };
     let claude = claude_usage(&client, token).await;
     let mut codex_error = None;
@@ -517,7 +623,9 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
             Err(error) => codex_error = Some(error),
         }
     }
-    quota_response(codex.into_values().flatten().collect(), codex_error, claude)
+    let mut response = quota_response(codex.into_values().flatten().collect(), codex_error, claude);
+    response.windows.extend(antigravity);
+    response
 }
 
 #[cfg(test)]
@@ -673,5 +781,62 @@ mod tests {
             json!([])
         };
         assert_eq!(json["refreshableAuth"], expected);
+    }
+    #[test]
+    fn antigravity_parses_independent_windows_and_reset_precedence() {
+        let now = DateTime::parse_from_rfc3339("2026-07-01T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let snapshot = json!({"observedAt":"2026-07-01T12:00:00Z", "quota": {
+            "gemini-weekly":{"remaining_fraction":0.75,"reset_time":"2026-07-06T07:50:32Z","reset_in_seconds":1},
+            "gemini-session":{"remaining_fraction":0.2,"reset_in_seconds":3600},
+            "gemini-other":{"remaining_fraction":1.0}
+        }});
+        let windows = antigravity_windows(&snapshot, now);
+        assert_eq!(windows.len(), 2);
+        let weekly = windows.iter().find(|w| w.label == "Weekly").unwrap();
+        assert_eq!(weekly.used_percent, 25.0);
+        assert_eq!(
+            weekly.resets_at.unwrap().to_rfc3339(),
+            "2026-07-06T07:50:32+00:00"
+        );
+        let session = windows.iter().find(|w| w.label == "Session").unwrap();
+        assert_eq!(session.used_percent, 80.0);
+        assert_eq!(session.resets_at.unwrap(), now + chrono::Duration::hours(1));
+        assert!(weekly.detail.as_deref().unwrap().contains("gemini-weekly"));
+        assert!(windows.iter().all(|w| w.harness == Source::Antigravity));
+    }
+
+    #[test]
+    fn antigravity_rejects_stale_disabled_invalid_and_amount_only() {
+        let now = DateTime::parse_from_rfc3339("2026-07-01T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let invalid = json!({"observedAt":now.to_rfc3339(), "quota": {
+            "disabled":{"remaining_fraction":0.5,"disabled":true},
+            "amount":{"remaining_amount":100},
+            "negative":{"remaining_fraction":-0.1},
+            "high":{"remaining_fraction":1.1},
+            "expired":{"remaining_fraction":0.5,"reset_in_seconds":0},
+            "bad-time":{"remaining_fraction":0.5,"reset_time":"invalid"}
+        }});
+        assert!(antigravity_windows(&invalid, now).is_empty());
+        let stale = json!({"observedAt":(now-chrono::Duration::minutes(16)).to_rfc3339(), "quota":{"gemini-weekly":{"remaining_fraction":0.8}}});
+        assert!(antigravity_windows(&stale, now).is_empty());
+        let future = json!({"observedAt":(now+chrono::Duration::minutes(2)).to_rfc3339(), "quota":{"gemini-weekly":{"remaining_fraction":0.8}}});
+        assert!(antigravity_windows(&future, now).is_empty());
+    }
+
+    #[test]
+    fn antigravity_snapshot_read_is_bounded_and_missing_is_safe() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("snapshot.json");
+        assert!(local_antigravity(&file).is_empty());
+        std::fs::write(
+            &file,
+            vec![b' '; MAX_ANTIGRAVITY_SNAPSHOT_BYTES as usize + 1],
+        )
+        .unwrap();
+        assert!(local_antigravity(&file).is_empty());
     }
 }
