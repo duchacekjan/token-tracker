@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-  import { getQuotaWindows, getSettings, refreshQuotaAuth } from "../api";
+  import { getQuotaWindows, getSettings, refreshAntigravityQuota, refreshQuotaAuth } from "../api";
   import type { QuotaWindow, Settings, Source } from "../types";
 
   const harnesses: { id: Source; name: string }[] = [
@@ -17,6 +17,9 @@
   let authRefreshing = $state<Source[]>([]);
   let authFailed = $state<Source[]>([]);
   let authLaunched = $state<Source[]>([]);
+  let antigravityCliAvailable = $state(false);
+  let antigravityRefreshing = $state(false);
+  let antigravityError = $state(false);
   let settings = $state<Settings | null>(null);
   let loading = $state(true);
   let error = $state(false);
@@ -55,6 +58,7 @@
         windows = result.windows;
         authRequired = result.authRequired;
         refreshableAuth = result.refreshableAuth ?? [];
+        antigravityCliAvailable = result.antigravityCliAvailable ?? false;
         error = false;
       } catch {
         error = true;
@@ -64,6 +68,21 @@
       }
     })();
     return refreshing;
+  }
+
+  async function refreshAntigravity() {
+    if (antigravityRefreshing) return;
+    antigravityRefreshing = true;
+    antigravityError = false;
+    try {
+      const result = await refreshAntigravityQuota();
+      if (refreshing) await refreshing;
+      windows = [...windows.filter((entry) => entry.harness !== "antigravity"), ...result];
+    } catch {
+      antigravityError = true;
+    } finally {
+      antigravityRefreshing = false;
+    }
   }
 
   async function reconnect(harness: Source) {
@@ -134,12 +153,21 @@
 
 <div class="widget" bind:this={content} data-tauri-drag-region>
   <div class="harnesses" data-tauri-drag-region>
+    {#snippet refreshIcon()}
+      <svg class="auth-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2" /></svg>
+    {/snippet}
     {#each harnesses as harness (harness.id)}
       {@const quota = windows.filter((entry) => entry.harness === harness.id)}
       {@const canReconnect = harness.id === "claude" && !quota.length && authRequired.includes(harness.id) && refreshableAuth.includes(harness.id)}
-      {#if (quota.length || canReconnect) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
+      {@const canRefreshAntigravity = harness.id === "antigravity" && antigravityCliAvailable}
+      {#if (quota.length || canReconnect || canRefreshAntigravity) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
         <section class={harness.id} data-tauri-drag-region>
-          <h2 data-tauri-drag-region>{harness.name}</h2>
+          <div class="harness-heading" data-tauri-drag-region>
+            <h2 data-tauri-drag-region>{harness.name}</h2>
+            {#if canRefreshAntigravity && quota.length}
+              <button class="heading-refresh" type="button" disabled={antigravityRefreshing} onclick={refreshAntigravity} aria-label="Refresh Antigravity quota" title="Refresh Antigravity quota">{@render refreshIcon()}</button>
+            {/if}
+          </div>
           {#if settings?.widgetChartStyle === "donut"}
             {#each Array.from({ length: Math.ceil(quota.length / 2) }, (_, index) => quota.slice(index * 2, index * 2 + 2)) as pair, index (index)}
               <div class="ring-row">
@@ -177,16 +205,24 @@
           {#if canReconnect}
             <div class="auth-row">
               <button type="button" disabled={authRefreshing.includes(harness.id)} onclick={() => reconnect(harness.id)} aria-label="Refresh Claude sign-in">
-                <svg class="auth-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2" /></svg>
+                {@render refreshIcon()}
                 <span>{authRefreshing.includes(harness.id) ? "Opening…" : "Refresh"}</span>
               </button>
             </div>
             {#if authFailed.includes(harness.id)}<p class="error" role="alert">Could not open Terminal. Try again.</p>{:else if authLaunched.includes(harness.id)}<p role="status">Finish in Terminal.</p>{/if}
           {/if}
+          {#if canRefreshAntigravity && !quota.length}
+            <div class="auth-row">
+              <button type="button" disabled={antigravityRefreshing} onclick={refreshAntigravity} aria-label="Refresh Antigravity quota">
+                {@render refreshIcon()}<span>{antigravityRefreshing ? "Refreshing…" : "Refresh"}</span>
+              </button>
+            </div>
+          {/if}
+          {#if canRefreshAntigravity && antigravityError}<p class="error" role="alert">Could not refresh Antigravity quota.</p>{/if}
         </section>
       {/if}
     {/each}
-    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
+    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
   </div>
 </div>
 
@@ -199,6 +235,9 @@
   section.gemini { --harness: var(--gemini); }
   section.antigravity { --harness: var(--antigravity); }
   h2 { font-size: 12px; line-height: 1.25; margin: 0 0 3px; color: var(--harness); }
+  .harness-heading { display: flex; align-items: center; justify-content: space-between; }
+  .heading-refresh { display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 1px; border: 0; background: transparent; }
+  .heading-refresh .auth-icon { width: 16px; height: 16px; flex-basis: 16px; }
   p { color: var(--muted); font-size: 11px; margin: 0; }
   .error { color: var(--danger); }
   .window { display: flex; align-items: center; gap: 4px; min-height: 16px; font-size: 11px; }

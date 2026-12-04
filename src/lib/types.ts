@@ -81,6 +81,7 @@ export interface QuotaResult {
   windows: QuotaWindow[];
   authRequired: Source[];
   refreshableAuth?: Source[];
+  antigravityCliAvailable?: boolean;
 }
 
 export interface PricingStatus {
