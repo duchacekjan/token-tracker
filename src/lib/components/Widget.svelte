@@ -56,7 +56,7 @@
     document.documentElement.classList.add("widget-host");
     const observer = new ResizeObserver(() => {
       if (inTauri && active) {
-        const height = Math.min(600, Math.max(48, Math.ceil(content.scrollHeight)));
+        const height = Math.max(48, Math.ceil(content.getBoundingClientRect().height));
         getCurrentWindow().setSize(new LogicalSize(260, height)).catch(() => {});
       }
     });
@@ -117,7 +117,7 @@
                   {#each pair as entry, entryIndex (`${entry.label}-${entryIndex}`)}
                     {@const value = amount(entry.usedPercent)}
                     <div class="window" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}>
-                      <span class="window-label" title={entry.label}>{entry.label}</span>
+                      <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
                       {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
                       <strong>{Math.round(value)}%</strong>
                     </div>
@@ -129,7 +129,7 @@
             {#each quota as entry, index (`${entry.label}-${index}`)}
               {@const value = amount(entry.usedPercent)}
               <div class="window">
-                <span class="window-label" title={entry.label}>{entry.label}</span>
+                <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
                 <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}><div class="fill" style={`width: ${value}%`}></div></div>
                 {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
                 <strong>{Math.round(value)}%</strong>
@@ -144,8 +144,8 @@
 </div>
 
 <style>
-  :global(html.widget-host), :global(html.widget-host body) { background: transparent; }
-  .widget { width: 260px; max-height: 600px; overflow-y: auto; padding: 10px 11px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
+  :global(html.widget-host), :global(html.widget-host body) { background: transparent; overflow: hidden; }
+  .widget { width: min(260px, 100vw); padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
   section + section { margin-top: 8px; }
   section.claude { --harness: var(--claude); }
   section.codex { --harness: var(--codex); }
@@ -161,7 +161,7 @@
   .track { width: 56px; height: 6px; flex: 0 0 56px; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
   .fill { height: 100%; background: var(--harness); border-radius: inherit; }
   .ring-row { display: flex; align-items: center; gap: 8px; }
-  .ring { width: 42px; height: 42px; flex: 0 0 42px; fill: none; stroke-width: 5; stroke-linecap: round; }
+  .ring { width: 30px; height: 30px; flex: 0 0 30px; fill: none; stroke-width: 5; stroke-linecap: round; }
   .ring-track { stroke: var(--surface-2); }
   .ring-fill { stroke: var(--harness); }
   .ring-details { flex: 1; min-width: 0; }

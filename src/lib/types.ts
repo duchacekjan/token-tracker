@@ -71,6 +71,7 @@ export interface Settings {
 export interface QuotaWindow {
   harness: Source;
   label: string;
+  detail?: string | null;
   usedPercent: number;
   resetsAt: string | null;
 }
