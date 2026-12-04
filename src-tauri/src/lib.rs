@@ -84,7 +84,7 @@ pub fn run() {
                 WebviewUrl::App("index.html?view=widget".into()),
             )
             .title("Token Tracker Widget")
-            .inner_size(260.0, 100.0)
+            .inner_size(218.0, 100.0)
             .transparent(true)
             .visible(false)
             .decorations(false)
