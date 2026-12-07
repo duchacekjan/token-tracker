@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 test("sidebar switches between dashboard and settings", async ({ page }) => {
   await page.goto("/");
@@ -14,32 +14,109 @@ test("sidebar switches between dashboard and settings", async ({ page }) => {
   await expect(page.getByTestId("source-filter")).toBeVisible();
 });
 
-test("available update requires confirmation before installing", async ({ page }) => {
+async function mockUpdater(page: Page) {
   await page.addInitScript(() => {
     const w = window as any;
     w.__calls = [];
+    w.__downloadShouldFail = false;
+    w.__callbacks = {};
+    let nextCallback = 1;
     w.isTauri = true;
     w.__TAURI_INTERNALS__ = {
-      transformCallback: () => 1,
-      invoke: async (command: string) => {
+      transformCallback: (callback: unknown) => {
+        const id = nextCallback++;
+        w.__callbacks[id] = callback;
+        return id;
+      },
+      invoke: async (command: string, args: any) => {
         w.__calls.push(command);
         if (command === "plugin:updater|check") return { rid: 42, version: "0.7.0", currentVersion: "0.6.0" };
+        if (command === "plugin:updater|download") {
+          w.__sendDownloadEvent = (event: unknown) => args.onEvent.onmessage(event);
+          return await new Promise((resolve, reject) => {
+            w.__finishDownload = () => w.__downloadShouldFail ? reject("Network error") : resolve(99);
+          });
+        }
+        if (command === "plugin:updater|install" && w.__installShouldFail) throw "Install error";
+        if (command === "plugin:process|restart" && w.__restartShouldFail) throw "Restart error";
         if (command === "list_sessions") return [];
         if (command === "get_db_warning") return null;
-        if (command === "plugin:event|listen") return 1;
+        if (command === "plugin:event|listen") {
+          if (args.event === "check-for-updates") w.__manualCheck = () => w.__callbacks[args.handler]({});
+          return 1;
+        }
         return null;
       },
     };
   });
+}
+
+test("download progress disables the update button and deferring restart keeps the download", async ({ page }) => {
+  await mockUpdater(page);
   await page.goto("/");
-  const update = page.getByRole("button", { name: "Install update 0.7.0" });
-  await expect(update).toBeVisible();
-  await expect(page.locator(".sidebar-bottom button").first()).toHaveAttribute("aria-label", "Install update 0.7.0");
-  page.once("dialog", dialog => dialog.dismiss());
-  await update.click();
-  expect(await page.evaluate(() => (window as any).__calls)).not.toContain("plugin:updater|download_and_install");
+  const download = page.getByRole("button", { name: "Download update 0.7.0" });
+  await expect(download).toBeVisible();
+  await expect(page.locator(".sidebar-bottom button").first()).toHaveAttribute("aria-label", "Download update 0.7.0");
+  await download.click();
+
+  const downloading = page.getByRole("button", { name: "Downloading update 0.7.0" });
+  await expect(downloading).toBeDisabled();
+  const progress = page.getByRole("progressbar", { name: "Update download progress" });
+  await expect(progress).toBeVisible();
+  await expect(downloading.getByRole("progressbar")).toHaveCount(0);
+  await expect(progress).not.toHaveAttribute("aria-valuenow");
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__sendDownloadEvent({ event: "Started", data: { contentLength: 100 } });
+    w.__sendDownloadEvent({ event: "Progress", data: { chunkLength: 40 } });
+  });
+  await expect(progress).toHaveAttribute("aria-valuenow", "40");
+  await expect(page.getByText("Downloading update…", { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__calls)).not.toContain("plugin:updater|install");
+
+  const firstPrompt = page.waitForEvent("dialog");
+  const finish = page.evaluate(() => (window as any).__finishDownload());
+  const prompt = await firstPrompt;
+  expect(prompt.message()).toMatch(/restart and install/i);
+  await prompt.dismiss();
+  await finish;
+  expect(await page.evaluate(() => (window as any).__calls)).not.toContain("plugin:updater|install");
+  const restart = page.getByRole("button", { name: "Restart and install update 0.7.0" });
+  await expect(restart).toBeEnabled();
+  const checksBefore = (await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|check").length;
+  await page.evaluate(() => (window as any).__manualCheck());
+  await expect(page.getByText("Version 0.7.0 is ready to install.")).toBeVisible();
+  expect((await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|check")).toHaveLength(checksBefore);
   page.once("dialog", dialog => dialog.accept());
-  await update.click();
-  await expect.poll(() => page.evaluate(() => (window as any).__calls)).toContain("plugin:updater|download_and_install");
+  await restart.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__calls)).toContain("plugin:updater|install");
   await expect.poll(() => page.evaluate(() => (window as any).__calls)).toContain("plugin:process|restart");
+  expect((await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|download")).toHaveLength(1);
+});
+
+test("download errors are visible and allow retry", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Download update 0.7.0" }).click();
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__downloadShouldFail = true;
+    w.__finishDownload();
+  });
+  await expect(page.getByText(/Could not download update:.*Network error/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download update 0.7.0" })).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__calls)).not.toContain("plugin:updater|install");
+});
+
+
+test("installation failure is visible and the downloaded update remains retryable", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Download update 0.7.0" }).click();
+  await page.evaluate(() => { (window as any).__installShouldFail = true; });
+  page.once("dialog", dialog => dialog.accept());
+  await page.evaluate(() => (window as any).__finishDownload());
+  await expect(page.getByText(/Could not install.*Install error/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restart and install update 0.7.0" })).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__calls)).not.toContain("plugin:process|restart");
 });
