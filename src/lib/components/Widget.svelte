@@ -196,7 +196,7 @@
           {:else}
             {#each quota as entry, index (`${entry.label}-${index}`)}
               {@const value = amount(entry.usedPercent)}
-              <div class="window">
+              <div class="window progress-window">
                 <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
                 <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}><div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div></div>
                 {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
@@ -243,6 +243,9 @@
   p { color: var(--muted); font-size: 11px; margin: 0; }
   .error { color: var(--danger); }
   .window { display: flex; align-items: center; gap: 4px; min-height: 16px; font-size: 11px; }
+  .progress-window { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px 30px; }
+  .progress-window .reset { grid-column: 3; overflow: hidden; text-overflow: ellipsis; }
+  .progress-window strong { grid-column: 4; }
   .window-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; font-size: 10px; }
   .window strong { width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
   .reset { color: var(--muted); font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
