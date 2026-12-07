@@ -5,6 +5,10 @@
   import { applyFilter, defaultFilter } from "./lib/filters";
   import { defaultDateRange, parseDateRange, resolveDateRange, type DateRange } from "./lib/dateRange";
   import { onMount } from "svelte";
+  import { isTauri } from "@tauri-apps/api/core";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  import { check, type Update } from "@tauri-apps/plugin-updater";
+  import { relaunch } from "@tauri-apps/plugin-process";
   import FilterBar from "./lib/components/FilterBar.svelte";
   import ExportModal from "./lib/components/ExportModal.svelte";
   import SessionList from "./lib/components/SessionList.svelte";
@@ -19,6 +23,73 @@
   let error = $state<string | null>(null);
   let view = $state<"list" | "detail" | "settings">("list");
   let selected = $state<SessionSummary | null>(null);
+  let update = $state.raw<Update | null>(null);
+  let updateStatus = $state<string | null>(null);
+  let updateError = $state(false);
+  let checkingUpdate = false;
+  let showCheckResult = false;
+  let installingUpdate = $state(false);
+
+  async function checkForUpdates(manual = false) {
+    if (installingUpdate) return;
+    if (manual) {
+      showCheckResult = true;
+      updateError = false;
+      updateStatus = "Checking for updates…";
+    }
+    if (checkingUpdate) return;
+    checkingUpdate = true;
+    try {
+      const next = await check({ timeout: 15_000 });
+      const previous = update;
+      update = next;
+      if (previous) void previous.close().catch(() => {});
+      if (showCheckResult) updateStatus = next ? `Version ${next.version} is available.` : "Token Tracker is up to date.";
+    } catch (e) {
+      if (showCheckResult) {
+        updateError = true;
+        updateStatus = `Could not check for updates: ${String(e)}`;
+      }
+    } finally {
+      checkingUpdate = false;
+      showCheckResult = false;
+    }
+  }
+
+  async function installUpdate() {
+    if (!update || installingUpdate) return;
+    if (!window.confirm(`Install version ${update.version}? The application will restart.`)) return;
+    installingUpdate = true;
+    updateError = false;
+    updateStatus = "Downloading update…";
+    try {
+      await update.downloadAndInstall((event) => {
+        if (event.event === "Finished") updateStatus = "Installing update…";
+      });
+      updateStatus = "Restarting application…";
+      await relaunch();
+    } catch (e) {
+      updateError = true;
+      updateStatus = `Could not install or restart after the update: ${String(e)}`;
+      installingUpdate = false;
+    }
+  }
+
+  onMount(() => {
+    if (isWidget || !isTauri()) return;
+    let disposed = false;
+    let unlisten: UnlistenFn | undefined;
+    listen("check-for-updates", () => void checkForUpdates(true)).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    }).catch(() => {});
+    void checkForUpdates();
+    return () => {
+      disposed = true;
+      unlisten?.();
+      if (update && !installingUpdate) void update.close();
+    };
+  });
   const dateStorageKey = "token-tracker.date-range";
   function loadDateRange(): DateRange {
     try { return parseDateRange(localStorage.getItem(dateStorageKey)); }
@@ -86,6 +157,17 @@
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-6h5v6"/></svg>
     </button>
     <div class="sidebar-bottom">
+      {#if update}
+        <button
+          class="nav-button update-button"
+          title={`Install update ${update.version}`}
+          aria-label={`Install update ${update.version}`}
+          disabled={installingUpdate}
+          onclick={installUpdate}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>
+        </button>
+      {/if}
       <button
         class="nav-button"
         class:active={view === "settings"}
@@ -99,6 +181,14 @@
     </div>
   </nav>
   <div class="app-body">
+  {#if updateStatus}
+    <div class="update-status" class:update-error={updateError} role={updateError ? "alert" : "status"}>
+      <span>{updateStatus}</span>
+      {#if !installingUpdate}
+        <button class="icon" title="Dismiss" aria-label="Dismiss update status" onclick={() => (updateStatus = null)}>✕</button>
+      {/if}
+    </div>
+  {/if}
   {#if dbWarning}
     <div class="db-warning" role="alert">
       <span>{dbWarning}</span>
@@ -202,4 +292,15 @@
     flex: 1;
     overflow-wrap: anywhere;
   }
+  .update-status {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .update-status span { flex: 1; overflow-wrap: anywhere; }
+  .update-status.update-error { color: var(--danger); background: var(--danger-bg); }
+  button.update-button { color: var(--accent); }
 </style>
