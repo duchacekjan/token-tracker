@@ -14,6 +14,8 @@
   let windows = $state<QuotaWindow[]>([]);
   let authRequired = $state<Source[]>([]);
   let refreshableAuth = $state<Source[]>([]);
+  let credentialsFound = $state<Source[]>([]);
+  let quotaRefreshing = $state(false);
   let authRefreshing = $state<Source[]>([]);
   let authFailed = $state<Source[]>([]);
   let authLaunched = $state<Source[]>([]);
@@ -59,6 +61,7 @@
         windows = result.windows;
         authRequired = result.authRequired;
         refreshableAuth = result.refreshableAuth ?? [];
+        credentialsFound = result.credentialsFound ?? [];
         antigravityCliAvailable = result.antigravityCliAvailable ?? false;
         error = false;
       } catch {
@@ -69,6 +72,16 @@
       }
     })();
     return refreshing;
+  }
+
+  async function retryQuota() {
+    if (quotaRefreshing) return;
+    quotaRefreshing = true;
+    try {
+      await refresh();
+    } finally {
+      quotaRefreshing = false;
+    }
   }
 
   async function refreshAntigravity() {
@@ -176,7 +189,8 @@
       {@const quota = windows.filter((entry) => entry.harness === harness.id)}
       {@const canReconnect = harness.id === "claude" && !quota.length && authRequired.includes(harness.id) && refreshableAuth.includes(harness.id)}
       {@const canRefreshAntigravity = harness.id === "antigravity" && !antigravityCliAvailable}
-      {#if (quota.length || canReconnect || canRefreshAntigravity) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
+      {@const canRetry = !quota.length && !canReconnect && credentialsFound.includes(harness.id)}
+      {#if (quota.length || canReconnect || canRefreshAntigravity || canRetry) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
         <section class={harness.id} data-tauri-drag-region>
           <div class="harness-heading" data-tauri-drag-region>
             <h2 data-tauri-drag-region>{harness.name}</h2>
@@ -232,6 +246,13 @@
             </div>
             {#if authFailed.includes(harness.id)}<p class="error" role="alert">Could not open Terminal. Try again.</p>{:else if authLaunched.includes(harness.id)}<p role="status">Finish in Terminal.</p>{/if}
           {/if}
+          {#if canRetry}
+            <div class="auth-row">
+              <button type="button" disabled={quotaRefreshing} onclick={retryQuota} aria-label={`Refresh ${harness.name} quota`}>
+                {@render refreshIcon()}<span>{quotaRefreshing ? "Refreshing…" : "Refresh"}</span>
+              </button>
+            </div>
+          {/if}
           {#if canRefreshAntigravity && !quota.length}
             <div class="auth-row">
               <button type="button" disabled={antigravityRefreshing} onclick={refreshAntigravity} aria-label="Refresh Antigravity quota">
@@ -243,7 +264,7 @@
         </section>
       {/if}
     {/each}
-    {#if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(!antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
+    {#if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(!antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity")) && !credentialsFound.some((id) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(id))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
     {/if}
   </div>
 </div>

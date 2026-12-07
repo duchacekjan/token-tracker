@@ -58,12 +58,14 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 **Claude Code**
 
 - If `CLAUDE_CONFIG_DIR` is set and not empty, it can hold several comma-separated directories. For each one, the app reads `<dir>/projects`.
-- Otherwise, the app reads `~/.config/claude/projects` and `~/.claude/projects`.
+- Otherwise, the app reads `~/.config/claude/projects` and `~/.claude/projects`. On Windows these are `%USERPROFILE%\.config\claude\projects` and `%USERPROFILE%\.claude\projects`.
+- Token data comes from Claude Code session files. A Claude Desktop-only install has no such folder until Claude Code is run.
 
 **Codex CLI**
 
 - If `CODEX_HOME` is set and not empty, the app reads `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`.
 - Otherwise, the app reads `~/.codex/sessions` and `~/.codex/archived_sessions`.
+- Both plain `.jsonl` and zstd-compressed `.jsonl.zst` rollout files are read.
 
 **Gemini CLI**
 
@@ -75,6 +77,14 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 - The app reads `~/.gemini/antigravity` and `~/.gemini/antigravity-acp`.
 - Only `brain/<id>/.system_generated/logs/transcript.jsonl` is read. The model comes from the `steps` table of `conversations/<id>.db` in the same root, opened read-only, so a model switch in the middle of a session is attributed per turn. The project comes from `conversations/<id>.meta`. Google does not document the database, so an Antigravity update may break it. The model then falls back to the `.meta` file.
 - The trailing reasoning-effort suffix (`-minimal`, `-low`, `-medium`, `-high`) is dropped from the displayed model name, so `gemini-3.8-flash-medium` shows as `gemini-3.8-flash`.
+
+**Widget visibility**
+
+A selected harness (Claude Code or Codex CLI) appears in the widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
+
+**Claude sign-in (macOS and Windows)**
+
+When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude Code. It opens a terminal that runs `claude auth login`.
 
 **Optional Antigravity quota widget**
 

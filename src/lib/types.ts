@@ -82,6 +82,7 @@ export interface QuotaResult {
   windows: QuotaWindow[];
   authRequired: Source[];
   refreshableAuth?: Source[];
+  credentialsFound?: Source[];
   antigravityCliAvailable?: boolean;
 }
 

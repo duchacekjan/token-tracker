@@ -208,6 +208,17 @@ pub fn find_jsonl(dirs: &[PathBuf]) -> Vec<PathBuf> {
     find_files(dirs, &["jsonl"])
 }
 
+/// Codex rollouts: `.jsonl` plus zstd-compressed `.jsonl.zst`.
+pub fn find_codex(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    find_files(dirs, &["jsonl", "zst"])
+        .into_iter()
+        .filter(|p| {
+            let name = p.to_string_lossy().to_ascii_lowercase();
+            name.ends_with(".jsonl") || name.ends_with(".jsonl.zst")
+        })
+        .collect()
+}
+
 /// Recursive file walk keeping files whose extension matches any of `exts` (case-insensitive).
 pub fn find_files(dirs: &[PathBuf], exts: &[&str]) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = Vec::new();
@@ -306,7 +317,7 @@ mod tests {
     #[test]
     fn claude_empty_env_falls_back_to_home() {
         let t = tempdir().unwrap();
-        let a = mk(&t.path().join(".config/claude/projects"));
+        let a = mk(&t.path().join(".config").join("claude").join("projects"));
         let r = claude_dirs_from(Some(t.path().to_path_buf()), Some("".into()));
         assert_eq!(r, vec![a]);
     }
@@ -314,8 +325,8 @@ mod tests {
     #[test]
     fn claude_home_both_locations() {
         let t = tempdir().unwrap();
-        let a = mk(&t.path().join(".config/claude/projects"));
-        let b = mk(&t.path().join(".claude/projects"));
+        let a = mk(&t.path().join(".config").join("claude").join("projects"));
+        let b = mk(&t.path().join(".claude").join("projects"));
         let r = claude_dirs_from(Some(t.path().to_path_buf()), None);
         assert_eq!(r, vec![a, b]);
     }
