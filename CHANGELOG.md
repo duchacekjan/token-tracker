@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.9.0
+
+### Added
+
+- Add periodic update checks.
+
+## 0.8.0
+
+### Added
+
+- Show the app version below the usage chart.
+
+## 0.7.0
+
+### Added
+
+- Add signed automatic updates.
+- Add sidebar navigation.
+
+## 0.6.0
+
+### Added
+
+- Add a quota widget.
+- Add menu bar mode.
+
+## 0.5.1
+
+## 0.5.0
+
+### Added
+
+- Add harness breakdown.
+- Remember selected date ranges.
+
+## 0.4.0
+
+### Changed
+
+- Improve charts and session details.
+
 ## 0.3.0
 
 ### Added
@@ -20,3 +61,29 @@
 - Skip malformed Gemini log lines, resolve project roots and deduplicate legacy and JSONL session copies.
 - Deduplicate Antigravity steps, resolve quoted working directories and reparse when conversation database WAL files change.
 - Show transcript badges using the session source and align the session table footer and paginator.
+
+## 0.2.0
+
+### Added
+
+- Add dashboard foundation.
+- Add Charts tab.
+- Add shared filters.
+- Add CSV export.
+
+## 0.1.1
+
+### Added
+
+- Add app icon.
+- Add macOS installer.
+
+### Fixed
+
+- Fix pricing for openai.* models.
+
+## 0.1.0
+
+### Added
+
+- Add a Tauri app that tracks Claude Code and Codex token usage and cost.
