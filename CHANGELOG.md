@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.0
+
+### Added
+
+- Read zstd-compressed Codex `.jsonl.zst` session files.
+- Show widget harnesses that have credentials, with a Refresh button when quota is unavailable.
+- Add a Claude sign-in Refresh button to the widget on Windows.
+
+### Fixed
+
+- Remove the rectangular window shadow behind the widget on Windows.
+- Stop Vite's file watcher from crashing on rebuilt Tauri binaries.
+
 ## 0.9.0
 
 ### Added
