@@ -219,8 +219,11 @@ pub fn run() {
             .visible(false)
             .decorations(false)
             .always_on_top(true)
-            .skip_taskbar(true)
-            .build()?;
+            .skip_taskbar(true);
+            // Windows draws a rectangular DWM shadow around undecorated windows, visible behind the rounded card.
+            #[cfg(windows)]
+            let widget = widget.shadow(false);
+            let widget = widget.build()?;
             widget_state::initialize(app.handle(), &widget)?;
             setup_app_menu(app.handle())?;
             setup_tray(app.handle())?;

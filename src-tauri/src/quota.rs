@@ -143,7 +143,7 @@ fn quota_response(
         windows: codex,
         auth_required,
         antigravity_cli_available: antigravity_executable().is_some(),
-        refreshable_auth: if cfg!(target_os = "macos") {
+        refreshable_auth: if cfg!(any(target_os = "macos", windows)) {
             vec![Source::Claude]
         } else {
             Vec::new()
@@ -817,10 +817,19 @@ pub async fn refresh_quota_auth(harness: Source) -> Result<(), String> {
         .await
         .map_err(|_| "Could not open Terminal for Claude sign-in".to_string())?
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     {
         let _ = script;
-        Err("Claude sign-in is available on macOS only".to_string())
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", "cmd", "/K", "claude auth login"])
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "Could not open Terminal for Claude sign-in".to_string())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = script;
+        Err("Claude sign-in is available on macOS and Windows only".to_string())
     }
 }
 
@@ -1045,7 +1054,7 @@ mod tests {
     fn refreshable_auth_is_available_independently_of_quota_status() {
         let response = quota_response(Vec::new(), None, Ok(Vec::new()));
         let json = serde_json::to_value(response).unwrap();
-        let expected = if cfg!(target_os = "macos") {
+        let expected = if cfg!(any(target_os = "macos", windows)) {
             json!(["claude"])
         } else {
             json!([])

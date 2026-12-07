@@ -77,6 +77,10 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 - Only `brain/<id>/.system_generated/logs/transcript.jsonl` is read. The model comes from the `steps` table of `conversations/<id>.db` in the same root, opened read-only, so a model switch in the middle of a session is attributed per turn. The project comes from `conversations/<id>.meta`. Google does not document the database, so an Antigravity update may break it. The model then falls back to the `.meta` file.
 - The trailing reasoning-effort suffix (`-minimal`, `-low`, `-medium`, `-high`) is dropped from the displayed model name, so `gemini-3.8-flash-medium` shows as `gemini-3.8-flash`.
 
+**Claude sign-in (macOS and Windows)**
+
+When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude Code. It opens a terminal that runs `claude auth login`.
+
 **Optional Antigravity quota widget**
 
 With Antigravity CLI 1.1.11 or newer installed and signed in, click **Refresh** next to Antigravity in the widget. Token Tracker runs `agy -p "/usage" --output-format json` on demand. It runs only when clicked and does not start an agent turn. The running app caches the result for 15 minutes. Headless mode uses the CLI's cached sign-in, so sign in once with an interactive `agy` session first. See Google's [headless mode documentation](https://antigravity.google/docs/cli/headless/).
