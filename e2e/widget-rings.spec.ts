@@ -73,3 +73,42 @@ test("progress bars share a column with and without reset times", async ({ page 
     expect(row.valueRight).toBeLessThanOrEqual(row.rowRight);
   }
 });
+
+for (const style of ["donut", "progress_bar"] as const) {
+  test(`initial loading follows the ${style} style`, async ({ page }) => {
+    await page.addInitScript((chartStyle) => {
+      let resolveSettings: (value: unknown) => void;
+      let resolveQuota: (value: unknown) => void;
+      const settings = new Promise((resolve) => { resolveSettings = resolve; });
+      const quota = new Promise((resolve) => { resolveQuota = resolve; });
+      (window as any).finishSettings = () => resolveSettings({ settings: { widgetChartStyle: chartStyle, widgetShowRemaining: false, widgetHarnesses: ["antigravity"] } });
+      (window as any).finishQuota = () => resolveQuota({
+        windows: [{ harness: "antigravity", label: "Weekly", usedPercent: 40, resetsAt: null }],
+        authRequired: [], antigravityCliAvailable: true,
+      });
+      (window as any).__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: "widget" } },
+        transformCallback: () => 1,
+        invoke: async (command: string) => {
+          if (command === "get_settings") return settings;
+          if (command === "get_quota_windows") return quota;
+          if (command === "plugin:window|is_visible") return true;
+          if (command === "plugin:event|listen") return 1;
+          return null;
+        },
+      };
+    }, style);
+    await page.goto("/?view=widget");
+    const loading = page.getByRole("status", { name: "Loading quota usage" });
+    await expect(loading).toBeVisible();
+    await expect(page.locator("section")).toHaveCount(0);
+    await expect(loading.locator(".loading-track, .loading-ring")).toHaveCount(0);
+
+    await page.evaluate(() => (window as any).finishSettings());
+    await expect(loading.locator(style === "donut" ? ".loading-ring" : ".loading-track")).toBeVisible();
+    await expect(page.locator("section")).toHaveCount(0);
+    await page.evaluate(() => (window as any).finishQuota());
+    await expect(loading).toHaveCount(0);
+    await expect(page.getByRole("progressbar", { name: "Antigravity Weekly used" })).toBeVisible();
+  });
+}
