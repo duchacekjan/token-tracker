@@ -29,9 +29,21 @@
   let checkingUpdate = $state(false);
   let showCheckResult = false;
   let installingUpdate = $state(false);
+  let downloadingUpdate = $state(false);
+  let downloadedUpdate = $state(false);
+  let downloadedBytes = $state(0);
+  let downloadSize = $state<number | null>(null);
+  const downloadPercent = $derived(downloadSize ? Math.min(100, (downloadedBytes / downloadSize) * 100) : null);
 
   async function checkForUpdates(manual = false) {
-    if (installingUpdate) return;
+    if (installingUpdate || downloadingUpdate) return;
+    if (downloadedUpdate) {
+      if (manual && update) {
+        updateError = false;
+        updateStatus = `Version ${update.version} is ready to install.`;
+      }
+      return;
+    }
     if (manual) {
       showCheckResult = true;
       updateError = false;
@@ -57,17 +69,36 @@
   }
 
   async function installUpdate() {
-    if (!update || installingUpdate || checkingUpdate) return;
+    if (!update || installingUpdate || downloadingUpdate || checkingUpdate) return;
     const selectedUpdate = update;
-    if (!window.confirm(`Install version ${selectedUpdate.version}? The application will restart.`)) return;
-    if (update !== selectedUpdate || installingUpdate || checkingUpdate) return;
-    installingUpdate = true;
     updateError = false;
-    updateStatus = "Downloading update…";
+    updateStatus = null;
+
+    if (!downloadedUpdate) {
+      downloadingUpdate = true;
+      downloadedBytes = 0;
+      downloadSize = null;
+      try {
+        await selectedUpdate.download((event) => {
+          if (event.event === "Started") downloadSize = event.data.contentLength ?? null;
+          else if (event.event === "Progress") downloadedBytes += event.data.chunkLength;
+        });
+        downloadedUpdate = true;
+      } catch (e) {
+        updateError = true;
+        updateStatus = `Could not download update: ${String(e)}`;
+        return;
+      } finally {
+        downloadingUpdate = false;
+      }
+    }
+
+    if (!window.confirm(`Version ${selectedUpdate.version} is ready. Restart and install the update now?`)) return;
+    if (update !== selectedUpdate || installingUpdate || downloadingUpdate || checkingUpdate) return;
+    installingUpdate = true;
+    updateStatus = "Installing update…";
     try {
-      await selectedUpdate.downloadAndInstall((event) => {
-        if (event.event === "Finished") updateStatus = "Installing update…";
-      });
+      await selectedUpdate.install();
       updateStatus = "Restarting application…";
       await relaunch();
     } catch (e) {
@@ -89,7 +120,7 @@
     return () => {
       disposed = true;
       unlisten?.();
-      if (update && !installingUpdate) void update.close();
+      if (update && !installingUpdate && !downloadingUpdate) void update.close();
     };
   });
   const dateStorageKey = "token-tracker.date-range";
@@ -162,12 +193,18 @@
       {#if update}
         <button
           class="nav-button update-button"
-          title={`Install update ${update.version}`}
-          aria-label={`Install update ${update.version}`}
-          disabled={installingUpdate || checkingUpdate}
+          title={downloadingUpdate ? `Downloading update ${update.version}` : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
+          aria-label={downloadingUpdate ? `Downloading update ${update.version}` : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
+          disabled={installingUpdate || downloadingUpdate || checkingUpdate}
           onclick={installUpdate}
         >
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>
+          {#if downloadingUpdate}
+            <svg class="download-progress" class:indeterminate={downloadPercent === null} viewBox="0 0 36 36" role="progressbar" aria-label="Update download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={downloadPercent === null ? undefined : Math.round(downloadPercent)}>
+              <circle class="progress-track" cx="18" cy="18" r="16" />
+              <circle class="progress-value" cx="18" cy="18" r="16" pathLength="100" stroke-dasharray={downloadPercent === null ? "25 75" : `${downloadPercent} 100`} />
+            </svg>
+          {/if}
         </button>
       {/if}
       <button
@@ -304,5 +341,12 @@
   }
   .update-status span { flex: 1; overflow-wrap: anywhere; }
   .update-status.update-error { color: var(--danger); background: var(--danger-bg); }
-  button.update-button { color: var(--accent); }
+  button.update-button { position: relative; color: var(--accent); }
+  button.update-button:disabled { opacity: 1; }
+  .update-button .download-progress { position: absolute; inset: 0; width: 36px; height: 36px; fill: none; stroke-width: 2; transform: rotate(-90deg); }
+  .progress-track { stroke: var(--border); }
+  .progress-value { stroke: var(--accent); stroke-linecap: round; }
+  .download-progress.indeterminate { animation: progress-spin 1s linear infinite; }
+  @keyframes progress-spin { to { transform: rotate(270deg); } }
+  @media (prefers-reduced-motion: reduce) { .download-progress.indeterminate { animation: none; } }
 </style>
