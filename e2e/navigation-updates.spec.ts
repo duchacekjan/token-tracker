@@ -56,6 +56,8 @@ test("download progress disables the update button and deferring restart keeps t
   await page.goto("/");
   const download = page.getByRole("button", { name: "Download update 0.7.0" });
   await expect(download).toBeVisible();
+  await expect(download).not.toHaveClass(/update-ready/);
+  const initialBackground = await download.evaluate(element => getComputedStyle(element).backgroundColor);
   await expect(page.locator(".sidebar-bottom button").first()).toHaveAttribute("aria-label", "Download update 0.7.0");
   await download.click();
 
@@ -74,21 +76,32 @@ test("download progress disables the update button and deferring restart keeps t
   await expect(page.getByText("Downloading update…", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__calls)).not.toContain("plugin:updater|install");
 
-  const firstPrompt = page.waitForEvent("dialog");
-  const finish = page.evaluate(() => (window as any).__finishDownload());
-  const prompt = await firstPrompt;
-  expect(prompt.message()).toMatch(/restart and install/i);
-  await prompt.dismiss();
-  await finish;
+  await page.evaluate(() => (window as any).__finishDownload());
+  const prompt = page.getByRole("dialog", { name: "Update ready" });
+  await expect(prompt).toBeVisible();
+  await expect(prompt.getByText(/0\.7\.0/)).toBeVisible();
+  await expect(prompt.getByRole("button", { name: "Later" })).toBeVisible();
+  await expect(prompt.getByRole("button", { name: "Restart and install" })).toBeVisible();
+  await expect(prompt.getByRole("button", { name: "Later" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(prompt).not.toBeVisible();
   expect(await page.evaluate(() => (window as any).__calls)).not.toContain("plugin:updater|install");
   const restart = page.getByRole("button", { name: "Restart and install update 0.7.0" });
   await expect(restart).toBeEnabled();
+  await expect(restart).toHaveClass(/update-ready/);
+  await page.mouse.move(400, 50);
+  expect(await restart.evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe(initialBackground);
   const checksBefore = (await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|check").length;
   await page.evaluate(() => (window as any).__manualCheck());
   await expect(page.getByText("Version 0.7.0 is ready to install.")).toBeVisible();
   expect((await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|check")).toHaveLength(checksBefore);
-  page.once("dialog", dialog => dialog.accept());
   await restart.click();
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole("button", { name: "Later" }).click();
+  await expect(prompt).not.toBeVisible();
+  await restart.click();
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole("button", { name: "Restart and install" }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__calls)).toContain("plugin:updater|install");
   await expect.poll(() => page.evaluate(() => (window as any).__calls)).toContain("plugin:process|restart");
   expect((await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|download")).toHaveLength(1);
@@ -114,8 +127,8 @@ test("installation failure is visible and the downloaded update remains retryabl
   await page.goto("/");
   await page.getByRole("button", { name: "Download update 0.7.0" }).click();
   await page.evaluate(() => { (window as any).__installShouldFail = true; });
-  page.once("dialog", dialog => dialog.accept());
   await page.evaluate(() => (window as any).__finishDownload());
+  await page.getByRole("dialog", { name: "Update ready" }).getByRole("button", { name: "Restart and install" }).click();
   await expect(page.getByText(/Could not install.*Install error/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Restart and install update 0.7.0" })).toBeEnabled();
   expect(await page.evaluate(() => (window as any).__calls)).not.toContain("plugin:process|restart");
@@ -126,8 +139,8 @@ test("restart failure retries relaunch without reinstalling or redownloading", a
   await page.goto("/");
   await page.getByRole("button", { name: "Download update 0.7.0" }).click();
   await page.evaluate(() => { (window as any).__restartShouldFail = true; });
-  page.once("dialog", dialog => dialog.accept());
   await page.evaluate(() => (window as any).__finishDownload());
+  await page.getByRole("dialog", { name: "Update ready" }).getByRole("button", { name: "Restart and install" }).click();
   await expect(page.getByText(/Could not restart after the update:.*Restart error/)).toBeVisible();
   const restart = page.getByRole("button", { name: "Restart application" });
   await expect(restart).toBeEnabled();
