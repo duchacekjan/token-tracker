@@ -80,20 +80,46 @@ async function mockUpdater(page: Page) {
   });
 }
 
-test("manual up-to-date result appears as a temporary toast", async ({ page }) => {
+async function openUpToDateDialog(page: Page) {
   await mockUpdater(page);
   await page.addInitScript(() => { (window as any).__noUpdate = true; });
   await page.goto("/");
   await expect.poll(() => page.evaluate(() => typeof (window as any).__manualCheck)).toBe("function");
-  const toast = page.getByRole("status").filter({ hasText: "Token Tracker is up to date." });
-  await expect(toast).toHaveCount(0);
+  const dialog = page.locator("dialog.check-result-dialog");
+  await expect(dialog).toBeHidden();
   await page.evaluate(() => (window as any).__manualCheck());
-  await expect(toast).toBeVisible();
-  await expect(page.locator(".update-status")).toHaveCount(0);
-  await expect(toast).toHaveCount(0, { timeout: 5_000 });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+test("manual up-to-date result opens a dialog closed by OK", async ({ page }) => {
+  const dialog = await openUpToDateDialog(page);
+  await expect(dialog.locator("#check-result-title")).toHaveText("Updates");
+  await expect(dialog.locator("#check-result-description")).toHaveText("Token Tracker is up to date.");
+  await expect(dialog.locator("#check-result-description")).not.toHaveClass(/update-error/);
+  await expect(page.locator(".update-status, .update-toast")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await expect(dialog).toBeHidden();
 });
 
-test("manual check stays silent while pending and shows failures as a toast", async ({ page }) => {
+test("check result dialog closes on Escape", async ({ page }) => {
+  const dialog = await openUpToDateDialog(page);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("check result dialog closes on backdrop click but not on dialog click", async ({ page }) => {
+  const dialog = await openUpToDateDialog(page);
+  await dialog.locator("#check-result-title").click();
+  await expect(dialog).toBeVisible();
+  const box = await dialog.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThan(5);
+  await page.mouse.click(2, 2);
+  await expect(dialog).toBeHidden();
+});
+
+test("manual check stays silent while pending and shows failures in a dialog", async ({ page }) => {
   await mockUpdater(page);
   await page.addInitScript(() => { (window as any).__noUpdate = true; });
   await page.goto("/");
@@ -107,8 +133,16 @@ test("manual check stays silent while pending and shows failures as a toast", as
   await expect.poll(() => page.evaluate(() => typeof (window as any).__finishCheck)).toBe("function");
   await expect(page.getByText("Checking for updates…")).toHaveCount(0);
   await expect(page.locator(".update-status, .update-toast")).toHaveCount(0);
+  await expect(page.locator("dialog.check-result-dialog")).toBeHidden();
   await page.evaluate(() => (window as any).__finishCheck());
-  await expect(page.getByRole("alert").filter({ hasText: "Could not check for updates: Check error" })).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Update check failed" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Update check failed" })).toBeVisible();
+  const description = dialog.locator("#check-result-description");
+  await expect(description).toContainText("Check error");
+  await expect(description).toHaveClass(/update-error/);
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await expect(dialog).toBeHidden();
 });
 
 test("native Settings action opens the Settings page", async ({ page }) => {
@@ -207,7 +241,10 @@ test("download progress disables the update button and deferring restart keeps t
   expect(Math.abs((iconBox!.y + iconBox!.height / 2) - (buttonBox!.y + buttonBox!.height / 2))).toBeLessThan(0.5);
   const checksBefore = (await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|check").length;
   await page.evaluate(() => (window as any).__manualCheck());
-  await expect(page.getByText("Version 0.7.0 is ready to install.")).toBeVisible();
+  const readyDialog = page.locator("dialog.check-result-dialog");
+  await expect(readyDialog.getByText("Version 0.7.0 is ready to install.")).toBeVisible();
+  await readyDialog.getByRole("button", { name: "OK" }).click();
+  await expect(readyDialog).toBeHidden();
   expect((await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|check")).toHaveLength(checksBefore);
   await restart.click();
   await expect(prompt).toBeVisible();
