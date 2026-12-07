@@ -120,3 +120,21 @@ test("installation failure is visible and the downloaded update remains retryabl
   await expect(page.getByRole("button", { name: "Restart and install update 0.7.0" })).toBeEnabled();
   expect(await page.evaluate(() => (window as any).__calls)).not.toContain("plugin:process|restart");
 });
+
+test("restart failure retries relaunch without reinstalling or redownloading", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Download update 0.7.0" }).click();
+  await page.evaluate(() => { (window as any).__restartShouldFail = true; });
+  page.once("dialog", dialog => dialog.accept());
+  await page.evaluate(() => (window as any).__finishDownload());
+  await expect(page.getByText(/Could not restart after the update:.*Restart error/)).toBeVisible();
+  const restart = page.getByRole("button", { name: "Restart application" });
+  await expect(restart).toBeEnabled();
+  await page.evaluate(() => { (window as any).__restartShouldFail = false; });
+  await restart.click();
+  await expect.poll(() => page.evaluate(() => ((window as any).__calls as string[]).filter(c => c === "plugin:process|restart").length)).toBe(2);
+  const calls = await page.evaluate(() => (window as any).__calls as string[]);
+  expect(calls.filter(c => c === "plugin:updater|download")).toHaveLength(1);
+  expect(calls.filter(c => c === "plugin:updater|install")).toHaveLength(1);
+});
