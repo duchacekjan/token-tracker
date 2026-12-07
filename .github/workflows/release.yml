@@ -49,10 +49,21 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Configure updater public key
+        env:
+          TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
+        run: >-
+          node -e "const fs = require('fs'); const key = process.env.TAURI_SIGNING_PUBLIC_KEY;
+          if (!key || !key.trim()) throw new Error('TAURI_SIGNING_PUBLIC_KEY repository variable is required');
+          const path = 'src-tauri/tauri.conf.json'; const config = JSON.parse(fs.readFileSync(path, 'utf8'));
+          config.plugins.updater.pubkey = key.trim(); fs.writeFileSync(path, JSON.stringify(config, null, 2) + '\n');"
+
       - name: Build and publish release
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
           releaseName: Token Tracker v__VERSION__

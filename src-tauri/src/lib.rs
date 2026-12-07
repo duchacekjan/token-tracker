@@ -10,6 +10,8 @@ pub mod startup;
 mod widget_state;
 
 use tauri::image::Image;
+#[cfg(not(target_os = "macos"))]
+use tauri::menu::HELP_SUBMENU_ID;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -23,6 +25,26 @@ pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> ta
     })?;
     #[cfg(not(target_os = "macos"))]
     let _ = (app, enabled);
+    Ok(())
+}
+
+fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let menu = Menu::default(app)?;
+    let check = MenuItem::with_id(
+        app,
+        "check-for-updates",
+        "Check for Updates…",
+        true,
+        None::<&str>,
+    )?;
+    #[cfg(target_os = "macos")]
+    let submenu = menu.items()?.into_iter().next();
+    #[cfg(not(target_os = "macos"))]
+    let submenu = menu.get(HELP_SUBMENU_ID);
+    if let Some(submenu) = submenu.and_then(|item| item.as_submenu().cloned()) {
+        submenu.insert(&check, 1)?;
+    }
+    app.set_menu(menu)?;
     Ok(())
 }
 
@@ -60,6 +82,14 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
                 let _ = window.set_focus();
             }
         }
+        "check-for-updates" => {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+                let _ = window.emit("check-for-updates", ());
+            }
+        }
         "toggle-widget" => {
             if let Some(window) = app.get_webview_window("widget") {
                 if window.is_visible().unwrap_or(false) {
@@ -87,6 +117,8 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             app.manage(quota::AntigravityQuotaState::default());
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
@@ -118,6 +150,7 @@ pub fn run() {
             .skip_taskbar(true)
             .build()?;
             widget_state::initialize(app.handle(), &widget)?;
+            setup_app_menu(app.handle())?;
             setup_tray(app.handle())?;
             Ok(())
         })

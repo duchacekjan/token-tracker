@@ -4,10 +4,9 @@
   import { fmtDateTime } from "../format";
 
   interface Props {
-    onback: () => void;
     onpricing: () => void;
   }
-  let { onback, onpricing }: Props = $props();
+  let { onpricing }: Props = $props();
 
   let view = $state<SettingsView | null>(null);
   let loading = $state(true);
@@ -117,11 +116,6 @@
     }
   }
 </script>
-
-<div class="toolbar">
-  <button onclick={onback}>← Back</button>
-  <strong>Settings</strong>
-</div>
 
 {#if error}
   <div class="banner error">{error}</div>

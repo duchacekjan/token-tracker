@@ -5,6 +5,10 @@
   import { applyFilter, defaultFilter } from "./lib/filters";
   import { defaultDateRange, parseDateRange, resolveDateRange, type DateRange } from "./lib/dateRange";
   import { onMount } from "svelte";
+  import { isTauri } from "@tauri-apps/api/core";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  import { check, type Update } from "@tauri-apps/plugin-updater";
+  import { relaunch } from "@tauri-apps/plugin-process";
   import FilterBar from "./lib/components/FilterBar.svelte";
   import ExportModal from "./lib/components/ExportModal.svelte";
   import SessionList from "./lib/components/SessionList.svelte";
@@ -19,6 +23,120 @@
   let error = $state<string | null>(null);
   let view = $state<"list" | "detail" | "settings">("list");
   let selected = $state<SessionSummary | null>(null);
+  let update = $state.raw<Update | null>(null);
+  let updateStatus = $state<string | null>(null);
+  let updateError = $state(false);
+  let checkingUpdate = $state(false);
+  let showCheckResult = false;
+  let installingUpdate = $state(false);
+  let downloadingUpdate = $state(false);
+  let downloadedUpdate = $state(false);
+  let installedUpdate = $state(false);
+  let restartDialog = $state<HTMLDialogElement>(null!);
+  let downloadedBytes = $state(0);
+  let downloadSize = $state<number | null>(null);
+  const downloadPercent = $derived(downloadSize ? Math.min(100, (downloadedBytes / downloadSize) * 100) : null);
+
+  async function checkForUpdates(manual = false) {
+    if (installingUpdate || downloadingUpdate) return;
+    if (downloadedUpdate) {
+      if (manual && update) {
+        updateError = false;
+        updateStatus = installedUpdate ? `Version ${update.version} is installed. Restart the application to finish.` : `Version ${update.version} is ready to install.`;
+      }
+      return;
+    }
+    if (manual) {
+      showCheckResult = true;
+      updateError = false;
+      updateStatus = "Checking for updates…";
+    }
+    if (checkingUpdate) return;
+    checkingUpdate = true;
+    try {
+      const next = await check({ timeout: 15_000 });
+      const previous = update;
+      update = next;
+      if (previous) void previous.close().catch(() => {});
+      if (showCheckResult) updateStatus = next ? `Version ${next.version} is available.` : "Token Tracker is up to date.";
+    } catch (e) {
+      if (showCheckResult) {
+        updateError = true;
+        updateStatus = `Could not check for updates: ${String(e)}`;
+      }
+    } finally {
+      checkingUpdate = false;
+      showCheckResult = false;
+    }
+  }
+
+  async function installUpdate() {
+    if (!update || installingUpdate || downloadingUpdate || checkingUpdate) return;
+    const selectedUpdate = update;
+    updateError = false;
+    updateStatus = null;
+
+    if (!downloadedUpdate) {
+      downloadingUpdate = true;
+      downloadedBytes = 0;
+      downloadSize = null;
+      try {
+        await selectedUpdate.download((event) => {
+          if (event.event === "Started") downloadSize = event.data.contentLength ?? null;
+          else if (event.event === "Progress") downloadedBytes += event.data.chunkLength;
+        });
+        downloadedUpdate = true;
+      } catch (e) {
+        updateError = true;
+        updateStatus = `Could not download update: ${String(e)}`;
+        return;
+      } finally {
+        downloadingUpdate = false;
+      }
+    }
+
+    if (!installedUpdate) {
+      restartDialog.showModal();
+      return;
+    }
+    await finishUpdate(selectedUpdate);
+  }
+
+  async function finishUpdate(selectedUpdate: Update | null = update) {
+    if (!selectedUpdate) return;
+    restartDialog.close();
+    if (update !== selectedUpdate || installingUpdate || downloadingUpdate || checkingUpdate) return;
+    installingUpdate = true;
+    try {
+      if (!installedUpdate) {
+        updateStatus = "Installing update…";
+        await selectedUpdate.install();
+        installedUpdate = true;
+      }
+      updateStatus = "Restarting application…";
+      await relaunch();
+    } catch (e) {
+      updateError = true;
+      updateStatus = installedUpdate ? `Could not restart after the update: ${String(e)}` : `Could not install update: ${String(e)}`;
+      installingUpdate = false;
+    }
+  }
+
+  onMount(() => {
+    if (isWidget || !isTauri()) return;
+    let disposed = false;
+    let unlisten: UnlistenFn | undefined;
+    listen("check-for-updates", () => void checkForUpdates(true)).then((stop) => {
+      if (disposed) stop();
+      else unlisten = stop;
+    }).catch(() => {});
+    void checkForUpdates();
+    return () => {
+      disposed = true;
+      unlisten?.();
+      if (update && !installingUpdate && !downloadingUpdate) void update.close();
+    };
+  });
   const dateStorageKey = "token-tracker.date-range";
   function loadDateRange(): DateRange {
     try { return parseDateRange(localStorage.getItem(dateStorageKey)); }
@@ -74,15 +192,59 @@
   <Widget />
 {:else}
 <div class="app">
-  <header class="topbar">
-    <h1>Token Tracker</h1>
+  <nav class="sidebar" aria-label="Main navigation">
     <button
-      class="icon"
-      title="Settings"
-      aria-label="Settings"
-      onclick={() => (view = view === "settings" ? "list" : "settings")}>⚙</button
+      class="nav-button"
+      class:active={view !== "settings"}
+      title="Dashboard"
+      aria-label="Dashboard"
+      aria-current={view !== "settings" ? "page" : undefined}
+      onclick={() => (view = "list")}
     >
-  </header>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+    </button>
+    <div class="sidebar-bottom">
+      {#if update}
+        <div class="update-control">
+        <button
+          class="nav-button update-button"
+          class:update-ready={downloadedUpdate}
+          title={downloadingUpdate ? `Downloading update ${update.version}` : installedUpdate ? "Restart application" : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
+          aria-label={downloadingUpdate ? `Downloading update ${update.version}` : installedUpdate ? "Restart application" : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
+          disabled={installingUpdate || downloadingUpdate || checkingUpdate}
+          onclick={installUpdate}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>
+        </button>
+          {#if downloadingUpdate}
+            <svg class="download-progress" class:indeterminate={downloadPercent === null} viewBox="0 0 36 36" role="progressbar" aria-label="Update download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={downloadPercent === null ? undefined : Math.round(downloadPercent)}>
+              <circle class="progress-track" cx="18" cy="18" r="16" />
+              <circle class="progress-value" cx="18" cy="18" r="16" pathLength="100" stroke-dasharray={downloadPercent === null ? "25 75" : `${downloadPercent} 100`} />
+            </svg>
+          {/if}
+        </div>
+      {/if}
+      <button
+        class="nav-button"
+        class:active={view === "settings"}
+        title="Settings"
+        aria-label="Settings"
+        aria-current={view === "settings" ? "page" : undefined}
+        onclick={() => (view = "settings")}
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+  </nav>
+  <div class="app-body">
+  {#if updateStatus}
+    <div class="update-status" class:update-error={updateError} role={updateError ? "alert" : "status"}>
+      <span>{updateStatus}</span>
+      {#if !installingUpdate}
+        <button class="icon" title="Dismiss" aria-label="Dismiss update status" onclick={() => (updateStatus = null)}>✕</button>
+      {/if}
+    </div>
+  {/if}
   {#if dbWarning}
     <div class="db-warning" role="alert">
       <span>{dbWarning}</span>
@@ -93,7 +255,7 @@
   {/if}
   <main class="content" class:table-view={view === "list" && tab === "table"}>
     {#if view === "settings"}
-      <SettingsPanel onback={() => (view = "list")} onpricing={load} />
+      <SettingsPanel onpricing={load} />
     {:else if view === "detail" && selected}
       <SessionDetail session={selected} onback={() => (view = "list")} />
     {:else}
@@ -144,9 +306,18 @@
       </div>
     {/if}
   </main>
+  </div>
   {#if exportOpen}
     <ExportModal {sessions} initial={filter} onclose={() => (exportOpen = false)} />
   {/if}
+  <dialog class="restart-dialog" bind:this={restartDialog} aria-labelledby="restart-dialog-title" aria-describedby="restart-dialog-description">
+    <h2 id="restart-dialog-title">Update ready</h2>
+    <p id="restart-dialog-description">Version {update?.version} is ready. Restart and install the update now?</p>
+    <div class="restart-actions">
+      <button onclick={() => restartDialog.close()}>Later</button>
+      <button class="primary" onclick={() => void finishUpdate()}>Restart and install</button>
+    </div>
+  </dialog>
 </div>
 {/if}
 
@@ -185,4 +356,30 @@
     flex: 1;
     overflow-wrap: anywhere;
   }
+  .update-status {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .update-status span { flex: 1; overflow-wrap: anywhere; }
+  .update-status.update-error { color: var(--danger); background: var(--danger-bg); }
+  .update-control { position: relative; width: 36px; height: 36px; }
+  button.update-button { color: var(--accent); }
+  button.update-button.update-ready { padding: 7px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+  button.update-button.update-ready:hover:not(:disabled) { background: var(--surface-2); }
+  button.update-button:disabled { opacity: 1; }
+  .update-control .download-progress { pointer-events: none; position: absolute; inset: 0; width: 36px; height: 36px; fill: none; stroke-width: 2; transform: rotate(-90deg); }
+  .progress-track { stroke: var(--border); }
+  .progress-value { stroke: var(--accent); stroke-linecap: round; }
+  .download-progress.indeterminate { animation: progress-spin 1s linear infinite; }
+  .restart-dialog { width: min(400px, calc(100vw - 32px)); padding: 22px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px #0005; }
+  .restart-dialog::backdrop { background: #0009; }
+  .restart-dialog h2 { margin: 0 0 8px; font-size: 16px; }
+  .restart-dialog p { margin: 0; color: var(--muted); line-height: 1.5; }
+  .restart-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  @keyframes progress-spin { to { transform: rotate(270deg); } }
+  @media (prefers-reduced-motion: reduce) { .download-progress.indeterminate { animation: none; } }
 </style>
