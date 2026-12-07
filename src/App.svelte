@@ -32,6 +32,7 @@
   let downloadingUpdate = $state(false);
   let downloadedUpdate = $state(false);
   let installedUpdate = $state(false);
+  let restartDialog = $state<HTMLDialogElement>(null!);
   let downloadedBytes = $state(0);
   let downloadSize = $state<number | null>(null);
   const downloadPercent = $derived(downloadSize ? Math.min(100, (downloadedBytes / downloadSize) * 100) : null);
@@ -94,7 +95,16 @@
       }
     }
 
-    if (!installedUpdate && !window.confirm(`Version ${selectedUpdate.version} is ready. Restart and install the update now?`)) return;
+    if (!installedUpdate) {
+      restartDialog.showModal();
+      return;
+    }
+    await finishUpdate(selectedUpdate);
+  }
+
+  async function finishUpdate(selectedUpdate: Update | null = update) {
+    if (!selectedUpdate) return;
+    restartDialog.close();
     if (update !== selectedUpdate || installingUpdate || downloadingUpdate || checkingUpdate) return;
     installingUpdate = true;
     try {
@@ -198,6 +208,7 @@
         <div class="update-control">
         <button
           class="nav-button update-button"
+          class:update-ready={downloadedUpdate}
           title={downloadingUpdate ? `Downloading update ${update.version}` : installedUpdate ? "Restart application" : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
           aria-label={downloadingUpdate ? `Downloading update ${update.version}` : installedUpdate ? "Restart application" : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
           disabled={installingUpdate || downloadingUpdate || checkingUpdate}
@@ -299,6 +310,14 @@
   {#if exportOpen}
     <ExportModal {sessions} initial={filter} onclose={() => (exportOpen = false)} />
   {/if}
+  <dialog class="restart-dialog" bind:this={restartDialog} aria-labelledby="restart-dialog-title" aria-describedby="restart-dialog-description">
+    <h2 id="restart-dialog-title">Update ready</h2>
+    <p id="restart-dialog-description">Version {update?.version} is ready. Restart and install the update now?</p>
+    <div class="restart-actions">
+      <button onclick={() => restartDialog.close()}>Later</button>
+      <button class="primary" onclick={() => void finishUpdate()}>Restart and install</button>
+    </div>
+  </dialog>
 </div>
 {/if}
 
@@ -349,11 +368,18 @@
   .update-status.update-error { color: var(--danger); background: var(--danger-bg); }
   .update-control { position: relative; width: 36px; height: 36px; }
   button.update-button { color: var(--accent); }
+  button.update-button.update-ready { background: var(--accent); color: var(--accent-text); }
+  button.update-button.update-ready:hover:not(:disabled) { background: var(--accent); filter: brightness(1.1); }
   button.update-button:disabled { opacity: 1; }
   .update-control .download-progress { pointer-events: none; position: absolute; inset: 0; width: 36px; height: 36px; fill: none; stroke-width: 2; transform: rotate(-90deg); }
   .progress-track { stroke: var(--border); }
   .progress-value { stroke: var(--accent); stroke-linecap: round; }
   .download-progress.indeterminate { animation: progress-spin 1s linear infinite; }
+  .restart-dialog { width: min(400px, calc(100vw - 32px)); padding: 22px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px #0005; }
+  .restart-dialog::backdrop { background: #0009; }
+  .restart-dialog h2 { margin: 0 0 8px; font-size: 16px; }
+  .restart-dialog p { margin: 0; color: var(--muted); line-height: 1.5; }
+  .restart-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
   @keyframes progress-spin { to { transform: rotate(270deg); } }
   @media (prefers-reduced-motion: reduce) { .download-progress.indeterminate { animation: none; } }
 </style>
