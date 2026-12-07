@@ -1,24 +1,5 @@
 # Changelog
 
-## 0.10.0
-
-### Added
-
-- Check for Updates item in the tray menu.
-- Settings menu item and Dock visibility option.
-- Widget loading indicator.
-- App version shown in update settings.
-
-### Changed
-
-- Update check results open a dialog that closes with OK, Escape or a click outside, replacing the toast.
-- Removed the update status panel.
-
-### Fixed
-
-- Widget progress bars aligned.
-- Widget position restored on Retina displays.
-
 ## 0.9.0
 
 ### Added
