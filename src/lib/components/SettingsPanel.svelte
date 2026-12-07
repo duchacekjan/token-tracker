@@ -4,9 +4,10 @@
   import { fmtDateTime } from "../format";
 
   interface Props {
+    version: string;
     onpricing: () => void;
   }
-  let { onpricing }: Props = $props();
+  let { version, onpricing }: Props = $props();
 
   let view = $state<SettingsView | null>(null);
   let loading = $state(true);
@@ -126,6 +127,10 @@
 {:else if view}
   <h2>Updates</h2>
   <div class="section preferences">
+    <div class="preference">
+      <span>Current version</span>
+      <span>v{version}</span>
+    </div>
     <label class="preference">
       <span>Check for updates</span>
       <select disabled={saving} value={view.settings.updateCheckInterval} onchange={(e) => updatePreferences({ updateCheckInterval: e.currentTarget.value as Settings["updateCheckInterval"] })}>

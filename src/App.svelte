@@ -274,7 +274,7 @@
   {/if}
   <main class="content" class:table-view={view === "list" && tab === "table"}>
     {#if view === "settings"}
-      <SettingsPanel onpricing={load} />
+      <SettingsPanel {version} onpricing={load} />
     {:else if view === "detail" && selected}
       <SessionDetail session={selected} onback={() => (view = "list")} />
     {:else}
@@ -325,7 +325,9 @@
       </div>
     {/if}
   </main>
-  <div class="app-version" aria-label="App version">v{version}</div>
+  {#if view !== "settings"}
+    <div class="app-version" aria-label="App version">v{version}</div>
+  {/if}
   </div>
   {#if exportOpen}
     <ExportModal {sessions} initial={filter} onclose={() => (exportOpen = false)} />
