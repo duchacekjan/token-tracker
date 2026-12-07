@@ -191,6 +191,7 @@
     </button>
     <div class="sidebar-bottom">
       {#if update}
+        <div class="update-control">
         <button
           class="nav-button update-button"
           title={downloadingUpdate ? `Downloading update ${update.version}` : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
@@ -199,13 +200,14 @@
           onclick={installUpdate}
         >
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>
+        </button>
           {#if downloadingUpdate}
             <svg class="download-progress" class:indeterminate={downloadPercent === null} viewBox="0 0 36 36" role="progressbar" aria-label="Update download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow={downloadPercent === null ? undefined : Math.round(downloadPercent)}>
               <circle class="progress-track" cx="18" cy="18" r="16" />
               <circle class="progress-value" cx="18" cy="18" r="16" pathLength="100" stroke-dasharray={downloadPercent === null ? "25 75" : `${downloadPercent} 100`} />
             </svg>
           {/if}
-        </button>
+        </div>
       {/if}
       <button
         class="nav-button"
@@ -341,9 +343,10 @@
   }
   .update-status span { flex: 1; overflow-wrap: anywhere; }
   .update-status.update-error { color: var(--danger); background: var(--danger-bg); }
-  button.update-button { position: relative; color: var(--accent); }
+  .update-control { position: relative; width: 36px; height: 36px; }
+  button.update-button { color: var(--accent); }
   button.update-button:disabled { opacity: 1; }
-  .update-button .download-progress { position: absolute; inset: 0; width: 36px; height: 36px; fill: none; stroke-width: 2; transform: rotate(-90deg); }
+  .update-control .download-progress { pointer-events: none; position: absolute; inset: 0; width: 36px; height: 36px; fill: none; stroke-width: 2; transform: rotate(-90deg); }
   .progress-track { stroke: var(--border); }
   .progress-value { stroke: var(--accent); stroke-linecap: round; }
   .download-progress.indeterminate { animation: progress-spin 1s linear infinite; }
