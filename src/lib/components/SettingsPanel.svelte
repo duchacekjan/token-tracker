@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getSettings, refreshPricing, saveSettings } from "../api";
-  import type { Settings, SettingsView } from "../types";
+  import type { Settings, SettingsView, Source } from "../types";
   import { fmtDateTime } from "../format";
 
   interface Props {
@@ -18,12 +18,20 @@
   let newCodex = $state("");
   let newGemini = $state("");
   let newAntigravity = $state("");
+  let warning = $state("75");
+  let critical = $state("90");
+  let blocked = $state("100");
+  let thresholdError = $state(false);
 
   async function load() {
     loading = true;
     error = null;
     try {
       view = await getSettings();
+      const thresholds = view.settings.widgetThresholds ?? { warning: 75, critical: 90, blocked: 100 };
+      warning = String(thresholds.warning);
+      critical = String(thresholds.critical);
+      blocked = String(thresholds.blocked);
     } catch (e) {
       error = String(e);
     } finally {
@@ -43,6 +51,35 @@
     } finally {
       saving = false;
     }
+  }
+
+  const harnesses: { id: Source; name: string }[] = [
+    { id: "claude", name: "Claude Code" },
+    { id: "codex", name: "Codex CLI" },
+    { id: "gemini", name: "Gemini CLI" },
+    { id: "antigravity", name: "Antigravity" },
+  ];
+
+  function updateHarness(id: Source, enabled: boolean) {
+    if (!view) return;
+    const selected = view.settings.widgetHarnesses;
+    updatePreferences({ widgetHarnesses: enabled ? [...selected, id] : selected.filter((item) => item !== id) });
+  }
+
+  function updatePreferences(changes: Partial<Settings>) {
+    if (!view) return;
+    save({ ...$state.snapshot(view.settings), ...changes });
+  }
+
+  function applyThresholds() {
+    const values = [warning, critical, blocked];
+    const [warningValue, criticalValue, blockedValue] = values.map(Number);
+    if (values.some((value) => !/^\d+$/.test(value)) || warningValue < 0 || warningValue >= criticalValue || criticalValue >= blockedValue || blockedValue > 100) {
+      thresholdError = true;
+      return;
+    }
+    thresholdError = false;
+    updatePreferences({ widgetThresholds: { warning: warningValue, critical: criticalValue, blocked: blockedValue } });
   }
 
   function add(kind: "claude" | "codex" | "gemini" | "antigravity") {
@@ -93,6 +130,40 @@
 {#if loading}
   <div class="state">Loading settings…</div>
 {:else if view}
+  <h2>Widget</h2>
+  <div class="section preferences">
+    <label class="preference">
+      <span>Visualization</span>
+      <select disabled={saving} value={view.settings.widgetChartStyle} onchange={(e) => updatePreferences({ widgetChartStyle: e.currentTarget.value as Settings["widgetChartStyle"] })}>
+        <option value="progress_bar">Progress bar</option>
+        <option value="donut">Donut</option>
+      </select>
+    </label>
+    <label class="preference">
+      <span>Show remaining instead of used</span>
+      <input type="checkbox" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
+    </label>
+    <fieldset class="harness-picker" disabled={saving}>
+      <legend>Visible harnesses</legend>
+      {#each harnesses as harness (harness.id)}
+        <label><input type="checkbox" checked={view.settings.widgetHarnesses.includes(harness.id)} onchange={(e) => updateHarness(harness.id, e.currentTarget.checked)} /> {harness.name}</label>
+      {/each}
+    </fieldset>
+    <fieldset class="thresholds" disabled={saving}>
+      <legend>Usage color thresholds (%)</legend>
+      <div class="threshold-inputs">
+        <label>Warning <input type="text" inputmode="numeric" bind:value={warning} aria-invalid={thresholdError} /></label>
+        <label>Critical <input type="text" inputmode="numeric" bind:value={critical} aria-invalid={thresholdError} /></label>
+        <label>Blocked <input type="text" inputmode="numeric" bind:value={blocked} aria-invalid={thresholdError} /></label>
+        <button type="button" onclick={applyThresholds}>Apply</button>
+      </div>
+      {#if thresholdError}<p class="threshold-error" role="alert">Enter whole numbers from 0 to 100 in increasing order.</p>{/if}
+    </fieldset>
+    <label class="preference">
+      <span>Run in menu bar without Dock icon</span>
+      <input type="checkbox" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
+    </label>
+  </div>
   {#each [{ kind: "claude" as const, title: "Claude Code", dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: "Codex CLI", dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: "Gemini CLI", dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: "Antigravity", dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
     <h2>{g.title} directories</h2>
     <div class="section">
@@ -159,3 +230,18 @@
     </button>
   </div>
 {/if}
+
+<style>
+  .preferences { padding: 4px 14px; }
+  .preference { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+  .preference + .preference, .thresholds + .preference { border-top: 1px solid var(--border); }
+  .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
+  .harness-picker legend { padding: 0 6px 0 0; }
+  .harness-picker label { white-space: nowrap; }
+  .thresholds { border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
+  .thresholds legend { padding: 0 6px 0 0; }
+  .threshold-inputs { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+  .threshold-inputs label { display: grid; gap: 4px; }
+  .threshold-inputs input { width: 64px; }
+  .threshold-error { color: var(--danger); margin: 8px 0 0; }
+</style>

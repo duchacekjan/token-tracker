@@ -10,6 +10,9 @@
   import SessionList from "./lib/components/SessionList.svelte";
   import SessionDetail from "./lib/components/SessionDetail.svelte";
   import SettingsPanel from "./lib/components/SettingsPanel.svelte";
+  import Widget from "./lib/components/Widget.svelte";
+
+  const isWidget = new URLSearchParams(window.location.search).get("view") === "widget";
 
   let sessions = $state<SessionSummary[]>([]);
   let loading = $state(true);
@@ -52,12 +55,14 @@
       loading = false;
     }
   }
-  load();
+  if (!isWidget) load();
 
   let dbWarning = $state<string | null>(null);
-  getDbWarning()
-    .then((w) => (dbWarning = w))
-    .catch(() => {});
+  if (!isWidget) {
+    getDbWarning()
+      .then((w) => (dbWarning = w))
+      .catch(() => {});
+  }
 
   function open(s: SessionSummary) {
     selected = s;
@@ -65,6 +70,9 @@
   }
 </script>
 
+{#if isWidget}
+  <Widget />
+{:else}
 <div class="app">
   <header class="topbar">
     <h1>Token Tracker</h1>
@@ -140,6 +148,7 @@
     <ExportModal {sessions} initial={filter} onclose={() => (exportOpen = false)} />
   {/if}
 </div>
+{/if}
 
 <style>
   .table-view { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 16px; }
