@@ -40,7 +40,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZERkU3MUY0OTcxN0QxNEMKUldSTTBSZVg5SEgrYlIxT0w1My85YWRpcU5XaVVZaVkvUUkwLzNjSEFwR1E5YmR2SGJVbGtRQU4K",
+      "pubkey": "",
       "endpoints": [
         "https://github.com/duchacekjan/token-tracker/releases/latest/download/latest.json"
       ]
