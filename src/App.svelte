@@ -1,5 +1,6 @@
 <script lang="ts">
   import "./app.css";
+  import { version } from "../package.json";
   import { getDbWarning, listSessions } from "./lib/api";
   import type { SessionFilter, SessionSummary } from "./lib/types";
   import { applyFilter, defaultFilter } from "./lib/filters";
@@ -306,6 +307,7 @@
       </div>
     {/if}
   </main>
+  <div class="app-version" aria-label="App version">v{version}</div>
   </div>
   {#if exportOpen}
     <ExportModal {sessions} initial={filter} onclose={() => (exportOpen = false)} />
@@ -322,6 +324,8 @@
 {/if}
 
 <style>
+  .app-body { padding-bottom: 20px; }
+  .app-version { position: fixed; bottom: 3px; left: 68px; color: var(--muted); font-size: 0.7rem; line-height: 1; }
   .table-view { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 16px; }
   .table-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .tabs {
