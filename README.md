@@ -43,6 +43,16 @@ npm run tauri build   # build a release bundle for your platform
 
 `npm run dev` starts Vite only. When the page is not running inside Tauri, the frontend uses mock data from `src/lib/mock.ts`.
 
+### Testing signed updates locally
+
+The checked-in updater public key is empty, so local builds cannot verify and install updates by default. To test updates, copy the value of the `TAURI_SIGNING_PUBLIC_KEY` GitHub repository variable and pass it as a Tauri configuration override. For example, in a POSIX shell, replace `<public-key>` below with the complete variable value:
+
+```sh
+npm run tauri dev -- --config '{"plugins":{"updater":{"pubkey":"<public-key>"}}}'
+```
+
+Use the same `--config` override with `npm run tauri build --` for a local bundle. The public key must match the private key used to sign the published update. A signed release must exist before an update can be installed. The release workflow injects the public key from `TAURI_SIGNING_PUBLIC_KEY` and requires the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets.
+
 ## Where logs are read from
 
 **Claude Code**
