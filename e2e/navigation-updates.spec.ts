@@ -57,7 +57,10 @@ test("download progress disables the update button and deferring restart keeps t
   const download = page.getByRole("button", { name: "Download update 0.7.0" });
   await expect(download).toBeVisible();
   await expect(download).not.toHaveClass(/update-ready/);
-  const initialBackground = await download.evaluate(element => getComputedStyle(element).backgroundColor);
+  const initialStyle = await download.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, borderWidth: style.borderWidth };
+  });
   await expect(page.locator(".sidebar-bottom button").first()).toHaveAttribute("aria-label", "Download update 0.7.0");
   await download.click();
 
@@ -90,7 +93,15 @@ test("download progress disables the update button and deferring restart keeps t
   await expect(restart).toBeEnabled();
   await expect(restart).toHaveClass(/update-ready/);
   await page.mouse.move(400, 50);
-  expect(await restart.evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe(initialBackground);
+  const readyStyle = await restart.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { background: style.backgroundColor, border: style.borderColor, borderStyle: style.borderStyle, borderWidth: style.borderWidth, color: style.color };
+  });
+  expect(readyStyle.background).toBe(initialStyle.background);
+  expect(readyStyle.borderWidth).not.toBe(initialStyle.borderWidth);
+  expect(readyStyle.border).toBe(readyStyle.color);
+  expect(readyStyle.borderStyle).toBe("solid");
+  expect(readyStyle.borderWidth).toBe("1px");
   const checksBefore = (await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|check").length;
   await page.evaluate(() => (window as any).__manualCheck());
   await expect(page.getByText("Version 0.7.0 is ready to install.")).toBeVisible();
