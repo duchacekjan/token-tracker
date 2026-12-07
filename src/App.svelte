@@ -6,7 +6,7 @@
   import { applyFilter, defaultFilter } from "./lib/filters";
   import { defaultDateRange, parseDateRange, resolveDateRange, type DateRange } from "./lib/dateRange";
   import { onMount } from "svelte";
-  import { isTauri } from "@tauri-apps/api/core";
+  import { invoke, isTauri } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import { relaunch } from "@tauri-apps/plugin-process";
@@ -25,8 +25,9 @@
   let view = $state<"list" | "detail" | "settings">("list");
   let selected = $state<SessionSummary | null>(null);
   let update = $state.raw<Update | null>(null);
-  let updateStatus = $state<string | null>(null);
-  let updateError = $state(false);
+  let updateToast = $state<string | null>(null);
+  let updateToastTimer: ReturnType<typeof setTimeout> | undefined;
+  let updateToastError = $state(false);
   let checkingUpdate = $state(false);
   let showCheckResult = false;
   let installingUpdate = $state(false);
@@ -34,23 +35,38 @@
   let downloadedUpdate = $state(false);
   let installedUpdate = $state(false);
   let restartDialog = $state<HTMLDialogElement>(null!);
+  let checkResultDialog = $state<HTMLDialogElement>(null!);
+  let checkResultMessage = $state("");
+  let checkResultError = $state(false);
   let downloadedBytes = $state(0);
   let downloadSize = $state<number | null>(null);
   const downloadPercent = $derived(downloadSize ? Math.min(100, (downloadedBytes / downloadSize) * 100) : null);
+
+  function showUpdateToast(message: string, isError = false) {
+    clearTimeout(updateToastTimer);
+    updateToastError = isError;
+    updateToast = message;
+    updateToastTimer = setTimeout(() => (updateToast = null), 4_000);
+  }
+
+  function openCheckResultDialog(message: string, isError = false) {
+    checkResultError = isError;
+    checkResultMessage = message;
+    if (!checkResultDialog.open) checkResultDialog.showModal();
+  }
 
   async function checkForUpdates(manual = false) {
     if (installingUpdate || downloadingUpdate) return;
     if (downloadedUpdate) {
       if (manual && update) {
-        updateError = false;
-        updateStatus = installedUpdate ? `Version ${update.version} is installed. Restart the application to finish.` : `Version ${update.version} is ready to install.`;
+        openCheckResultDialog(installedUpdate ? `Version ${update.version} is installed. Restart the application to finish.` : `Version ${update.version} is ready to install.`);
       }
       return;
     }
     if (manual) {
+      clearTimeout(updateToastTimer);
+      updateToast = null;
       showCheckResult = true;
-      updateError = false;
-      updateStatus = "Checking for updates…";
     }
     if (checkingUpdate) return;
     checkingUpdate = true;
@@ -59,11 +75,12 @@
       const previous = update;
       update = next;
       if (previous) void previous.close().catch(() => {});
-      if (showCheckResult) updateStatus = next ? `Version ${next.version} is available.` : "Token Tracker is up to date.";
+      if (showCheckResult) {
+        if (!next) openCheckResultDialog("Token Tracker is up to date.");
+      }
     } catch (e) {
       if (showCheckResult) {
-        updateError = true;
-        updateStatus = `Could not check for updates: ${String(e)}`;
+        openCheckResultDialog(`Could not check for updates: ${String(e)}`, true);
       }
     } finally {
       checkingUpdate = false;
@@ -74,8 +91,8 @@
   async function installUpdate() {
     if (!update || installingUpdate || downloadingUpdate || checkingUpdate) return;
     const selectedUpdate = update;
-    updateError = false;
-    updateStatus = null;
+    clearTimeout(updateToastTimer);
+    updateToast = null;
 
     if (!downloadedUpdate) {
       downloadingUpdate = true;
@@ -88,8 +105,7 @@
         });
         downloadedUpdate = true;
       } catch (e) {
-        updateError = true;
-        updateStatus = `Could not download update: ${String(e)}`;
+        showUpdateToast(`Could not download update: ${String(e)}`, true);
         return;
       } finally {
         downloadingUpdate = false;
@@ -110,15 +126,12 @@
     installingUpdate = true;
     try {
       if (!installedUpdate) {
-        updateStatus = "Installing update…";
         await selectedUpdate.install();
         installedUpdate = true;
       }
-      updateStatus = "Restarting application…";
       await relaunch();
     } catch (e) {
-      updateError = true;
-      updateStatus = installedUpdate ? `Could not restart after the update: ${String(e)}` : `Could not install update: ${String(e)}`;
+      showUpdateToast(installedUpdate ? `Could not restart after the update: ${String(e)}` : `Could not install update: ${String(e)}`, true);
       installingUpdate = false;
     }
   }
@@ -127,6 +140,22 @@
     if (isWidget || !isTauri()) return;
     let disposed = false;
     let unlisten: UnlistenFn | undefined;
+    let unlistenPeriodic: UnlistenFn | undefined;
+    let unlistenSettings: UnlistenFn | undefined;
+    const openRequestedSettings = async () => {
+      if (await invoke<boolean>("take_settings_request")) view = "settings";
+    };
+    listen("open-settings", () => void openRequestedSettings().catch(() => {})).then((stop) => {
+      if (disposed) stop();
+      else {
+        unlistenSettings = stop;
+        void openRequestedSettings().catch(() => {});
+      }
+    }).catch(() => {});
+    listen("periodic-update-available", () => void checkForUpdates()).then((stop) => {
+      if (disposed) stop();
+      else unlistenPeriodic = stop;
+    }).catch(() => {});
     listen("check-for-updates", () => void checkForUpdates(true)).then((stop) => {
       if (disposed) stop();
       else unlisten = stop;
@@ -135,6 +164,9 @@
     return () => {
       disposed = true;
       unlisten?.();
+      unlistenPeriodic?.();
+      unlistenSettings?.();
+      clearTimeout(updateToastTimer);
       if (update && !installingUpdate && !downloadingUpdate) void update.close();
     };
   });
@@ -238,14 +270,6 @@
     </div>
   </nav>
   <div class="app-body">
-  {#if updateStatus}
-    <div class="update-status" class:update-error={updateError} role={updateError ? "alert" : "status"}>
-      <span>{updateStatus}</span>
-      {#if !installingUpdate}
-        <button class="icon" title="Dismiss" aria-label="Dismiss update status" onclick={() => (updateStatus = null)}>✕</button>
-      {/if}
-    </div>
-  {/if}
   {#if dbWarning}
     <div class="db-warning" role="alert">
       <span>{dbWarning}</span>
@@ -256,7 +280,7 @@
   {/if}
   <main class="content" class:table-view={view === "list" && tab === "table"}>
     {#if view === "settings"}
-      <SettingsPanel onpricing={load} />
+      <SettingsPanel {version} onpricing={load} />
     {:else if view === "detail" && selected}
       <SessionDetail session={selected} onback={() => (view = "list")} />
     {:else}
@@ -307,10 +331,15 @@
       </div>
     {/if}
   </main>
-  <div class="app-version" aria-label="App version">v{version}</div>
+  {#if view !== "settings"}
+    <div class="app-version" aria-label="App version">v{version}</div>
+  {/if}
   </div>
   {#if exportOpen}
     <ExportModal {sessions} initial={filter} onclose={() => (exportOpen = false)} />
+  {/if}
+  {#if updateToast}
+    <div class="update-toast" class:update-error={updateToastError} role={updateToastError ? "alert" : "status"}>{updateToast}</div>
   {/if}
   <dialog class="restart-dialog" bind:this={restartDialog} aria-labelledby="restart-dialog-title" aria-describedby="restart-dialog-description">
     <h2 id="restart-dialog-title">Update ready</h2>
@@ -318,6 +347,13 @@
     <div class="restart-actions">
       <button onclick={() => restartDialog.close()}>Later</button>
       <button class="primary" onclick={() => void finishUpdate()}>Restart and install</button>
+    </div>
+  </dialog>
+  <dialog class="check-result-dialog" bind:this={checkResultDialog} aria-labelledby="check-result-title" aria-describedby="check-result-description" onclick={(e) => { if (e.target === checkResultDialog) checkResultDialog.close(); }}>
+    <div class="check-result-body">
+      <h2 id="check-result-title">{checkResultError ? "Update check failed" : "Updates"}</h2>
+      <p id="check-result-description" class:update-error={checkResultError}>{checkResultMessage}</p>
+      <div class="restart-actions"><button class="primary" onclick={() => checkResultDialog.close()}>OK</button></div>
     </div>
   </dialog>
 </div>
@@ -359,16 +395,8 @@
     flex: 1;
     overflow-wrap: anywhere;
   }
-  .update-status {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.5rem 1rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface-2);
-  }
-  .update-status span { flex: 1; overflow-wrap: anywhere; }
-  .update-status.update-error { color: var(--danger); background: var(--danger-bg); }
+  .update-toast { position: fixed; right: 20px; bottom: 20px; z-index: 10; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); box-shadow: 0 8px 24px #0005; }
+  .update-toast.update-error { color: var(--danger); background: var(--danger-bg); }
   .update-control { position: relative; width: 36px; height: 36px; }
   button.update-button { color: var(--accent); }
   button.update-button.update-ready { padding: 7px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }
@@ -382,6 +410,12 @@
   .restart-dialog::backdrop { background: #0009; }
   .restart-dialog h2 { margin: 0 0 8px; font-size: 16px; }
   .restart-dialog p { margin: 0; color: var(--muted); line-height: 1.5; }
+  .check-result-dialog { width: min(400px, calc(100vw - 32px)); padding: 0; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px #0005; }
+  .check-result-dialog::backdrop { background: #0009; }
+  .check-result-body { padding: 22px; }
+  .check-result-dialog h2 { margin: 0 0 8px; font-size: 16px; }
+  .check-result-dialog p { margin: 0; color: var(--muted); line-height: 1.5; }
+  .check-result-dialog p.update-error { color: var(--danger); }
   .restart-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
   @keyframes progress-spin { to { transform: rotate(270deg); } }
   @media (prefers-reduced-motion: reduce) { .download-progress.indeterminate { animation: none; } }

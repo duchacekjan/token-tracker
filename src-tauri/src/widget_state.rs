@@ -1,11 +1,15 @@
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::Mutex, time::Duration};
+#[cfg(target_os = "macos")]
+use tauri::LogicalPosition;
 use tauri::{Emitter, Manager, PhysicalPosition, WebviewWindow};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct WidgetState {
     visible: bool,
     position: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    position_scale: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,16 +134,55 @@ pub fn ensure_visible(window: &WebviewWindow) {
     }
 }
 
+// Legacy states contain only physical coordinates. Select the nearest work area
+// to estimate their display scale; mixed-scale display bounds may overlap.
+#[cfg(target_os = "macos")]
+fn legacy_position_scale(position: Point, monitors: &[tauri::window::Monitor]) -> Option<f64> {
+    monitors
+        .iter()
+        .min_by_key(|monitor| {
+            let area = monitor.work_area();
+            let x = i64::from(position.x);
+            let y = i64::from(position.y);
+            let left = i64::from(area.position.x);
+            let top = i64::from(area.position.y);
+            let right = left + i64::from(area.size.width);
+            let bottom = top + i64::from(area.size.height);
+            let dx = (left - x).max(0).max(x - right);
+            let dy = (top - y).max(0).max(y - bottom);
+            dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
+        })
+        .map(|monitor| monitor.scale_factor())
+}
+
+fn widget_position(window: &WebviewWindow) -> Option<(Point, Option<f64>)> {
+    let position = window.outer_position().ok()?;
+    #[cfg(target_os = "macos")]
+    let scale = window
+        .scale_factor()
+        .ok()
+        .filter(|scale| scale.is_finite() && *scale > 0.0);
+    #[cfg(not(target_os = "macos"))]
+    let scale = None;
+    Some((
+        Point {
+            x: position.x,
+            y: position.y,
+        },
+        scale,
+    ))
+}
+
 pub fn set_visible(app: &tauri::AppHandle, visible: bool) {
     if let Some(store) = app.try_state::<StoredState>() {
         let position = app
             .get_webview_window("widget")
-            .and_then(|window| window.outer_position().ok())
-            .map(|p| Point { x: p.x, y: p.y });
+            .and_then(|window| widget_position(&window));
         store.update(|state| {
             state.visible = visible;
-            if position.is_some() {
-                state.position = position;
+            if let Some((point, scale)) = position {
+                state.position = Some(point);
+                state.position_scale = scale;
             }
         });
     }
@@ -164,6 +207,24 @@ pub fn initialize(app: &tauri::AppHandle, window: &WebviewWindow) -> tauri::Resu
         state: Mutex::new(state),
     });
     if let Some(position) = state.position {
+        #[cfg(target_os = "macos")]
+        {
+            let scale = state
+                .position_scale
+                .filter(|scale| scale.is_finite() && *scale > 0.0)
+                .or_else(|| {
+                    window
+                        .available_monitors()
+                        .ok()
+                        .and_then(|monitors| legacy_position_scale(position, &monitors))
+                })
+                .unwrap_or(1.0);
+            let _ = window.set_position(LogicalPosition::new(
+                f64::from(position.x) / scale,
+                f64::from(position.y) / scale,
+            ));
+        }
+        #[cfg(not(target_os = "macos"))]
         let _ = window.set_position(PhysicalPosition::new(position.x, position.y));
     }
     if state.visible {
@@ -179,15 +240,13 @@ pub fn initialize(app: &tauri::AppHandle, window: &WebviewWindow) -> tauri::Resu
         };
         if window.is_visible().unwrap_or(false) {
             ensure_visible(&window);
-            if let (Some(store), Ok(position)) =
-                (app.try_state::<StoredState>(), window.outer_position())
+            if let (Some(store), Some((position, scale))) =
+                (app.try_state::<StoredState>(), widget_position(&window))
             {
                 store.update(|state| {
                     if state.visible {
-                        state.position = Some(Point {
-                            x: position.x,
-                            y: position.y,
-                        });
+                        state.position = Some(position);
+                        state.position_scale = scale;
                     }
                 });
             }
@@ -261,9 +320,19 @@ mod tests {
         store.update(|state| {
             state.visible = true;
             state.position = Some(Point { x: -250, y: 80 });
+            state.position_scale = Some(2.0);
         });
         let restored: WidgetState = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         assert!(restored.visible);
         assert_eq!(restored.position, Some(Point { x: -250, y: 80 }));
+        assert_eq!(restored.position_scale, Some(2.0));
+    }
+
+    #[test]
+    fn reads_legacy_widget_state_without_scale() {
+        let restored: WidgetState =
+            serde_json::from_str(r#"{"visible":true,"position":{"x":1200,"y":1800}}"#).unwrap();
+        assert_eq!(restored.position, Some(Point { x: 1200, y: 1800 }));
+        assert_eq!(restored.position_scale, None);
     }
 }

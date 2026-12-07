@@ -4,9 +4,10 @@
   import { fmtDateTime } from "../format";
 
   interface Props {
+    version: string;
     onpricing: () => void;
   }
-  let { onpricing }: Props = $props();
+  let { version, onpricing }: Props = $props();
 
   let view = $state<SettingsView | null>(null);
   let loading = $state(true);
@@ -124,6 +125,22 @@
 {#if loading}
   <div class="state">Loading settings…</div>
 {:else if view}
+  <h2>Updates</h2>
+  <div class="section preferences">
+    <div class="preference">
+      <span>Current version</span>
+      <span>v{version}</span>
+    </div>
+    <label class="preference">
+      <span>Check for updates</span>
+      <select disabled={saving} value={view.settings.updateCheckInterval} onchange={(e) => updatePreferences({ updateCheckInterval: e.currentTarget.value as Settings["updateCheckInterval"] })}>
+        <option value="hourly">Every hour</option>
+        <option value="every_six_hours">Every 6 hours</option>
+        <option value="daily">Daily</option>
+        <option value="off">Off</option>
+      </select>
+    </label>
+  </div>
   <h2>Widget</h2>
   <div class="section preferences">
     <label class="preference">
@@ -154,7 +171,7 @@
       {#if thresholdError}<p class="threshold-error" role="alert">Enter whole numbers from 0 to 100 in increasing order.</p>{/if}
     </fieldset>
     <label class="preference">
-      <span>Run in menu bar without Dock icon</span>
+      <span>Keep running in menu bar when dashboard is closed</span>
       <input type="checkbox" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
     </label>
   </div>

@@ -317,7 +317,23 @@ pub fn save_settings(
     settings: Settings,
 ) -> Result<SettingsView, String> {
     discovery::save_settings(&config_dir(&app)?, &settings).map_err(|e| e.to_string())?;
-    crate::apply_background_mode(&app, settings.background_mode).map_err(|e| e.to_string())?;
+    app.state::<crate::UpdateSchedule>()
+        .0
+        .send_if_modified(|current| {
+            if *current == settings.update_check_interval {
+                return false;
+            }
+            *current = settings.update_check_interval;
+            true
+        });
+    let dashboard_visible = app
+        .get_webview_window("main")
+        .map(|window| window.is_visible())
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or(false);
+    crate::apply_background_mode(&app, settings.background_mode && !dashboard_visible)
+        .map_err(|e| e.to_string())?;
     app.emit("settings-changed", &settings)
         .map_err(|e| e.to_string())?;
     settings_view(&app, &state)

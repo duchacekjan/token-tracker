@@ -22,6 +22,7 @@
   let antigravityError = $state(false);
   let settings = $state<Settings | null>(null);
   let loading = $state(true);
+  let settingsReady = $state(false);
   let error = $state(false);
   let content: HTMLElement;
   let refreshing: Promise<void> | null = null;
@@ -122,7 +123,10 @@
         // A closed window cannot be refreshed.
       }
     };
-    getSettings().then((view) => { if (active && !settingsChanged) settings = view.settings; }).catch(() => {});
+    getSettings()
+      .then((view) => { if (active && !settingsChanged) settings = view.settings; })
+      .catch(() => {})
+      .finally(() => { if (active) settingsReady = true; });
     if (inTauri) {
       const keepListener = (stop: () => void) => { if (active) listeners.push(stop); else stop(); };
       listen<Settings>("settings-changed", (event) => { settingsChanged = true; settings = event.payload; })
@@ -153,6 +157,21 @@
     {#snippet refreshIcon()}
       <svg class="auth-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2" /></svg>
     {/snippet}
+    {#if loading || !settingsReady}
+      <div class:loading-donut={settings?.widgetChartStyle === "donut"} class="loading" role="status" aria-label="Loading quota usage" data-tauri-drag-region>
+        {#if settingsReady}
+          {#if settings?.widgetChartStyle === "donut"}
+            <svg class="ring loading-ring" viewBox="0 0 44 44" aria-hidden="true">
+              <circle class="ring-track" cx="22" cy="22" r="17" />
+              <circle class="loading-ring-fill" cx="22" cy="22" r="17" pathLength="100" stroke-dasharray="28 72" />
+            </svg>
+          {:else}
+            <div class="loading-track" aria-hidden="true"><div class="loading-fill"></div></div>
+          {/if}
+        {/if}
+        <p data-tauri-drag-region>Loading…</p>
+      </div>
+    {:else}
     {#each harnesses as harness (harness.id)}
       {@const quota = windows.filter((entry) => entry.harness === harness.id)}
       {@const canReconnect = harness.id === "claude" && !quota.length && authRequired.includes(harness.id) && refreshableAuth.includes(harness.id)}
@@ -196,7 +215,7 @@
           {:else}
             {#each quota as entry, index (`${entry.label}-${index}`)}
               {@const value = amount(entry.usedPercent)}
-              <div class="window">
+              <div class="window progress-window">
                 <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
                 <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}><div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div></div>
                 {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
@@ -224,7 +243,8 @@
         </section>
       {/if}
     {/each}
-    {#if loading}<p data-tauri-drag-region>Loading…</p>{:else if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(!antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
+    {#if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(!antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity"))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
+    {/if}
   </div>
 </div>
 
@@ -242,7 +262,19 @@
   .heading-refresh .auth-icon { width: 16px; height: 16px; flex-basis: 16px; }
   p { color: var(--muted); font-size: 11px; margin: 0; }
   .error { color: var(--danger); }
+  .loading { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 5px 0; }
+  .loading-donut { flex-direction: row; justify-content: center; }
+  .loading-track { width: 100%; height: 6px; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
+  .loading-fill { width: 35%; height: 100%; background: var(--accent, #8b9bff); border-radius: inherit; animation: loading-bar 1.2s ease-in-out infinite alternate; }
+  .loading-ring { animation: loading-spin 1.2s linear infinite; }
+  .loading-ring-fill { stroke: var(--accent, #8b9bff); }
+  @keyframes loading-bar { from { transform: translateX(0); } to { transform: translateX(185%); } }
+  @keyframes loading-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .loading-fill, .loading-ring { animation: none; } }
   .window { display: flex; align-items: center; gap: 4px; min-height: 16px; font-size: 11px; }
+  .progress-window { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px 30px; }
+  .progress-window .reset { grid-column: 3; overflow: hidden; text-overflow: ellipsis; }
+  .progress-window strong { grid-column: 4; }
   .window-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; font-size: 10px; }
   .window strong { width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
   .reset { color: var(--muted); font-size: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }

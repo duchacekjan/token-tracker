@@ -13,5 +13,6 @@
 
 - Apply Semantic Versioning to the app version. Use major for incompatible changes, minor for backward-compatible features, and patch for backward-compatible fixes.
 - Keep the version synchronized across `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and applicable lockfile entries.
+- Write a changelog entry in the same commit as each version bump, describing the changes included in that version.
 - Before opening a pull request, recommend the appropriate version bump, explain why, state the current and proposed versions, and ask the user to approve the bump or skip it. Wait for the user's choice. An explicit choice already given in the current task is sufficient.
 - When approved, update all app version locations and applicable lockfile entries, then commit the version change before opening the pull request. When the user skips, continue with the current version.

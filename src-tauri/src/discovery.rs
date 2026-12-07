@@ -10,6 +10,27 @@ pub enum WidgetChartStyle {
     Donut,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateCheckInterval {
+    #[default]
+    Hourly,
+    EverySixHours,
+    Daily,
+    Off,
+}
+
+impl UpdateCheckInterval {
+    pub fn duration(self) -> Option<std::time::Duration> {
+        match self {
+            Self::Hourly => Some(std::time::Duration::from_secs(60 * 60)),
+            Self::EverySixHours => Some(std::time::Duration::from_secs(6 * 60 * 60)),
+            Self::Daily => Some(std::time::Duration::from_secs(24 * 60 * 60)),
+            Self::Off => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WidgetThresholds {
     pub warning: u8,
@@ -48,6 +69,8 @@ pub struct Settings {
     pub widget_show_remaining: bool,
     #[serde(default)]
     pub background_mode: bool,
+    #[serde(default)]
+    pub update_check_interval: UpdateCheckInterval,
     #[serde(default = "default_widget_harnesses")]
     pub widget_harnesses: Vec<Source>,
     #[serde(default)]
@@ -73,6 +96,7 @@ impl Default for Settings {
             widget_chart_style: WidgetChartStyle::default(),
             widget_show_remaining: false,
             background_mode: false,
+            update_check_interval: UpdateCheckInterval::default(),
             widget_harnesses: default_widget_harnesses(),
             widget_thresholds: WidgetThresholds::default(),
         }
@@ -393,13 +417,33 @@ mod tests {
             extra_gemini_dirs: vec![],
             extra_antigravity_dirs: vec![],
             extra_codex_dirs: vec!["/b".into(), "/c".into()],
+            update_check_interval: UpdateCheckInterval::Off,
             ..Default::default()
         };
         save_settings(&dir, &s).unwrap();
         let l = load_settings(&dir);
         assert_eq!(l.extra_claude_dirs, s.extra_claude_dirs);
         assert_eq!(l.extra_codex_dirs, s.extra_codex_dirs);
+        assert_eq!(l.update_check_interval, UpdateCheckInterval::Off);
         assert!(!dir.join("settings.json.tmp").exists());
+    }
+
+    #[test]
+    fn update_check_intervals_match_preferences() {
+        use std::time::Duration;
+        assert_eq!(
+            UpdateCheckInterval::Hourly.duration(),
+            Some(Duration::from_secs(3600))
+        );
+        assert_eq!(
+            UpdateCheckInterval::EverySixHours.duration(),
+            Some(Duration::from_secs(21600))
+        );
+        assert_eq!(
+            UpdateCheckInterval::Daily.duration(),
+            Some(Duration::from_secs(86400))
+        );
+        assert_eq!(UpdateCheckInterval::Off.duration(), None);
     }
 
     #[test]
@@ -415,6 +459,7 @@ mod tests {
         ));
         assert!(!settings.widget_show_remaining);
         assert!(!settings.background_mode);
+        assert_eq!(settings.update_check_interval, UpdateCheckInterval::Hourly);
         assert_eq!(settings.widget_harnesses, default_widget_harnesses());
         assert_eq!(settings.widget_thresholds, WidgetThresholds::default());
         assert_eq!(

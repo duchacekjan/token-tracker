@@ -20,6 +20,14 @@ async function mockUpdater(page: Page) {
     w.__calls = [];
     w.__downloadShouldFail = false;
     w.__callbacks = {};
+    w.__settings = {
+      extraClaudeDirs: [], extraCodexDirs: [], extraGeminiDirs: [], extraAntigravityDirs: [],
+      widgetChartStyle: "progress_bar", widgetShowRemaining: false,
+      widgetHarnesses: ["claude", "codex", "gemini", "antigravity"],
+      widgetThresholds: { warning: 75, critical: 90, blocked: 100 }, backgroundMode: false,
+      updateCheckInterval: "hourly",
+    };
+    const settingsView = () => ({ settings: w.__settings, claudeDirs: [], codexDirs: [], geminiDirs: [], antigravityDirs: [], pricing: { source: "bundled", updatedAt: null, modelCount: 0, error: null } });
     let nextCallback = 1;
     w.isTauri = true;
     w.__TAURI_INTERNALS__ = {
@@ -30,7 +38,11 @@ async function mockUpdater(page: Page) {
       },
       invoke: async (command: string, args: any) => {
         w.__calls.push(command);
-        if (command === "plugin:updater|check") return { rid: 42, version: "0.7.0", currentVersion: "0.6.0" };
+        if (command === "plugin:updater|check") {
+          if (w.__delayCheck) await new Promise(resolve => { w.__finishCheck = resolve; });
+          if (w.__checkShouldFail) throw "Check error";
+          return w.__noUpdate ? null : { rid: 42, version: "0.7.0", currentVersion: "0.6.0" };
+        }
         if (command === "plugin:updater|download") {
           w.__sendDownloadEvent = (event: unknown) => args.onEvent.onmessage(event);
           return await new Promise((resolve, reject) => {
@@ -41,8 +53,25 @@ async function mockUpdater(page: Page) {
         if (command === "plugin:process|restart" && w.__restartShouldFail) throw "Restart error";
         if (command === "list_sessions") return [];
         if (command === "get_db_warning") return null;
+        if (command === "take_settings_request") {
+          const requested = !!w.__settingsRequested;
+          w.__settingsRequested = false;
+          return requested;
+        }
+        if (command === "get_settings") return settingsView();
+        if (command === "save_settings") {
+          w.__settings = args.settings;
+          w.__settingsChanged?.({ payload: w.__settings });
+          return settingsView();
+        }
         if (command === "plugin:event|listen") {
           if (args.event === "check-for-updates") w.__manualCheck = () => w.__callbacks[args.handler]({});
+          if (args.event === "open-settings") w.__openSettings = () => {
+            w.__settingsRequested = true;
+            w.__callbacks[args.handler]({});
+          };
+          if (args.event === "settings-changed") w.__settingsChanged = w.__callbacks[args.handler];
+          if (args.event === "periodic-update-available") w.__periodicUpdate = () => w.__callbacks[args.handler]({});
           return 1;
         }
         return null;
@@ -50,6 +79,108 @@ async function mockUpdater(page: Page) {
     };
   });
 }
+
+async function openUpToDateDialog(page: Page) {
+  await mockUpdater(page);
+  await page.addInitScript(() => { (window as any).__noUpdate = true; });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__manualCheck)).toBe("function");
+  const dialog = page.locator("dialog.check-result-dialog");
+  await expect(dialog).toBeHidden();
+  await page.evaluate(() => (window as any).__manualCheck());
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+test("manual up-to-date result opens a dialog closed by OK", async ({ page }) => {
+  const dialog = await openUpToDateDialog(page);
+  await expect(dialog.locator("#check-result-title")).toHaveText("Updates");
+  await expect(dialog.locator("#check-result-description")).toHaveText("Token Tracker is up to date.");
+  await expect(dialog.locator("#check-result-description")).not.toHaveClass(/update-error/);
+  await expect(page.locator(".update-status, .update-toast")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("check result dialog closes on Escape", async ({ page }) => {
+  const dialog = await openUpToDateDialog(page);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
+
+test("check result dialog closes on backdrop click but not on dialog click", async ({ page }) => {
+  const dialog = await openUpToDateDialog(page);
+  await dialog.locator("#check-result-title").click();
+  await expect(dialog).toBeVisible();
+  const box = await dialog.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThan(5);
+  await page.mouse.click(2, 2);
+  await expect(dialog).toBeHidden();
+});
+
+test("manual check stays silent while pending and shows failures in a dialog", async ({ page }) => {
+  await mockUpdater(page);
+  await page.addInitScript(() => { (window as any).__noUpdate = true; });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__manualCheck)).toBe("function");
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__delayCheck = true;
+    w.__checkShouldFail = true;
+    w.__manualCheck();
+  });
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__finishCheck)).toBe("function");
+  await expect(page.getByText("Checking for updates…")).toHaveCount(0);
+  await expect(page.locator(".update-status, .update-toast")).toHaveCount(0);
+  await expect(page.locator("dialog.check-result-dialog")).toBeHidden();
+  await page.evaluate(() => (window as any).__finishCheck());
+  const dialog = page.getByRole("dialog", { name: "Update check failed" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Update check failed" })).toBeVisible();
+  const description = dialog.locator("#check-result-description");
+  await expect(description).toContainText("Check error");
+  await expect(description).toHaveClass(/update-error/);
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("native Settings action opens the Settings page", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__openSettings)).toBe("function");
+  await page.evaluate(() => (window as any).__openSettings());
+  await expect(page.getByRole("button", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Updates" })).toBeVisible();
+});
+
+test("update interval is saved and native update notifications refresh availability", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Download update 0.7.0" })).toBeVisible();
+  const checkCount = () => page.evaluate(() => ((window as any).__calls as string[]).filter(c => c === "plugin:updater|check").length);
+  expect(await checkCount()).toBe(1);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  const interval = page.getByLabel("Check for updates");
+  await interval.selectOption("every_six_hours");
+  await expect(interval).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__settings.updateCheckInterval)).toBe("every_six_hours");
+
+  await interval.selectOption("daily");
+  await expect(interval).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__settings.updateCheckInterval)).toBe("daily");
+
+  await page.evaluate(() => (window as any).__periodicUpdate());
+  await expect.poll(checkCount).toBe(2);
+
+  await interval.selectOption("off");
+  await expect(interval).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__settings.updateCheckInterval)).toBe("off");
+  await page.evaluate(() => (window as any).__manualCheck());
+  await expect.poll(checkCount).toBe(3);
+});
 
 test("download progress disables the update button and deferring restart keeps the download", async ({ page }) => {
   await mockUpdater(page);
@@ -110,7 +241,10 @@ test("download progress disables the update button and deferring restart keeps t
   expect(Math.abs((iconBox!.y + iconBox!.height / 2) - (buttonBox!.y + buttonBox!.height / 2))).toBeLessThan(0.5);
   const checksBefore = (await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|check").length;
   await page.evaluate(() => (window as any).__manualCheck());
-  await expect(page.getByText("Version 0.7.0 is ready to install.")).toBeVisible();
+  const readyDialog = page.locator("dialog.check-result-dialog");
+  await expect(readyDialog.getByText("Version 0.7.0 is ready to install.")).toBeVisible();
+  await readyDialog.getByRole("button", { name: "OK" }).click();
+  await expect(readyDialog).toBeHidden();
   expect((await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|check")).toHaveLength(checksBefore);
   await restart.click();
   await expect(prompt).toBeVisible();

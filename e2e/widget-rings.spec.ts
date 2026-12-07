@@ -9,9 +9,9 @@ async function openWidget(page: Page, usedPercent: number, style: "donut" | "pro
         if (command === "get_settings") return { settings: { widgetChartStyle: style, widgetShowRemaining: false, widgetHarnesses: ["antigravity", "claude"] } };
         if (command === "get_quota_windows") return {
           windows: [
-            { harness: "antigravity", label: "Weekly", usedPercent, resetsAt: null },
+            { harness: "antigravity", label: "Weekly", usedPercent, resetsAt: new Date(Date.now() + 4 * 24 * 60 * 60 * 1000).toISOString() },
             { harness: "claude", label: "Session", usedPercent: 25, resetsAt: null },
-            { harness: "claude", label: "Weekly", usedPercent: 75, resetsAt: null },
+            { harness: "claude", label: "Weekly", usedPercent: 75, resetsAt: new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString() },
           ],
           authRequired: [], antigravityCliAvailable: true,
         };
@@ -50,3 +50,65 @@ test("single quota keeps one standard-width progress bar", async ({ page }) => {
   await expect(bar.locator(".fill")).toHaveCSS("width", "16px");
   await expect(page.locator("section.antigravity [role=progressbar]")).toHaveCount(1);
 });
+
+test("progress bars share a column with and without reset times", async ({ page }) => {
+  await page.setViewportSize({ width: 194, height: 300 });
+  await openWidget(page, 40, "progress_bar");
+  const rows = page.locator(".progress-window");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0).locator(".reset")).toHaveCount(0);
+  await expect(rows.nth(1).locator(".reset")).toBeVisible();
+  await expect(rows.nth(2).locator(".reset")).toBeVisible();
+
+  const geometry = await rows.evaluateAll((elements) => elements.map((row) => {
+    const track = row.querySelector(".track")!.getBoundingClientRect();
+    const value = row.querySelector("strong")!.getBoundingClientRect();
+    const bounds = row.getBoundingClientRect();
+    return { left: track.left, width: track.width, valueRight: value.right, rowRight: bounds.right };
+  }));
+  for (const row of geometry) {
+    expect(row.left).toBe(geometry[0].left);
+    expect(row.width).toBe(40);
+    expect(row.valueRight).toBe(geometry[0].valueRight);
+    expect(row.valueRight).toBeLessThanOrEqual(row.rowRight);
+  }
+});
+
+for (const style of ["donut", "progress_bar"] as const) {
+  test(`initial loading follows the ${style} style`, async ({ page }) => {
+    await page.addInitScript((chartStyle) => {
+      let resolveSettings: (value: unknown) => void;
+      let resolveQuota: (value: unknown) => void;
+      const settings = new Promise((resolve) => { resolveSettings = resolve; });
+      const quota = new Promise((resolve) => { resolveQuota = resolve; });
+      (window as any).finishSettings = () => resolveSettings({ settings: { widgetChartStyle: chartStyle, widgetShowRemaining: false, widgetHarnesses: ["antigravity"] } });
+      (window as any).finishQuota = () => resolveQuota({
+        windows: [{ harness: "antigravity", label: "Weekly", usedPercent: 40, resetsAt: null }],
+        authRequired: [], antigravityCliAvailable: true,
+      });
+      (window as any).__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: "widget" } },
+        transformCallback: () => 1,
+        invoke: async (command: string) => {
+          if (command === "get_settings") return settings;
+          if (command === "get_quota_windows") return quota;
+          if (command === "plugin:window|is_visible") return true;
+          if (command === "plugin:event|listen") return 1;
+          return null;
+        },
+      };
+    }, style);
+    await page.goto("/?view=widget");
+    const loading = page.getByRole("status", { name: "Loading quota usage" });
+    await expect(loading).toBeVisible();
+    await expect(page.locator("section")).toHaveCount(0);
+    await expect(loading.locator(".loading-track, .loading-ring")).toHaveCount(0);
+
+    await page.evaluate(() => (window as any).finishSettings());
+    await expect(loading.locator(style === "donut" ? ".loading-ring" : ".loading-track")).toBeVisible();
+    await expect(page.locator("section")).toHaveCount(0);
+    await page.evaluate(() => (window as any).finishQuota());
+    await expect(loading).toHaveCount(0);
+    await expect(page.getByRole("progressbar", { name: "Antigravity Weekly used" })).toBeVisible();
+  });
+}
