@@ -65,6 +65,7 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 - If `CODEX_HOME` is set and not empty, the app reads `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`.
 - Otherwise, the app reads `~/.codex/sessions` and `~/.codex/archived_sessions`.
+- Both plain `.jsonl` and zstd-compressed `.jsonl.zst` rollout files are read.
 
 **Gemini CLI**
 

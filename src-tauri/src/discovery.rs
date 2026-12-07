@@ -208,6 +208,17 @@ pub fn find_jsonl(dirs: &[PathBuf]) -> Vec<PathBuf> {
     find_files(dirs, &["jsonl"])
 }
 
+/// Codex rollouts: `.jsonl` plus zstd-compressed `.jsonl.zst`.
+pub fn find_codex(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    find_files(dirs, &["jsonl", "zst"])
+        .into_iter()
+        .filter(|p| {
+            let name = p.to_string_lossy().to_ascii_lowercase();
+            name.ends_with(".jsonl") || name.ends_with(".jsonl.zst")
+        })
+        .collect()
+}
+
 /// Recursive file walk keeping files whose extension matches any of `exts` (case-insensitive).
 pub fn find_files(dirs: &[PathBuf], exts: &[&str]) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = Vec::new();

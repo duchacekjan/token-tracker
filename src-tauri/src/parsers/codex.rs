@@ -56,9 +56,11 @@ fn str_at<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 
 fn fallback_id(path: &Path) -> String {
     let stem = path
-        .file_stem()
+        .file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
+    let stem = stem.strip_suffix(".zst").unwrap_or(&stem);
+    let stem = stem.strip_suffix(".jsonl").unwrap_or(stem).to_string();
     let tail: Vec<char> = stem.chars().rev().take(36).collect();
     if tail.len() == 36 {
         let cand: String = tail.into_iter().rev().collect();
@@ -75,7 +77,14 @@ fn fallback_id(path: &Path) -> String {
 
 pub fn parse_file(path: &Path) -> anyhow::Result<ParsedSession> {
     let file = std::fs::File::open(path)?;
-    let reader = BufReader::new(file);
+    let compressed = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("zst"));
+    let reader: Box<dyn BufRead> = if compressed {
+        Box::new(BufReader::new(zstd::stream::read::Decoder::new(file)?))
+    } else {
+        Box::new(BufReader::new(file))
+    };
 
     let mut meta_id: Option<String> = None;
     let mut meta_cwd: Option<String> = None;
@@ -270,6 +279,18 @@ mod tests {
         assert_eq!(s.id, "0199aaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
         assert_eq!(s.project.as_deref(), Some("/home/dev/proj-f"));
         assert_eq!(s.turns.len(), 1);
+    }
+
+    #[test]
+    fn zstd_compressed_session_matches_plain() {
+        let dir = tempfile::tempdir().unwrap();
+        let packed = dir.path().join(format!("{NO_META}.zst"));
+        let raw = std::fs::read(fx(NO_META)).unwrap();
+        std::fs::write(&packed, zstd::encode_all(&raw[..], 0).unwrap()).unwrap();
+        let (a, b) = (parse_file(&fx(NO_META)).unwrap(), parse_file(&packed).unwrap());
+        assert_eq!(b.id, "0199aaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        assert_eq!(a.turns.len(), b.turns.len());
+        assert_eq!(a.project, b.project);
     }
 
     #[test]

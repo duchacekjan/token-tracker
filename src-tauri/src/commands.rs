@@ -133,7 +133,7 @@ async fn refresh(app: &tauri::AppHandle) -> Result<Vec<SessionSummary>, String> 
         let state = app2.state::<AppState>();
         let (cd, xd, gd, ad) = discovery::effective_dirs(&settings);
         let cf = discovery::find_jsonl(&cd);
-        let xf = discovery::find_jsonl(&xd);
+        let xf = discovery::find_codex(&xd);
         let gf: Vec<_> = discovery::find_files(&gd, &["jsonl", "json"])
             .into_iter()
             .filter(|p| is_gemini_session_file(p))
