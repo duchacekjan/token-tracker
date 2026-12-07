@@ -31,6 +31,7 @@
   let installingUpdate = $state(false);
   let downloadingUpdate = $state(false);
   let downloadedUpdate = $state(false);
+  let installedUpdate = $state(false);
   let downloadedBytes = $state(0);
   let downloadSize = $state<number | null>(null);
   const downloadPercent = $derived(downloadSize ? Math.min(100, (downloadedBytes / downloadSize) * 100) : null);
@@ -40,7 +41,7 @@
     if (downloadedUpdate) {
       if (manual && update) {
         updateError = false;
-        updateStatus = `Version ${update.version} is ready to install.`;
+        updateStatus = installedUpdate ? `Version ${update.version} is installed. Restart the application to finish.` : `Version ${update.version} is ready to install.`;
       }
       return;
     }
@@ -93,17 +94,20 @@
       }
     }
 
-    if (!window.confirm(`Version ${selectedUpdate.version} is ready. Restart and install the update now?`)) return;
+    if (!installedUpdate && !window.confirm(`Version ${selectedUpdate.version} is ready. Restart and install the update now?`)) return;
     if (update !== selectedUpdate || installingUpdate || downloadingUpdate || checkingUpdate) return;
     installingUpdate = true;
-    updateStatus = "Installing update…";
     try {
-      await selectedUpdate.install();
+      if (!installedUpdate) {
+        updateStatus = "Installing update…";
+        await selectedUpdate.install();
+        installedUpdate = true;
+      }
       updateStatus = "Restarting application…";
       await relaunch();
     } catch (e) {
       updateError = true;
-      updateStatus = `Could not install or restart after the update: ${String(e)}`;
+      updateStatus = installedUpdate ? `Could not restart after the update: ${String(e)}` : `Could not install update: ${String(e)}`;
       installingUpdate = false;
     }
   }
@@ -194,8 +198,8 @@
         <div class="update-control">
         <button
           class="nav-button update-button"
-          title={downloadingUpdate ? `Downloading update ${update.version}` : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
-          aria-label={downloadingUpdate ? `Downloading update ${update.version}` : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
+          title={downloadingUpdate ? `Downloading update ${update.version}` : installedUpdate ? "Restart application" : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
+          aria-label={downloadingUpdate ? `Downloading update ${update.version}` : installedUpdate ? "Restart application" : downloadedUpdate ? `Restart and install update ${update.version}` : `Download update ${update.version}`}
           disabled={installingUpdate || downloadingUpdate || checkingUpdate}
           onclick={installUpdate}
         >
