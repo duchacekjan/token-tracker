@@ -58,7 +58,8 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 **Claude Code**
 
 - If `CLAUDE_CONFIG_DIR` is set and not empty, it can hold several comma-separated directories. For each one, the app reads `<dir>/projects`.
-- Otherwise, the app reads `~/.config/claude/projects` and `~/.claude/projects`.
+- Otherwise, the app reads `~/.config/claude/projects` and `~/.claude/projects`. On Windows these are `%USERPROFILE%\.config\claude\projects` and `%USERPROFILE%\.claude\projects`.
+- Token data comes from Claude Code session files. A Claude Desktop-only install has no such folder until Claude Code is run.
 
 **Codex CLI**
 
