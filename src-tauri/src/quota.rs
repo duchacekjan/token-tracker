@@ -54,8 +54,24 @@ fn antigravity_executable() -> Option<PathBuf> {
     ]);
     directories
         .into_iter()
-        .map(|directory| directory.join("agy"))
+        .flat_map(|directory| {
+            antigravity_binary_names()
+                .iter()
+                .map(|name| directory.join(name))
+                .collect::<Vec<_>>()
+        })
         .find(|path| is_executable(path))
+}
+
+fn antigravity_binary_names() -> &'static [&'static str] {
+    #[cfg(windows)]
+    {
+        &["agy", "agy.exe", "agy.cmd"]
+    }
+    #[cfg(not(windows))]
+    {
+        &["agy"]
+    }
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -72,7 +88,7 @@ fn is_executable(path: &Path) -> bool {
     }
     #[cfg(not(unix))]
     {
-        true
+        metadata.is_file()
     }
 }
 
@@ -873,6 +889,19 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn antigravity_binary_names_match_platform() {
+        let names = antigravity_binary_names();
+        assert!(names.contains(&"agy"));
+        #[cfg(windows)]
+        {
+            assert!(names.contains(&"agy.exe"));
+            assert!(names.contains(&"agy.cmd"));
+        }
+        #[cfg(not(windows))]
+        assert_eq!(names, &["agy"]);
+    }
 
     #[test]
     fn expires_snapshot_if_any_window_has_reset() {
