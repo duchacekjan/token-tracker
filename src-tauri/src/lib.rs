@@ -108,9 +108,10 @@ fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
 fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
     let widget = MenuItem::with_id(app, "toggle-widget", "Toggle widget", true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "check-for-updates", "Check for Updates…", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &widget, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &widget, &check, &separator, &quit])?;
     let size = 36;
     let mut pixels = vec![0; size * size * 4];
     // Three filled bars form a simple usage chart at a 2x menu-bar resolution.
