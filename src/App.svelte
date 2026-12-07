@@ -156,7 +156,7 @@
       aria-current={view !== "settings" ? "page" : undefined}
       onclick={() => (view = "list")}
     >
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-6h5v6"/></svg>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
     </button>
     <div class="sidebar-bottom">
       {#if update}
@@ -178,7 +178,7 @@
         aria-current={view === "settings" ? "page" : undefined}
         onclick={() => (view = "settings")}
       >
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-1.6 2.77-.08-.03a1.7 1.7 0 0 0-1.79.64l-.05.07h-3.2l-.02-.08a1.7 1.7 0 0 0-3.12 0l-.03.08h-3.2l-.05-.07a1.7 1.7 0 0 0-1.79-.64l-.08.03-1.6-2.77.06-.06A1.7 1.7 0 0 0 3.6 15l-.08-.02v-3.2l.08-.03a1.7 1.7 0 0 0 .34-1.87l-.06-.06 1.6-2.77.08.03a1.7 1.7 0 0 0 1.79-.64l.05-.07h3.2l.02.08a1.7 1.7 0 0 0 3.12 0l.03-.08h3.2l.05.07a1.7 1.7 0 0 0 1.79.64l.08-.03 1.6 2.77-.06.06a1.7 1.7 0 0 0 .34 1.87l.08.03v3.2l-.08.02Z" transform="translate(0 -1.38)"/></svg>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
     </div>
   </nav>
