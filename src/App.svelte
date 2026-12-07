@@ -26,7 +26,7 @@
   let update = $state.raw<Update | null>(null);
   let updateStatus = $state<string | null>(null);
   let updateError = $state(false);
-  let checkingUpdate = false;
+  let checkingUpdate = $state(false);
   let showCheckResult = false;
   let installingUpdate = $state(false);
 
@@ -57,13 +57,15 @@
   }
 
   async function installUpdate() {
-    if (!update || installingUpdate) return;
-    if (!window.confirm(`Install version ${update.version}? The application will restart.`)) return;
+    if (!update || installingUpdate || checkingUpdate) return;
+    const selectedUpdate = update;
+    if (!window.confirm(`Install version ${selectedUpdate.version}? The application will restart.`)) return;
+    if (update !== selectedUpdate || installingUpdate || checkingUpdate) return;
     installingUpdate = true;
     updateError = false;
     updateStatus = "Downloading update…";
     try {
-      await update.downloadAndInstall((event) => {
+      await selectedUpdate.downloadAndInstall((event) => {
         if (event.event === "Finished") updateStatus = "Installing update…";
       });
       updateStatus = "Restarting application…";
@@ -162,7 +164,7 @@
           class="nav-button update-button"
           title={`Install update ${update.version}`}
           aria-label={`Install update ${update.version}`}
-          disabled={installingUpdate}
+          disabled={installingUpdate || checkingUpdate}
           onclick={installUpdate}
         >
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>
