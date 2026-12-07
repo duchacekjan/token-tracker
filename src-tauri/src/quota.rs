@@ -27,6 +27,7 @@ pub struct QuotaResponse {
     windows: Vec<QuotaWindow>,
     auth_required: Vec<Source>,
     refreshable_auth: Vec<Source>,
+    credentials_found: Vec<Source>,
     antigravity_cli_available: bool,
 }
 
@@ -143,6 +144,7 @@ fn quota_response(
         windows: codex,
         auth_required,
         antigravity_cli_available: antigravity_executable().is_some(),
+        credentials_found: Vec::new(),
         refreshable_auth: if cfg!(any(target_os = "macos", windows)) {
             vec![Source::Claude]
         } else {
@@ -539,14 +541,17 @@ async fn claude_usage(
     Ok(claude_windows(&value))
 }
 
+fn codex_auth() -> Option<Value> {
+    let home = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|p| p.join(".codex")))?;
+    credential_json(&home.join("auth.json"))
+}
+
 async fn codex_usage(
     client: &reqwest::Client,
 ) -> Result<BTreeMap<String, Vec<QuotaWindow>>, QuotaFailure> {
-    let home = std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|p| p.join(".codex")))
-        .ok_or(QuotaFailure::Unavailable)?;
-    let auth = credential_json(&home.join("auth.json")).ok_or(QuotaFailure::AuthRequired)?;
+    let auth = codex_auth().ok_or(QuotaFailure::AuthRequired)?;
     let token = auth["tokens"]["access_token"]
         .as_str()
         .filter(|value| !value.is_empty())
@@ -848,7 +853,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         .map(|p| discovery::load_settings(&p))
         .unwrap_or_default();
     let (_, dirs, _, _) = discovery::effective_dirs(&settings);
-    let Ok(((mut codex, needs_live), token, antigravity)) =
+    let Ok(((mut codex, needs_live), token, antigravity, codex_credentials)) =
         tokio::task::spawn_blocking(move || {
             let antigravity = dirs::home_dir()
                 .map(|home| {
@@ -857,7 +862,9 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
                     )
                 })
                 .unwrap_or_default();
-            (local_codex(&dirs), claude_token(), antigravity)
+            let codex_credentials = codex_auth()
+                .is_some_and(|auth| auth["tokens"]["access_token"].as_str().is_some_and(|t| !t.is_empty()));
+            (local_codex(&dirs), claude_token(), antigravity, codex_credentials)
         })
         .await
     else {
@@ -868,6 +875,13 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
     } else {
         manual_antigravity
     };
+    let credentials_found: Vec<Source> = [
+        (Source::Claude, token.as_deref().is_some_and(|t| !t.is_empty())),
+        (Source::Codex, codex_credentials),
+    ]
+    .into_iter()
+    .filter_map(|(source, found)| found.then_some(source))
+    .collect();
     let Ok(client) = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(8))
@@ -879,6 +893,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
             Err(QuotaFailure::Unavailable),
         );
         response.windows.extend(antigravity);
+        response.credentials_found = credentials_found;
         return response;
     };
     let claude = claude_usage(&client, token).await;
@@ -891,6 +906,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
     }
     let mut response = quota_response(codex.into_values().flatten().collect(), codex_error, claude);
     response.windows.extend(antigravity);
+    response.credentials_found = credentials_found;
     response
 }
 

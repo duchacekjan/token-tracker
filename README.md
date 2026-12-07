@@ -78,6 +78,10 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 - Only `brain/<id>/.system_generated/logs/transcript.jsonl` is read. The model comes from the `steps` table of `conversations/<id>.db` in the same root, opened read-only, so a model switch in the middle of a session is attributed per turn. The project comes from `conversations/<id>.meta`. Google does not document the database, so an Antigravity update may break it. The model then falls back to the `.meta` file.
 - The trailing reasoning-effort suffix (`-minimal`, `-low`, `-medium`, `-high`) is dropped from the displayed model name, so `gemini-3.8-flash-medium` shows as `gemini-3.8-flash`.
 
+**Widget visibility**
+
+A selected harness (Claude Code or Codex CLI) appears in the widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
+
 **Claude sign-in (macOS and Windows)**
 
 When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude Code. It opens a terminal that runs `claude auth login`.
