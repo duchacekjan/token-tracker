@@ -324,7 +324,6 @@
 {/if}
 
 <style>
-  .app-body { padding-bottom: 20px; }
   .app-version { position: fixed; bottom: 3px; left: 68px; color: var(--muted); font-size: 0.7rem; line-height: 1; }
   .table-view { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 16px; }
   .table-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
