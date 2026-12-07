@@ -102,6 +102,12 @@ test("download progress disables the update button and deferring restart keeps t
   expect(readyStyle.border).toBe(readyStyle.color);
   expect(readyStyle.borderStyle).toBe("solid");
   expect(readyStyle.borderWidth).toBe("1px");
+  const buttonBox = await restart.boundingBox();
+  const iconBox = await restart.locator("svg").boundingBox();
+  expect(buttonBox).not.toBeNull();
+  expect(iconBox).not.toBeNull();
+  expect(Math.abs((iconBox!.x + iconBox!.width / 2) - (buttonBox!.x + buttonBox!.width / 2))).toBeLessThan(0.5);
+  expect(Math.abs((iconBox!.y + iconBox!.height / 2) - (buttonBox!.y + buttonBox!.height / 2))).toBeLessThan(0.5);
   const checksBefore = (await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|check").length;
   await page.evaluate(() => (window as any).__manualCheck());
   await expect(page.getByText("Version 0.7.0 is ready to install.")).toBeVisible();
