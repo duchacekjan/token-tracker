@@ -368,7 +368,7 @@
   .update-status.update-error { color: var(--danger); background: var(--danger-bg); }
   .update-control { position: relative; width: 36px; height: 36px; }
   button.update-button { color: var(--accent); }
-  button.update-button.update-ready { background: transparent; border: 1px solid var(--accent); color: var(--accent); }
+  button.update-button.update-ready { padding: 7px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }
   button.update-button.update-ready:hover:not(:disabled) { background: var(--surface-2); }
   button.update-button:disabled { opacity: 1; }
   .update-control .download-progress { pointer-events: none; position: absolute; inset: 0; width: 36px; height: 36px; fill: none; stroke-width: 2; transform: rotate(-90deg); }
