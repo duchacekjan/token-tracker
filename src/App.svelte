@@ -35,6 +35,9 @@
   let downloadedUpdate = $state(false);
   let installedUpdate = $state(false);
   let restartDialog = $state<HTMLDialogElement>(null!);
+  let checkResultDialog = $state<HTMLDialogElement>(null!);
+  let checkResultMessage = $state("");
+  let checkResultError = $state(false);
   let downloadedBytes = $state(0);
   let downloadSize = $state<number | null>(null);
   const downloadPercent = $derived(downloadSize ? Math.min(100, (downloadedBytes / downloadSize) * 100) : null);
@@ -46,11 +49,17 @@
     updateToastTimer = setTimeout(() => (updateToast = null), 4_000);
   }
 
+  function openCheckResultDialog(message: string, isError = false) {
+    checkResultError = isError;
+    checkResultMessage = message;
+    if (!checkResultDialog.open) checkResultDialog.showModal();
+  }
+
   async function checkForUpdates(manual = false) {
     if (installingUpdate || downloadingUpdate) return;
     if (downloadedUpdate) {
       if (manual && update) {
-        showUpdateToast(installedUpdate ? `Version ${update.version} is installed. Restart the application to finish.` : `Version ${update.version} is ready to install.`);
+        openCheckResultDialog(installedUpdate ? `Version ${update.version} is installed. Restart the application to finish.` : `Version ${update.version} is ready to install.`);
       }
       return;
     }
@@ -67,11 +76,11 @@
       update = next;
       if (previous) void previous.close().catch(() => {});
       if (showCheckResult) {
-        if (!next) showUpdateToast("Token Tracker is up to date.");
+        if (!next) openCheckResultDialog("Token Tracker is up to date.");
       }
     } catch (e) {
       if (showCheckResult) {
-        showUpdateToast(`Could not check for updates: ${String(e)}`, true);
+        openCheckResultDialog(`Could not check for updates: ${String(e)}`, true);
       }
     } finally {
       checkingUpdate = false;
@@ -340,6 +349,13 @@
       <button class="primary" onclick={() => void finishUpdate()}>Restart and install</button>
     </div>
   </dialog>
+  <dialog class="check-result-dialog" bind:this={checkResultDialog} aria-labelledby="check-result-title" aria-describedby="check-result-description" onclick={(e) => { if (e.target === checkResultDialog) checkResultDialog.close(); }}>
+    <div class="check-result-body">
+      <h2 id="check-result-title">{checkResultError ? "Update check failed" : "Updates"}</h2>
+      <p id="check-result-description" class:update-error={checkResultError}>{checkResultMessage}</p>
+      <div class="restart-actions"><button class="primary" onclick={() => checkResultDialog.close()}>OK</button></div>
+    </div>
+  </dialog>
 </div>
 {/if}
 
@@ -394,6 +410,12 @@
   .restart-dialog::backdrop { background: #0009; }
   .restart-dialog h2 { margin: 0 0 8px; font-size: 16px; }
   .restart-dialog p { margin: 0; color: var(--muted); line-height: 1.5; }
+  .check-result-dialog { width: min(400px, calc(100vw - 32px)); padding: 0; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px #0005; }
+  .check-result-dialog::backdrop { background: #0009; }
+  .check-result-body { padding: 22px; }
+  .check-result-dialog h2 { margin: 0 0 8px; font-size: 16px; }
+  .check-result-dialog p { margin: 0; color: var(--muted); line-height: 1.5; }
+  .check-result-dialog p.update-error { color: var(--danger); }
   .restart-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
   @keyframes progress-spin { to { transform: rotate(270deg); } }
   @media (prefers-reduced-motion: reduce) { .download-progress.indeterminate { animation: none; } }
