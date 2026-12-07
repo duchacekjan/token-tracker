@@ -25,10 +25,9 @@
   let view = $state<"list" | "detail" | "settings">("list");
   let selected = $state<SessionSummary | null>(null);
   let update = $state.raw<Update | null>(null);
-  let updateStatus = $state<string | null>(null);
   let updateToast = $state<string | null>(null);
   let updateToastTimer: ReturnType<typeof setTimeout> | undefined;
-  let updateError = $state(false);
+  let updateToastError = $state(false);
   let checkingUpdate = $state(false);
   let showCheckResult = false;
   let installingUpdate = $state(false);
@@ -40,12 +39,18 @@
   let downloadSize = $state<number | null>(null);
   const downloadPercent = $derived(downloadSize ? Math.min(100, (downloadedBytes / downloadSize) * 100) : null);
 
+  function showUpdateToast(message: string, isError = false) {
+    clearTimeout(updateToastTimer);
+    updateToastError = isError;
+    updateToast = message;
+    updateToastTimer = setTimeout(() => (updateToast = null), 4_000);
+  }
+
   async function checkForUpdates(manual = false) {
     if (installingUpdate || downloadingUpdate) return;
     if (downloadedUpdate) {
       if (manual && update) {
-        updateError = false;
-        updateStatus = installedUpdate ? `Version ${update.version} is installed. Restart the application to finish.` : `Version ${update.version} is ready to install.`;
+        showUpdateToast(installedUpdate ? `Version ${update.version} is installed. Restart the application to finish.` : `Version ${update.version} is ready to install.`);
       }
       return;
     }
@@ -53,8 +58,6 @@
       clearTimeout(updateToastTimer);
       updateToast = null;
       showCheckResult = true;
-      updateError = false;
-      updateStatus = "Checking for updates…";
     }
     if (checkingUpdate) return;
     checkingUpdate = true;
@@ -64,19 +67,11 @@
       update = next;
       if (previous) void previous.close().catch(() => {});
       if (showCheckResult) {
-        if (next) {
-          updateStatus = `Version ${next.version} is available.`;
-        } else {
-          updateStatus = null;
-          updateToast = "Token Tracker is up to date.";
-          clearTimeout(updateToastTimer);
-          updateToastTimer = setTimeout(() => (updateToast = null), 4_000);
-        }
+        if (!next) showUpdateToast("Token Tracker is up to date.");
       }
     } catch (e) {
       if (showCheckResult) {
-        updateError = true;
-        updateStatus = `Could not check for updates: ${String(e)}`;
+        showUpdateToast(`Could not check for updates: ${String(e)}`, true);
       }
     } finally {
       checkingUpdate = false;
@@ -87,8 +82,8 @@
   async function installUpdate() {
     if (!update || installingUpdate || downloadingUpdate || checkingUpdate) return;
     const selectedUpdate = update;
-    updateError = false;
-    updateStatus = null;
+    clearTimeout(updateToastTimer);
+    updateToast = null;
 
     if (!downloadedUpdate) {
       downloadingUpdate = true;
@@ -101,8 +96,7 @@
         });
         downloadedUpdate = true;
       } catch (e) {
-        updateError = true;
-        updateStatus = `Could not download update: ${String(e)}`;
+        showUpdateToast(`Could not download update: ${String(e)}`, true);
         return;
       } finally {
         downloadingUpdate = false;
@@ -123,15 +117,12 @@
     installingUpdate = true;
     try {
       if (!installedUpdate) {
-        updateStatus = "Installing update…";
         await selectedUpdate.install();
         installedUpdate = true;
       }
-      updateStatus = "Restarting application…";
       await relaunch();
     } catch (e) {
-      updateError = true;
-      updateStatus = installedUpdate ? `Could not restart after the update: ${String(e)}` : `Could not install update: ${String(e)}`;
+      showUpdateToast(installedUpdate ? `Could not restart after the update: ${String(e)}` : `Could not install update: ${String(e)}`, true);
       installingUpdate = false;
     }
   }
@@ -270,14 +261,6 @@
     </div>
   </nav>
   <div class="app-body">
-  {#if updateStatus}
-    <div class="update-status" class:update-error={updateError} role={updateError ? "alert" : "status"}>
-      <span>{updateStatus}</span>
-      {#if !installingUpdate}
-        <button class="icon" title="Dismiss" aria-label="Dismiss update status" onclick={() => (updateStatus = null)}>✕</button>
-      {/if}
-    </div>
-  {/if}
   {#if dbWarning}
     <div class="db-warning" role="alert">
       <span>{dbWarning}</span>
@@ -347,7 +330,7 @@
     <ExportModal {sessions} initial={filter} onclose={() => (exportOpen = false)} />
   {/if}
   {#if updateToast}
-    <div class="update-toast" role="status" aria-live="polite">{updateToast}</div>
+    <div class="update-toast" class:update-error={updateToastError} role={updateToastError ? "alert" : "status"}>{updateToast}</div>
   {/if}
   <dialog class="restart-dialog" bind:this={restartDialog} aria-labelledby="restart-dialog-title" aria-describedby="restart-dialog-description">
     <h2 id="restart-dialog-title">Update ready</h2>
@@ -396,17 +379,8 @@
     flex: 1;
     overflow-wrap: anywhere;
   }
-  .update-status {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 0.5rem 1rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface-2);
-  }
-  .update-status span { flex: 1; overflow-wrap: anywhere; }
-  .update-status.update-error { color: var(--danger); background: var(--danger-bg); }
   .update-toast { position: fixed; right: 20px; bottom: 20px; z-index: 10; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); box-shadow: 0 8px 24px #0005; }
+  .update-toast.update-error { color: var(--danger); background: var(--danger-bg); }
   .update-control { position: relative; width: 36px; height: 36px; }
   button.update-button { color: var(--accent); }
   button.update-button.update-ready { padding: 7px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }

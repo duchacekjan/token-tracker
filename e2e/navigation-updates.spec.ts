@@ -38,7 +38,11 @@ async function mockUpdater(page: Page) {
       },
       invoke: async (command: string, args: any) => {
         w.__calls.push(command);
-        if (command === "plugin:updater|check") return w.__noUpdate ? null : { rid: 42, version: "0.7.0", currentVersion: "0.6.0" };
+        if (command === "plugin:updater|check") {
+          if (w.__delayCheck) await new Promise(resolve => { w.__finishCheck = resolve; });
+          if (w.__checkShouldFail) throw "Check error";
+          return w.__noUpdate ? null : { rid: 42, version: "0.7.0", currentVersion: "0.6.0" };
+        }
         if (command === "plugin:updater|download") {
           w.__sendDownloadEvent = (event: unknown) => args.onEvent.onmessage(event);
           return await new Promise((resolve, reject) => {
@@ -87,6 +91,24 @@ test("manual up-to-date result appears as a temporary toast", async ({ page }) =
   await expect(toast).toBeVisible();
   await expect(page.locator(".update-status")).toHaveCount(0);
   await expect(toast).toHaveCount(0, { timeout: 5_000 });
+});
+
+test("manual check stays silent while pending and shows failures as a toast", async ({ page }) => {
+  await mockUpdater(page);
+  await page.addInitScript(() => { (window as any).__noUpdate = true; });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__manualCheck)).toBe("function");
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__delayCheck = true;
+    w.__checkShouldFail = true;
+    w.__manualCheck();
+  });
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__finishCheck)).toBe("function");
+  await expect(page.getByText("Checking for updates…")).toHaveCount(0);
+  await expect(page.locator(".update-status, .update-toast")).toHaveCount(0);
+  await page.evaluate(() => (window as any).__finishCheck());
+  await expect(page.getByRole("alert").filter({ hasText: "Could not check for updates: Check error" })).toBeVisible();
 });
 
 test("native Settings action opens the Settings page", async ({ page }) => {
