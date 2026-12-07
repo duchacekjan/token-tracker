@@ -26,6 +26,8 @@
   let selected = $state<SessionSummary | null>(null);
   let update = $state.raw<Update | null>(null);
   let updateStatus = $state<string | null>(null);
+  let updateToast = $state<string | null>(null);
+  let updateToastTimer: ReturnType<typeof setTimeout> | undefined;
   let updateError = $state(false);
   let checkingUpdate = $state(false);
   let showCheckResult = false;
@@ -48,6 +50,8 @@
       return;
     }
     if (manual) {
+      clearTimeout(updateToastTimer);
+      updateToast = null;
       showCheckResult = true;
       updateError = false;
       updateStatus = "Checking for updates…";
@@ -59,7 +63,16 @@
       const previous = update;
       update = next;
       if (previous) void previous.close().catch(() => {});
-      if (showCheckResult) updateStatus = next ? `Version ${next.version} is available.` : "Token Tracker is up to date.";
+      if (showCheckResult) {
+        if (next) {
+          updateStatus = `Version ${next.version} is available.`;
+        } else {
+          updateStatus = null;
+          updateToast = "Token Tracker is up to date.";
+          clearTimeout(updateToastTimer);
+          updateToastTimer = setTimeout(() => (updateToast = null), 4_000);
+        }
+      }
     } catch (e) {
       if (showCheckResult) {
         updateError = true;
@@ -153,6 +166,7 @@
       unlisten?.();
       unlistenPeriodic?.();
       unlistenSettings?.();
+      clearTimeout(updateToastTimer);
       if (update && !installingUpdate && !downloadingUpdate) void update.close();
     };
   });
@@ -332,6 +346,9 @@
   {#if exportOpen}
     <ExportModal {sessions} initial={filter} onclose={() => (exportOpen = false)} />
   {/if}
+  {#if updateToast}
+    <div class="update-toast" role="status" aria-live="polite">{updateToast}</div>
+  {/if}
   <dialog class="restart-dialog" bind:this={restartDialog} aria-labelledby="restart-dialog-title" aria-describedby="restart-dialog-description">
     <h2 id="restart-dialog-title">Update ready</h2>
     <p id="restart-dialog-description">Version {update?.version} is ready. Restart and install the update now?</p>
@@ -389,6 +406,7 @@
   }
   .update-status span { flex: 1; overflow-wrap: anywhere; }
   .update-status.update-error { color: var(--danger); background: var(--danger-bg); }
+  .update-toast { position: fixed; right: 20px; bottom: 20px; z-index: 10; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); box-shadow: 0 8px 24px #0005; }
   .update-control { position: relative; width: 36px; height: 36px; }
   button.update-button { color: var(--accent); }
   button.update-button.update-ready { padding: 7px; background: transparent; border: 1px solid var(--accent); color: var(--accent); }

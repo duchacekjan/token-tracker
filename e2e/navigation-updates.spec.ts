@@ -38,7 +38,7 @@ async function mockUpdater(page: Page) {
       },
       invoke: async (command: string, args: any) => {
         w.__calls.push(command);
-        if (command === "plugin:updater|check") return { rid: 42, version: "0.7.0", currentVersion: "0.6.0" };
+        if (command === "plugin:updater|check") return w.__noUpdate ? null : { rid: 42, version: "0.7.0", currentVersion: "0.6.0" };
         if (command === "plugin:updater|download") {
           w.__sendDownloadEvent = (event: unknown) => args.onEvent.onmessage(event);
           return await new Promise((resolve, reject) => {
@@ -75,6 +75,19 @@ async function mockUpdater(page: Page) {
     };
   });
 }
+
+test("manual up-to-date result appears as a temporary toast", async ({ page }) => {
+  await mockUpdater(page);
+  await page.addInitScript(() => { (window as any).__noUpdate = true; });
+  await page.goto("/");
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__manualCheck)).toBe("function");
+  const toast = page.getByRole("status").filter({ hasText: "Token Tracker is up to date." });
+  await expect(toast).toHaveCount(0);
+  await page.evaluate(() => (window as any).__manualCheck());
+  await expect(toast).toBeVisible();
+  await expect(page.locator(".update-status")).toHaveCount(0);
+  await expect(toast).toHaveCount(0, { timeout: 5_000 });
+});
 
 test("native Settings action opens the Settings page", async ({ page }) => {
   await mockUpdater(page);
