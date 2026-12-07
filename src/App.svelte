@@ -6,7 +6,7 @@
   import { applyFilter, defaultFilter } from "./lib/filters";
   import { defaultDateRange, parseDateRange, resolveDateRange, type DateRange } from "./lib/dateRange";
   import { onMount } from "svelte";
-  import { isTauri } from "@tauri-apps/api/core";
+  import { invoke, isTauri } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import { relaunch } from "@tauri-apps/plugin-process";
@@ -128,6 +128,17 @@
     let disposed = false;
     let unlisten: UnlistenFn | undefined;
     let unlistenPeriodic: UnlistenFn | undefined;
+    let unlistenSettings: UnlistenFn | undefined;
+    const openRequestedSettings = async () => {
+      if (await invoke<boolean>("take_settings_request")) view = "settings";
+    };
+    listen("open-settings", () => void openRequestedSettings().catch(() => {})).then((stop) => {
+      if (disposed) stop();
+      else {
+        unlistenSettings = stop;
+        void openRequestedSettings().catch(() => {});
+      }
+    }).catch(() => {});
     listen("periodic-update-available", () => void checkForUpdates()).then((stop) => {
       if (disposed) stop();
       else unlistenPeriodic = stop;
@@ -141,6 +152,7 @@
       disposed = true;
       unlisten?.();
       unlistenPeriodic?.();
+      unlistenSettings?.();
       if (update && !installingUpdate && !downloadingUpdate) void update.close();
     };
   });

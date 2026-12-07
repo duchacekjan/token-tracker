@@ -49,6 +49,11 @@ async function mockUpdater(page: Page) {
         if (command === "plugin:process|restart" && w.__restartShouldFail) throw "Restart error";
         if (command === "list_sessions") return [];
         if (command === "get_db_warning") return null;
+        if (command === "take_settings_request") {
+          const requested = !!w.__settingsRequested;
+          w.__settingsRequested = false;
+          return requested;
+        }
         if (command === "get_settings") return settingsView();
         if (command === "save_settings") {
           w.__settings = args.settings;
@@ -57,6 +62,10 @@ async function mockUpdater(page: Page) {
         }
         if (command === "plugin:event|listen") {
           if (args.event === "check-for-updates") w.__manualCheck = () => w.__callbacks[args.handler]({});
+          if (args.event === "open-settings") w.__openSettings = () => {
+            w.__settingsRequested = true;
+            w.__callbacks[args.handler]({});
+          };
           if (args.event === "settings-changed") w.__settingsChanged = w.__callbacks[args.handler];
           if (args.event === "periodic-update-available") w.__periodicUpdate = () => w.__callbacks[args.handler]({});
           return 1;
@@ -66,6 +75,16 @@ async function mockUpdater(page: Page) {
     };
   });
 }
+
+test("native Settings action opens the Settings page", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__openSettings)).toBe("function");
+  await page.evaluate(() => (window as any).__openSettings());
+  await expect(page.getByRole("button", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Updates" })).toBeVisible();
+});
 
 test("update interval is saved and native update notifications refresh availability", async ({ page }) => {
   await mockUpdater(page);

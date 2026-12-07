@@ -166,7 +166,7 @@
       {#if thresholdError}<p class="threshold-error" role="alert">Enter whole numbers from 0 to 100 in increasing order.</p>{/if}
     </fieldset>
     <label class="preference">
-      <span>Run in menu bar without Dock icon</span>
+      <span>Keep running in menu bar when dashboard is closed</span>
       <input type="checkbox" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
     </label>
   </div>

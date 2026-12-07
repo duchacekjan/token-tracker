@@ -326,7 +326,14 @@ pub fn save_settings(
             *current = settings.update_check_interval;
             true
         });
-    crate::apply_background_mode(&app, settings.background_mode).map_err(|e| e.to_string())?;
+    let dashboard_visible = app
+        .get_webview_window("main")
+        .map(|window| window.is_visible())
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or(false);
+    crate::apply_background_mode(&app, settings.background_mode && !dashboard_visible)
+        .map_err(|e| e.to_string())?;
     app.emit("settings-changed", &settings)
         .map_err(|e| e.to_string())?;
     settings_view(&app, &state)

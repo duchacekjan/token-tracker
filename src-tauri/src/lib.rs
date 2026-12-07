@@ -9,6 +9,7 @@ pub mod quota;
 pub mod startup;
 mod widget_state;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::image::Image;
 #[cfg(not(target_os = "macos"))]
 use tauri::menu::HELP_SUBMENU_ID;
@@ -19,6 +20,12 @@ use tauri_plugin_updater::UpdaterExt;
 use tokio::sync::watch;
 
 pub(crate) struct UpdateSchedule(watch::Sender<discovery::UpdateCheckInterval>);
+pub(crate) struct SettingsRequested(AtomicBool);
+
+#[tauri::command]
+fn take_settings_request(state: tauri::State<'_, SettingsRequested>) -> bool {
+    state.0.swap(false, Ordering::SeqCst)
+}
 
 fn start_update_schedule(app: &mut tauri::App, interval: discovery::UpdateCheckInterval) {
     let (sender, mut receiver) = watch::channel(interval);
@@ -79,12 +86,20 @@ fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let settings = MenuItem::with_id(app, "open-settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
     #[cfg(target_os = "macos")]
     let submenu = menu.items()?.into_iter().next();
     #[cfg(not(target_os = "macos"))]
     let submenu = menu.get(HELP_SUBMENU_ID);
     if let Some(submenu) = submenu.and_then(|item| item.as_submenu().cloned()) {
         submenu.insert(&check, 1)?;
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    let settings_menu = menu.items()?.into_iter().next();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let settings_menu = menu.get(HELP_SUBMENU_ID);
+    if let Some(submenu) = settings_menu.and_then(|item| item.as_submenu().cloned()) {
+        submenu.insert(&settings, 1)?;
     }
     app.set_menu(menu)?;
     Ok(())
@@ -115,21 +130,33 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+fn show_dashboard(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = apply_background_mode(app, false);
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 fn handle_menu(app: &tauri::AppHandle, id: &str) {
     match id {
         "open" => {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            show_dashboard(app);
         }
         "check-for-updates" => {
+            show_dashboard(app);
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
                 let _ = window.emit("check-for-updates", ());
+            }
+        }
+        "open-settings" => {
+            app.state::<SettingsRequested>()
+                .0
+                .store(true, Ordering::SeqCst);
+            show_dashboard(app);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.emit("open-settings", ());
             }
         }
         "toggle-widget" => {
@@ -163,6 +190,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             app.manage(quota::AntigravityQuotaState::default());
+            app.manage(SettingsRequested(AtomicBool::new(false)));
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
             start_update_schedule(app, settings.update_check_interval);
             apply_background_mode(app.handle(), settings.background_mode)?;
@@ -218,7 +246,9 @@ pub fn run() {
                         .unwrap_or(false);
                     if background {
                         api.prevent_close();
-                        let _ = window.hide();
+                        if window.hide().is_ok() {
+                            let _ = apply_background_mode(app, true);
+                        }
                     } else {
                         widget_state::capture(app);
                         app.exit(0);
@@ -232,6 +262,7 @@ pub fn run() {
             commands::get_sessions_detail,
             commands::save_csv,
             commands::get_settings,
+            take_settings_request,
             commands::save_settings,
             commands::refresh_pricing,
             commands::get_db_warning,
@@ -247,11 +278,7 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             if matches!(_event, tauri::RunEvent::Reopen { .. }) {
-                if let Some(window) = _app.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                }
+                show_dashboard(_app);
             }
         });
 }
