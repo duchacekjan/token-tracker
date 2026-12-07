@@ -169,9 +169,14 @@
             {#each Array.from({ length: Math.ceil(quota.length / 2) }, (_, index) => quota.slice(index * 2, index * 2 + 2)) as pair, index (index)}
               <div class="ring-row">
                 <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
-                  <path class="ring-track" d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" />
-                  <path class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
-                  {#if pair[1]}
+                  {#if pair.length === 1}
+                    <circle class="ring-track" cx="22" cy="22" r="17" />
+                    {#if amount(pair[0].usedPercent) > 0}
+                      <circle class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} cx="22" cy="22" r="17" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
+                    {/if}
+                  {:else}
+                    <path class="ring-track" d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" />
+                    <path class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
                     <path class="ring-track" d="M 38.7 25 A 17 17 0 0 1 5.3 25" pathLength="100" />
                     <path class="ring-fill" style:stroke={quotaColor(pair[1].usedPercent)} d="M 38.7 25 A 17 17 0 0 1 5.3 25" pathLength="100" stroke-dasharray={`${amount(pair[1].usedPercent)} 100`} />
                   {/if}
