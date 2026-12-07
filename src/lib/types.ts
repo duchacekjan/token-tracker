@@ -67,6 +67,7 @@ export interface Settings {
   widgetHarnesses: Source[];
   widgetThresholds?: { warning: number; critical: number; blocked: number };
   backgroundMode: boolean;
+  updateCheckInterval: "hourly" | "every_six_hours" | "daily" | "off";
 }
 
 export interface QuotaWindow {

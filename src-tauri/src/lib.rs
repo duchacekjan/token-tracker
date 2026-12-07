@@ -15,6 +15,48 @@ use tauri::menu::HELP_SUBMENU_ID;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_updater::UpdaterExt;
+use tokio::sync::watch;
+
+pub(crate) struct UpdateSchedule(watch::Sender<discovery::UpdateCheckInterval>);
+
+fn start_update_schedule(app: &mut tauri::App, interval: discovery::UpdateCheckInterval) {
+    let (sender, mut receiver) = watch::channel(interval);
+    app.manage(UpdateSchedule(sender));
+    let handle = app.handle().clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let interval = *receiver.borrow_and_update();
+            let Some(duration) = interval.duration() else {
+                if receiver.changed().await.is_err() {
+                    break;
+                }
+                continue;
+            };
+            tokio::select! {
+                changed = receiver.changed() => {
+                    if changed.is_err() { break; }
+                }
+                _ = tokio::time::sleep(duration) => {
+                    if let Ok(updater) = handle.updater_builder().timeout(std::time::Duration::from_secs(15)).build() {
+                        tokio::select! {
+                            changed = receiver.changed() => {
+                                if changed.is_err() { break; }
+                            }
+                            result = updater.check() => {
+                                if matches!(result, Ok(Some(_))) {
+                                    if let Some(window) = handle.get_webview_window("main") {
+                                        let _ = window.emit("periodic-update-available", ());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
 
 pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
@@ -122,6 +164,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(quota::AntigravityQuotaState::default());
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
+            start_update_schedule(app, settings.update_check_interval);
             apply_background_mode(app.handle(), settings.background_mode)?;
             if !settings.background_mode {
                 if let Some(window) = app.get_webview_window("main") {

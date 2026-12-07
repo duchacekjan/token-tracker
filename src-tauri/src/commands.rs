@@ -317,6 +317,15 @@ pub fn save_settings(
     settings: Settings,
 ) -> Result<SettingsView, String> {
     discovery::save_settings(&config_dir(&app)?, &settings).map_err(|e| e.to_string())?;
+    app.state::<crate::UpdateSchedule>()
+        .0
+        .send_if_modified(|current| {
+            if *current == settings.update_check_interval {
+                return false;
+            }
+            *current = settings.update_check_interval;
+            true
+        });
     crate::apply_background_mode(&app, settings.background_mode).map_err(|e| e.to_string())?;
     app.emit("settings-changed", &settings)
         .map_err(|e| e.to_string())?;

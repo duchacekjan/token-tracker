@@ -127,6 +127,11 @@
     if (isWidget || !isTauri()) return;
     let disposed = false;
     let unlisten: UnlistenFn | undefined;
+    let unlistenPeriodic: UnlistenFn | undefined;
+    listen("periodic-update-available", () => void checkForUpdates()).then((stop) => {
+      if (disposed) stop();
+      else unlistenPeriodic = stop;
+    }).catch(() => {});
     listen("check-for-updates", () => void checkForUpdates(true)).then((stop) => {
       if (disposed) stop();
       else unlisten = stop;
@@ -135,6 +140,7 @@
     return () => {
       disposed = true;
       unlisten?.();
+      unlistenPeriodic?.();
       if (update && !installingUpdate && !downloadingUpdate) void update.close();
     };
   });

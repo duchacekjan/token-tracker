@@ -124,6 +124,18 @@
 {#if loading}
   <div class="state">Loading settings…</div>
 {:else if view}
+  <h2>Updates</h2>
+  <div class="section preferences">
+    <label class="preference">
+      <span>Check for updates</span>
+      <select disabled={saving} value={view.settings.updateCheckInterval} onchange={(e) => updatePreferences({ updateCheckInterval: e.currentTarget.value as Settings["updateCheckInterval"] })}>
+        <option value="hourly">Every hour</option>
+        <option value="every_six_hours">Every 6 hours</option>
+        <option value="daily">Daily</option>
+        <option value="off">Off</option>
+      </select>
+    </label>
+  </div>
   <h2>Widget</h2>
   <div class="section preferences">
     <label class="preference">

@@ -20,6 +20,14 @@ async function mockUpdater(page: Page) {
     w.__calls = [];
     w.__downloadShouldFail = false;
     w.__callbacks = {};
+    w.__settings = {
+      extraClaudeDirs: [], extraCodexDirs: [], extraGeminiDirs: [], extraAntigravityDirs: [],
+      widgetChartStyle: "progress_bar", widgetShowRemaining: false,
+      widgetHarnesses: ["claude", "codex", "gemini", "antigravity"],
+      widgetThresholds: { warning: 75, critical: 90, blocked: 100 }, backgroundMode: false,
+      updateCheckInterval: "hourly",
+    };
+    const settingsView = () => ({ settings: w.__settings, claudeDirs: [], codexDirs: [], geminiDirs: [], antigravityDirs: [], pricing: { source: "bundled", updatedAt: null, modelCount: 0, error: null } });
     let nextCallback = 1;
     w.isTauri = true;
     w.__TAURI_INTERNALS__ = {
@@ -41,8 +49,16 @@ async function mockUpdater(page: Page) {
         if (command === "plugin:process|restart" && w.__restartShouldFail) throw "Restart error";
         if (command === "list_sessions") return [];
         if (command === "get_db_warning") return null;
+        if (command === "get_settings") return settingsView();
+        if (command === "save_settings") {
+          w.__settings = args.settings;
+          w.__settingsChanged?.({ payload: w.__settings });
+          return settingsView();
+        }
         if (command === "plugin:event|listen") {
           if (args.event === "check-for-updates") w.__manualCheck = () => w.__callbacks[args.handler]({});
+          if (args.event === "settings-changed") w.__settingsChanged = w.__callbacks[args.handler];
+          if (args.event === "periodic-update-available") w.__periodicUpdate = () => w.__callbacks[args.handler]({});
           return 1;
         }
         return null;
@@ -50,6 +66,33 @@ async function mockUpdater(page: Page) {
     };
   });
 }
+
+test("update interval is saved and native update notifications refresh availability", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Download update 0.7.0" })).toBeVisible();
+  const checkCount = () => page.evaluate(() => ((window as any).__calls as string[]).filter(c => c === "plugin:updater|check").length);
+  expect(await checkCount()).toBe(1);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  const interval = page.getByLabel("Check for updates");
+  await interval.selectOption("every_six_hours");
+  await expect(interval).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__settings.updateCheckInterval)).toBe("every_six_hours");
+
+  await interval.selectOption("daily");
+  await expect(interval).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__settings.updateCheckInterval)).toBe("daily");
+
+  await page.evaluate(() => (window as any).__periodicUpdate());
+  await expect.poll(checkCount).toBe(2);
+
+  await interval.selectOption("off");
+  await expect(interval).toBeEnabled();
+  expect(await page.evaluate(() => (window as any).__settings.updateCheckInterval)).toBe("off");
+  await page.evaluate(() => (window as any).__manualCheck());
+  await expect.poll(checkCount).toBe(3);
+});
 
 test("download progress disables the update button and deferring restart keeps the download", async ({ page }) => {
   await mockUpdater(page);
