@@ -127,6 +127,8 @@ Settings lets you add more directories for Claude Code, Codex CLI, Gemini CLI or
 - Gemini CLI: `/path/to/.gemini/tmp`
 - Antigravity: `/path/to/.gemini/antigravity`
 
+For any provider, enter a folder path manually or use **Browse** to select a folder and fill the path field. Click **Add** to save it.
+
 Duplicate and missing paths are ignored.
 
 Extra directories are stored in `settings.json` in the app config directory:
