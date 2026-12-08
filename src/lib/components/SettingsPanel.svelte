@@ -152,12 +152,12 @@
     </label>
     <label class="preference">
       <span>Show remaining instead of used</span>
-      <input type="checkbox" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
+      <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
     </label>
     <fieldset class="harness-picker" disabled={saving}>
       <legend>Visible harnesses</legend>
       {#each harnesses as harness (harness.id)}
-        <label><input type="checkbox" checked={view.settings.widgetHarnesses.includes(harness.id)} onchange={(e) => updateHarness(harness.id, e.currentTarget.checked)} /> {harness.name}</label>
+        <label><input class="switch" type="checkbox" role="switch" checked={view.settings.widgetHarnesses.includes(harness.id)} onchange={(e) => updateHarness(harness.id, e.currentTarget.checked)} /> {harness.name}</label>
       {/each}
     </fieldset>
     <fieldset class="thresholds" disabled={saving}>
@@ -172,7 +172,7 @@
     </fieldset>
     <label class="preference">
       <span>Keep running in menu bar when dashboard is closed</span>
-      <input type="checkbox" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
+      <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
     </label>
   </div>
   {#each [{ kind: "claude" as const, title: "Claude Code", dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: "Codex CLI", dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: "Gemini CLI", dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: "Antigravity", dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
@@ -248,7 +248,36 @@
   .preference + .preference, .thresholds + .preference { border-top: 1px solid var(--border); }
   .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .harness-picker legend { padding: 0 6px 0 0; }
-  .harness-picker label { white-space: nowrap; }
+  .harness-picker label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .switch {
+    appearance: none;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    margin: 0;
+    border: 1px solid var(--muted);
+    border-radius: 999px;
+    background: var(--muted);
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+  .switch::before {
+    content: "";
+    display: block;
+    width: 14px;
+    height: 14px;
+    margin: 2px;
+    border-radius: 50%;
+    background: var(--surface);
+    transition: transform 0.15s;
+  }
+  .switch:checked { background: var(--accent); border-color: var(--accent); }
+  .switch:checked::before { transform: translateX(16px); }
+  .switch:disabled { opacity: 0.55; cursor: default; }
+  @media (forced-colors: active) {
+    .switch { appearance: auto; }
+    .switch::before { display: none; }
+  }
   .thresholds { border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .thresholds legend { padding: 0 6px 0 0; }
   .threshold-inputs { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
