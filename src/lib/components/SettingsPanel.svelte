@@ -184,6 +184,10 @@
       <h2 id="settings-widget">Widget</h2>
       <div class="section preferences">
         <label class="preference">
+          <span>Keep running app in background</span>
+          <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
+        </label>
+        <label class="preference">
           <span>Visualization</span>
           <select disabled={saving} value={view.settings.widgetChartStyle} onchange={(e) => updatePreferences({ widgetChartStyle: e.currentTarget.value as Settings["widgetChartStyle"] })}>
             <option value="progress_bar">Progress bar</option>
@@ -210,10 +214,6 @@
           </div>
           {#if thresholdError}<p class="threshold-error" role="alert">Enter whole numbers from 0 to 100 in increasing order.</p>{/if}
         </fieldset>
-        <label class="preference">
-          <span>Keep running in menu bar when dashboard is closed</span>
-          <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
-        </label>
       </div>
       {#each [{ kind: "claude" as const, title: harnesses[0].name, dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: harnesses[1].name, dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: harnesses[2].name, dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: harnesses[3].name, dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
         <h2 id="settings-{g.kind}-directories">{g.title} directories</h2>
@@ -301,7 +301,7 @@
   .preference { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
   .update-label { display: flex; flex-direction: column; line-height: 1.1; }
   .version { color: var(--muted); font-size: 0.85em; }
-  .preference + .preference, .thresholds + .preference { border-top: 1px solid var(--border); }
+  .preference + .preference { border-top: 1px solid var(--border); }
   .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .harness-picker legend { padding: 0 6px 0 0; }
   .harness-picker label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
