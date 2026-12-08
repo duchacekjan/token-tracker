@@ -142,6 +142,8 @@ Extra directories are stored in `settings.json` in the app config directory:
 
 If `settings.json` is missing or invalid, the app uses no extra directories.
 
+In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and keep the app running in the menu bar when the dashboard is closed.
+
 **Reload and local database**
 
 Reload runs the same scan as on load. It finds the log files, syncs them into the database, then builds the session list from the database.
