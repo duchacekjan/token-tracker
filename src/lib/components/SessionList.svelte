@@ -35,6 +35,17 @@
   let sortDir = $state<"asc" | "desc">("desc");
   let page = $state(1);
   let pageSize = $state(20);
+  let totalHovered = $state(false);
+  let totalFocused = $state(false);
+  let tooltipLeft = $state(8);
+  let tooltipBottom = $state(8);
+
+  function positionTooltip(row: HTMLTableRowElement) {
+    const bounds = row.getBoundingClientRect();
+    const width = Math.min(352, window.innerWidth - 16);
+    tooltipLeft = Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8));
+    tooltipBottom = Math.max(8, window.innerHeight - bounds.top + 6);
+  }
 
   let expanded = $state<Record<string, boolean>>({});
   const LOG_DELETED_TIP = "Original log file was removed; data kept in local database";
@@ -117,17 +128,11 @@
       groups.set(s.source, group);
     }
     const total = [...groups.values()].reduce((sum, group) => sum + group.tokens, 0);
-    let offset = 0;
     return [...groups.values()].map(group => {
-      const start = offset;
       const share = total ? group.tokens / total * 100 : 0;
-      offset += share;
-      return { ...group, share, start, end: offset };
+      return { ...group, share };
     });
   });
-  const pieBackground = $derived(harnesses.some(h => h.tokens > 0)
-    ? `conic-gradient(${harnesses.filter(h => h.tokens > 0).map(h => `var(--${h.source}) ${h.start}% ${h.end}%`).join(', ')})`
-    : 'var(--border)');
 </script>
 
 {#if error}
@@ -237,7 +242,15 @@
         <tr class="table-spacer" aria-hidden="true"><td colspan={columns.length}></td></tr>
       </tbody>
       <tfoot>
-        <tr>
+        <tr
+          class="total-row"
+          tabindex="0"
+          aria-describedby="harness-tooltip"
+          onmouseenter={(event) => { totalHovered = true; positionTooltip(event.currentTarget); }}
+          onmouseleave={() => (totalHovered = false)}
+          onfocus={(event) => { totalFocused = true; positionTooltip(event.currentTarget); }}
+          onblur={() => (totalFocused = false)}
+        >
           <td colspan="4">Total ({sessions.length} sessions)</td>
           <td class="num" title={fmtInt(totals.input + totals.output + totals.cacheCreation + totals.cacheRead)}>
             {fmtCompact(totals.input + totals.output + totals.cacheCreation + totals.cacheRead)}
@@ -261,20 +274,17 @@
       </tfoot>
     </table>
   </div>
-  <nav class="pagination" aria-label="Session pages">
-    <div class="harness-breakdown">
-      <button data-testid="harness-pie" class="harness-pie" style:background={pieBackground} aria-label="Harness breakdown by tokens" aria-describedby="harness-tooltip"></button>
-      <div data-testid="harness-tooltip" class="harness-tooltip" id="harness-tooltip" role="tooltip">
-        <strong>By harness</strong>
-        <div class="harness-rows">
-        {#each harnesses as h (h.source)}
-          <div data-testid="harness-{h.source}" class="harness-line"><span class="share">{h.share.toFixed(1)}%</span><span class="dot" style:background="var(--{h.source})"></span><span class="harness-name">{SOURCE_LABEL[h.source]}</span><span class="amount">{fmtCompact(h.tokens)}</span><span class="amount">{fmtUsd(h.priced ? h.cost : null)}</span></div>
-        {:else}
-          <div>No matching sessions</div>
-        {/each}
-        </div>
-      </div>
+  <div data-testid="harness-tooltip" class="harness-tooltip" class:visible={totalHovered || totalFocused} id="harness-tooltip" role="tooltip" style:left="{tooltipLeft}px" style:bottom="{tooltipBottom}px">
+    <strong>By harness</strong>
+    <div class="harness-rows">
+      {#each harnesses as h (h.source)}
+        <div data-testid="harness-{h.source}" class="harness-line"><span class="share">{h.share.toFixed(1)}%</span><span class="dot" style:background="var(--{h.source})"></span><span class="harness-name">{SOURCE_LABEL[h.source]}</span><span class="amount">{fmtCompact(h.tokens)}</span><span class="amount">{fmtUsd(h.priced ? h.cost : null)}</span></div>
+      {:else}
+        <div>No matching sessions</div>
+      {/each}
     </div>
+  </div>
+  <nav class="pagination" aria-label="Session pages">
     <label>Rows per page <select bind:value={pageSize} onchange={() => (page = 1)} aria-label="Rows per page">
       {#each [10, 20, 25, 50, 100] as size}<option value={size}>{size}</option>{/each}
     </select></label>
@@ -299,15 +309,14 @@
     padding-top: 0.75rem;
   }
   .pagination select, .pagination > button { height: 32px; }
-  .harness-breakdown { position: relative; margin-right: auto; }
-  .harness-pie { display: block; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 50%; cursor: help; }
-  .harness-tooltip { display: none; position: absolute; z-index: 10; bottom: 100%; left: 0; width: 22rem; max-width: 90vw; padding: 0.65rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.4rem; box-shadow: 0 3px 12px #0003; font-size: 0.8rem; }
-  .harness-breakdown:hover .harness-tooltip, .harness-breakdown:focus-within .harness-tooltip { display: block; }
+  .total-row { cursor: help; }
+  .harness-tooltip { display: none; position: fixed; z-index: 10; width: 22rem; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; box-sizing: border-box; padding: 0.65rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.4rem; box-shadow: 0 3px 12px #0003; font-size: 0.8rem; }
+  .harness-tooltip.visible { display: block; }
   .harness-rows { display: grid; grid-template-columns: max-content 0.6rem minmax(0, 1fr) max-content max-content; align-items: center; column-gap: 0.4rem; row-gap: 0.3rem; margin-top: 0.3rem; }
   .harness-line { display: contents; }
   .share { text-align: left; font-variant-numeric: tabular-nums; }
   .harness-name { text-align: left; }
   .amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; flex: none; }
-  @media (max-width: 480px) { .pagination { flex-wrap: wrap; } .harness-tooltip { min-width: 0; width: 85vw; } }
+  @media (max-width: 480px) { .pagination { flex-wrap: wrap; } }
 </style>
