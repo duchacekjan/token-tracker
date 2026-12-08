@@ -80,7 +80,7 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 **Widget visibility**
 
-A selected harness (Claude Code or Codex CLI) appears in the widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
+When **Keep running app in background** is on, a selected harness (Claude Code or Codex CLI) appears in the floating widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
 
 The tray's **Open Dashboard** command opens the Dashboard session list, even if Settings or session detail was last open.
 
@@ -142,7 +142,7 @@ Extra directories are stored in `settings.json` in the app config directory:
 
 If `settings.json` is missing or invalid, the app uses no extra directories.
 
-In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and keep the app running in the menu bar when the dashboard is closed.
+In Settings under **Widget**, you can show remaining quota instead of used quota and choose which harnesses appear. Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command while preserving the widget's selected visibility and position for when you enable it again.
 
 In-page links in Settings jump to Updates, Widget, or a provider's directories.
 
