@@ -43,8 +43,14 @@
     title={loading ? "Loading…" : "Reload"}
   >
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16">
-      <path d="M20 7v5h-5" />
-      <path d="M19 12a7 7 0 1 1-2.05-4.95L20 12" />
+      <g>
+        <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
+        <path d="M6 6v3h3" />
+      </g>
+      <g transform="rotate(180 12 12)">
+        <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
+        <path d="M6 6v3h3" />
+      </g>
     </svg>
   </button>
   <button
