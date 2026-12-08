@@ -23,25 +23,47 @@ test("filters sessions and updates the harness breakdown", async ({ page }) => {
 });
 
 test("restores relative and custom date selections across reloads", async ({ page }) => {
-  const preset = page.getByTestId("date-preset");
-  await expect(preset).toHaveValue("this-month");
-  await preset.selectOption("yesterday");
+  const trigger = page.getByRole("button", { name: "Date range" });
+  const popup = page.getByRole("dialog", { name: "Choose date range" });
+  await expect(trigger).toContainText("This month");
+  await trigger.click();
+  await expect(popup.getByRole("button", { name: "Friday, December 4, 2026" })).toBeDisabled();
+  await expect(popup.getByRole("button", { name: "Next month" })).toBeDisabled();
+  await popup.getByRole("button", { name: "Yesterday", exact: true }).click();
   await page.reload();
-  await expect(preset).toHaveValue("yesterday");
+  await expect(trigger).toContainText("Yesterday");
+  await trigger.click();
+  await expect(popup.getByRole("button", { name: "Thursday, December 3, 2026" })).toHaveAttribute("aria-pressed", "true");
+  await popup.getByRole("button", { name: "Cancel" }).click();
   await page.clock.fastForward("24:00:00");
   await page.reload();
-  await expect(preset).toHaveValue("yesterday");
-  await preset.selectOption("custom");
-  await expect(page.getByTestId("date-from")).toHaveValue("2026-12-04");
-  await page.getByTestId("date-from").fill("2026-12-01");
-  await page.getByTestId("date-to").fill("2026-12-03");
+  await expect(trigger).toContainText("Yesterday");
+  await trigger.click();
+  await expect(popup.getByRole("button", { name: "Friday, December 4, 2026" })).toHaveAttribute("aria-pressed", "true");
+  await popup.getByRole("button", { name: "Cancel" }).click();
+
+  await trigger.click();
+  await popup.getByRole("button", { name: "Custom", exact: true }).click();
+  await popup.getByRole("button", { name: "Tuesday, December 1, 2026" }).click();
+  await expect(popup.getByRole("button", { name: "Apply" })).toBeDisabled();
+  await popup.getByRole("button", { name: "Thursday, December 3, 2026" }).click();
+  await popup.getByRole("button", { name: "Cancel" }).click();
+  await expect(trigger).toContainText("Yesterday");
+
+  await trigger.click();
+  await popup.getByRole("button", { name: "Custom", exact: true }).click();
+  await popup.getByRole("button", { name: "Tuesday, December 1, 2026" }).click();
+  await popup.getByRole("button", { name: "Thursday, December 3, 2026" }).click();
+  await popup.getByRole("button", { name: "Apply" }).click();
   await page.reload();
-  await expect(preset).toHaveValue("custom");
-  await expect(page.getByTestId("date-from")).toHaveValue("2026-12-01");
-  await expect(page.getByTestId("date-to")).toHaveValue("2026-12-03");
-  await page.getByTestId("clear-dates").click();
+  await expect(trigger).toContainText("Dec 1, 2026");
+  await expect(trigger).toContainText("Dec 3, 2026");
+  await expect(page.getByTestId("session-row")).toHaveCount(3);
+  await trigger.click();
+  await popup.getByRole("button", { name: "All dates", exact: true }).click();
   await page.reload();
-  await expect(preset).toHaveValue("all");
+  await expect(trigger).toContainText("All dates");
+  await expect(page.getByTestId("session-row")).toHaveCount(6);
 });
 
 test("exports the filtered sessions as CSV", async ({ page }) => {
