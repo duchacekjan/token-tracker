@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { SessionSummary } from "../types";
+  import Pagination from "./Pagination.svelte";
   import { keyOf, trLabel } from "../filters";
   import { SOURCE_LABEL } from "../sourceLabels";
   import type { Source } from "../types";
@@ -284,14 +285,14 @@
       {/each}
     </div>
   </div>
-  <nav class="pagination" aria-label="Session pages">
-    <label>Rows per page <select bind:value={pageSize} onchange={() => (page = 1)} aria-label="Rows per page">
-      {#each [10, 20, 25, 50, 100] as size}<option value={size}>{size}</option>{/each}
-    </select></label>
-    <button class="icon" title="Previous page" aria-label="Previous page" disabled={currentPage === 1} onclick={() => page--}>‹</button>
-    <span>Page {currentPage} of {pageCount}</span>
-    <button class="icon" title="Next page" aria-label="Next page" disabled={currentPage === pageCount} onclick={() => page++}>›</button>
-  </nav>
+  <Pagination
+    page={currentPage}
+    {pageCount}
+    {pageSize}
+    total={sorted.length}
+    onpagechange={(nextPage) => (page = nextPage)}
+    onpagesizechange={(size) => { pageSize = size; page = 1; }}
+  />
 {/if}
 
 <style>
@@ -300,15 +301,6 @@
   .table-wrap tfoot td { box-shadow: 0 2px 0 var(--surface-2); }
   .table-spacer { height: 100%; }
   .table-spacer td { border: 0; padding: 0; }
-  .pagination {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.75rem;
-    padding-top: 0.75rem;
-  }
-  .pagination select, .pagination > button { height: 32px; }
   .total-row { cursor: help; }
   .harness-tooltip { display: none; position: fixed; z-index: 10; width: 22rem; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; box-sizing: border-box; padding: 0.65rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.4rem; box-shadow: 0 3px 12px #0003; font-size: 0.8rem; }
   .harness-tooltip.visible { display: block; }
@@ -318,5 +310,4 @@
   .harness-name { text-align: left; }
   .amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; flex: none; }
-  @media (max-width: 480px) { .pagination { flex-wrap: wrap; } }
 </style>
