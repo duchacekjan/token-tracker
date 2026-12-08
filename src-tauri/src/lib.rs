@@ -83,7 +83,13 @@ pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> ta
 
 fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
-    let check = MenuItem::with_id(app, "check-for-updates", "Check for Updates…", true, None::<&str>)?;
+    let check = MenuItem::with_id(
+        app,
+        "check-for-updates",
+        "Check for Updates…",
+        true,
+        None::<&str>,
+    )?;
     let settings = MenuItem::with_id(app, "open-settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
     #[cfg(target_os = "macos")]
     let submenu = menu.items()?.into_iter().next();
