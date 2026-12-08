@@ -208,8 +208,9 @@ pub fn run() {
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
             start_update_schedule(app, settings.update_check_interval);
             apply_background_mode(app.handle(), settings.background_mode)?;
-            if !settings.background_mode {
-                if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_title(&format!("Token Tracker v{}", app.package_info().version))?;
+                if !settings.background_mode {
                     window.show()?;
                 }
             }

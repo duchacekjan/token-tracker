@@ -220,6 +220,8 @@
   }
 </script>
 
+<svelte:head><title>{isWidget ? "Token Tracker" : `Token Tracker v${version}`}</title></svelte:head>
+
 {#if isWidget}
   <Widget />
 {:else}
@@ -330,9 +332,6 @@
       </div>
     {/if}
   </main>
-  {#if view !== "settings"}
-    <div class="app-version" aria-label="App version">v{version}</div>
-  {/if}
   </div>
   {#if exportOpen}
     <ExportModal {sessions} initial={filter} onclose={() => (exportOpen = false)} />
@@ -359,7 +358,6 @@
 {/if}
 
 <style>
-  .app-version { position: fixed; bottom: 3px; left: 68px; color: var(--muted); font-size: 0.7rem; line-height: 1; }
   .table-view { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 16px; }
   .table-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .tabs {
