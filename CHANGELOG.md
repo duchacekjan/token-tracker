@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.11.0
+
+### Added
+
+- Add a date range picker with presets and two calendars, plus numbered session pagination.
+- Add Settings section navigation, toggle switches, and native folder selection.
+- Show a harness breakdown when hovering or focusing the Total row.
+
+### Changed
+
+- Move the app version to the window title and use consistent short harness names.
+- Refine dashboard filter controls and add a Settings command to the tray menu.
+- Require background mode for the floating widget and restore its previous visibility when re-enabled.
+
+### Fixed
+
+- Clarify the split between quota rings and animate widget loading and refresh indicators.
+- Open the Dashboard view from the tray even when Settings or session details were previously shown.
+
 ## 0.10.0
 
 ### Added
