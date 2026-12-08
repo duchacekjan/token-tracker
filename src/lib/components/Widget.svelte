@@ -299,7 +299,6 @@
   .loading-ring-fill { stroke: var(--accent, #8b9bff); animation: loading-spin 1.2s linear infinite; }
   @keyframes loading-bar { from { transform: translateX(0); } to { transform: translateX(185%); } }
   @keyframes loading-spin { to { stroke-dashoffset: -100; } }
-  @media (prefers-reduced-motion: reduce) { .loading-fill, .loading-ring-fill { animation: none; } }
   .window { display: flex; align-items: center; gap: 4px; min-height: 16px; font-size: 11px; }
   .progress-window { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px 30px; }
   .progress-window .reset { grid-column: 3; overflow: hidden; text-overflow: ellipsis; }
