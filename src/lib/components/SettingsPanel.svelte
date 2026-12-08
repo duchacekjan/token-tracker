@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { getSettings, refreshPricing, saveSettings } from "../api";
+  import { getSettings, pickDirectory, refreshPricing, saveSettings } from "../api";
+  import { SOURCE_LABEL } from "../sourceLabels";
   import type { Settings, SettingsView, Source } from "../types";
   import { fmtDateTime } from "../format";
 
@@ -14,6 +15,7 @@
   let error = $state<string | null>(null);
   let saving = $state(false);
   let refreshing = $state(false);
+  let pickingDirectory = $state(false);
   let newClaude = $state("");
   let newCodex = $state("");
   let newGemini = $state("");
@@ -54,10 +56,10 @@
   }
 
   const harnesses: { id: Source; name: string }[] = [
-    { id: "claude", name: "Claude Code" },
-    { id: "codex", name: "Codex CLI" },
-    { id: "gemini", name: "Gemini CLI" },
-    { id: "antigravity", name: "Antigravity" },
+    { id: "claude", name: SOURCE_LABEL.claude },
+    { id: "codex", name: SOURCE_LABEL.codex },
+    { id: "gemini", name: SOURCE_LABEL.gemini },
+    { id: "antigravity", name: SOURCE_LABEL.antigravity },
   ];
 
   function updateHarness(id: Source, enabled: boolean) {
@@ -80,6 +82,25 @@
     }
     thresholdError = false;
     updatePreferences({ widgetThresholds: { warning: warningValue, critical: criticalValue, blocked: blockedValue } });
+  }
+
+  async function browse(kind: Source) {
+    if (pickingDirectory) return;
+    pickingDirectory = true;
+    error = null;
+    try {
+      const directory = await pickDirectory();
+      if (directory !== null) {
+        if (kind === "claude") newClaude = directory;
+        else if (kind === "codex") newCodex = directory;
+        else if (kind === "gemini") newGemini = directory;
+        else if (kind === "antigravity") newAntigravity = directory;
+      }
+    } catch (e) {
+      error = String(e);
+    } finally {
+      pickingDirectory = false;
+    }
   }
 
   function add(kind: "claude" | "codex" | "gemini" | "antigravity") {
@@ -125,130 +146,215 @@
 {#if loading}
   <div class="state">Loading settings…</div>
 {:else if view}
-  <h2>Updates</h2>
-  <div class="section preferences">
-    <div class="preference">
-      <span>Current version</span>
-      <span>v{version}</span>
-    </div>
-    <label class="preference">
-      <span>Check for updates</span>
-      <select disabled={saving} value={view.settings.updateCheckInterval} onchange={(e) => updatePreferences({ updateCheckInterval: e.currentTarget.value as Settings["updateCheckInterval"] })}>
-        <option value="hourly">Every hour</option>
-        <option value="every_six_hours">Every 6 hours</option>
-        <option value="daily">Daily</option>
-        <option value="off">Off</option>
-      </select>
-    </label>
-  </div>
-  <h2>Widget</h2>
-  <div class="section preferences">
-    <label class="preference">
-      <span>Visualization</span>
-      <select disabled={saving} value={view.settings.widgetChartStyle} onchange={(e) => updatePreferences({ widgetChartStyle: e.currentTarget.value as Settings["widgetChartStyle"] })}>
-        <option value="progress_bar">Progress bar</option>
-        <option value="donut">Donut</option>
-      </select>
-    </label>
-    <label class="preference">
-      <span>Show remaining instead of used</span>
-      <input type="checkbox" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
-    </label>
-    <fieldset class="harness-picker" disabled={saving}>
-      <legend>Visible harnesses</legend>
+  <div class="settings-layout">
+    <nav class="settings-nav" aria-label="Settings sections">
+      <a href="#settings-updates">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <g>
+            <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
+            <path d="M6 6v3h3" />
+          </g>
+          <g transform="rotate(180 12 12)">
+            <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
+            <path d="M6 6v3h3" />
+          </g>
+        </svg>
+        Updates
+      </a>
+      <a href="#settings-widget">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M4 19V5" />
+          <path d="M4 19h17" />
+          <path d="m7 15 4-4 3 2 5-6" />
+        </svg>
+        Widget
+      </a>
       {#each harnesses as harness (harness.id)}
-        <label><input type="checkbox" checked={view.settings.widgetHarnesses.includes(harness.id)} onchange={(e) => updateHarness(harness.id, e.currentTarget.checked)} /> {harness.name}</label>
+        <a href="#settings-{harness.id}-directories">
+          <svg class="nav-icon" style="color: var(--{harness.id})" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M3 7.5h7l2 2H21v8.8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 18.3z" />
+            <path d="M3 10h18" />
+          </svg>
+          {harness.name} directories
+        </a>
       {/each}
-    </fieldset>
-    <fieldset class="thresholds" disabled={saving}>
-      <legend>Usage color thresholds (%)</legend>
-      <div class="threshold-inputs">
-        <label>Warning <input type="text" inputmode="numeric" bind:value={warning} aria-invalid={thresholdError} /></label>
-        <label>Critical <input type="text" inputmode="numeric" bind:value={critical} aria-invalid={thresholdError} /></label>
-        <label>Blocked <input type="text" inputmode="numeric" bind:value={blocked} aria-invalid={thresholdError} /></label>
-        <button type="button" onclick={applyThresholds}>Apply</button>
+      <a href="#settings-pricing">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M20.5 13.5 13 21l-9-9V4h8z" />
+          <circle cx="8" cy="8" r="1" />
+        </svg>
+        Pricing
+      </a>
+    </nav>
+    <div class="settings-content">
+      <h2 id="settings-updates">Updates</h2>
+      <div class="section preferences">
+        <label class="preference">
+          <span class="update-label">
+            <span id="update-check-label">Check for updates</span>
+            <span class="version" aria-hidden="true">v{version}</span>
+          </span>
+          <select aria-labelledby="update-check-label" disabled={saving} value={view.settings.updateCheckInterval} onchange={(e) => updatePreferences({ updateCheckInterval: e.currentTarget.value as Settings["updateCheckInterval"] })}>
+            <option value="hourly">Every hour</option>
+            <option value="every_six_hours">Every 6 hours</option>
+            <option value="daily">Daily</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
       </div>
-      {#if thresholdError}<p class="threshold-error" role="alert">Enter whole numbers from 0 to 100 in increasing order.</p>{/if}
-    </fieldset>
-    <label class="preference">
-      <span>Keep running in menu bar when dashboard is closed</span>
-      <input type="checkbox" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
-    </label>
-  </div>
-  {#each [{ kind: "claude" as const, title: "Claude Code", dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: "Codex CLI", dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: "Gemini CLI", dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: "Antigravity", dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
-    <h2>{g.title} directories</h2>
-    <div class="section">
-      <p class="muted">Effective directories (read-only)</p>
-      <ul class="dirlist">
-        {#each g.dirs as d (d)}
-          <li><span class="path mono">{d}</span></li>
-        {:else}
-          <li class="muted">None found</li>
-        {/each}
-      </ul>
-      <p class="muted">Extra directories</p>
-      <p class="muted">Folder containing .jsonl session files (scanned recursively).</p>
-      <ul class="dirlist">
-        {#each g.extra as d, i (d)}
-          <li>
-            <span class="path mono">{d}</span>
-            <button disabled={saving} onclick={() => remove(g.kind, i)}>Remove</button>
-          </li>
-        {:else}
-          <li class="muted">No extra directories</li>
-        {/each}
-      </ul>
-      <form
-        class="addrow"
-        onsubmit={(e) => {
-          e.preventDefault();
-          add(g.kind);
-        }}
-      >
-        {#if g.kind === "claude"}
-          <input type="text" placeholder="/path/to/.claude/projects" bind:value={newClaude} />
-          <button class="primary" disabled={saving || !newClaude.trim()}>Add</button>
-        {:else if g.kind === "codex"}
-          <input type="text" placeholder="/path/to/.codex/sessions" bind:value={newCodex} />
-          <button class="primary" disabled={saving || !newCodex.trim()}>Add</button>
-        {:else if g.kind === "gemini"}
-          <input type="text" placeholder="/path/to/.gemini/tmp" bind:value={newGemini} />
-          <button class="primary" disabled={saving || !newGemini.trim()}>Add</button>
-        {:else}
-          <input type="text" placeholder="/path/to/.gemini/antigravity" bind:value={newAntigravity} />
-          <button class="primary" disabled={saving || !newAntigravity.trim()}>Add</button>
-        {/if}
-      </form>
-    </div>
-  {/each}
+      <h2 id="settings-widget">Widget</h2>
+      <div class="section preferences">
+        <label class="preference">
+          <span>Keep running app in background</span>
+          <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
+        </label>
+        <label class="preference">
+          <span>Visualization</span>
+          <select disabled={saving} value={view.settings.widgetChartStyle} onchange={(e) => updatePreferences({ widgetChartStyle: e.currentTarget.value as Settings["widgetChartStyle"] })}>
+            <option value="progress_bar">Progress bar</option>
+            <option value="donut">Donut</option>
+          </select>
+        </label>
+        <label class="preference">
+          <span>Show remaining instead of used</span>
+          <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
+        </label>
+        <fieldset class="harness-picker" disabled={saving}>
+          <legend>Visible harnesses</legend>
+          {#each harnesses as harness (harness.id)}
+            <label><input class="switch" type="checkbox" role="switch" checked={view.settings.widgetHarnesses.includes(harness.id)} onchange={(e) => updateHarness(harness.id, e.currentTarget.checked)} /> {harness.name}</label>
+          {/each}
+        </fieldset>
+        <fieldset class="thresholds" disabled={saving}>
+          <legend>Usage color thresholds (%)</legend>
+          <div class="threshold-inputs">
+            <label>Warning <input type="text" inputmode="numeric" bind:value={warning} aria-invalid={thresholdError} /></label>
+            <label>Critical <input type="text" inputmode="numeric" bind:value={critical} aria-invalid={thresholdError} /></label>
+            <label>Blocked <input type="text" inputmode="numeric" bind:value={blocked} aria-invalid={thresholdError} /></label>
+            <button type="button" onclick={applyThresholds}>Apply</button>
+          </div>
+          {#if thresholdError}<p class="threshold-error" role="alert">Enter whole numbers from 0 to 100 in increasing order.</p>{/if}
+        </fieldset>
+      </div>
+      {#each [{ kind: "claude" as const, title: harnesses[0].name, dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: harnesses[1].name, dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: harnesses[2].name, dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: harnesses[3].name, dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
+        <h2 id="settings-{g.kind}-directories">{g.title} directories</h2>
+        <div class="section">
+          <p class="muted">Effective directories (read-only)</p>
+          <ul class="dirlist">
+            {#each g.dirs as d (d)}
+              <li><span class="path mono">{d}</span></li>
+            {:else}
+              <li class="muted">None found</li>
+            {/each}
+          </ul>
+          <p class="muted">Extra directories</p>
+          <p class="muted">Folder containing .jsonl session files (scanned recursively).</p>
+          <ul class="dirlist">
+            {#each g.extra as d, i (d)}
+              <li>
+                <span class="path mono">{d}</span>
+                <button disabled={saving} onclick={() => remove(g.kind, i)}>Remove</button>
+              </li>
+            {:else}
+              <li class="muted">No extra directories</li>
+            {/each}
+          </ul>
+          <form
+            class="addrow"
+            onsubmit={(e) => {
+              e.preventDefault();
+              add(g.kind);
+            }}
+          >
+            {#if g.kind === "claude"}
+              <input type="text" placeholder="/path/to/.claude/projects" bind:value={newClaude} />
+            {:else if g.kind === "codex"}
+              <input type="text" placeholder="/path/to/.codex/sessions" bind:value={newCodex} />
+            {:else if g.kind === "gemini"}
+              <input type="text" placeholder="/path/to/.gemini/tmp" bind:value={newGemini} />
+            {:else}
+              <input type="text" placeholder="/path/to/.gemini/antigravity" bind:value={newAntigravity} />
+            {/if}
+            <button type="button" disabled={saving || pickingDirectory} aria-label="Browse {g.title} directories" onclick={() => browse(g.kind)}>Browse</button>
+            <button class="primary" disabled={saving || !(g.kind === "claude" ? newClaude : g.kind === "codex" ? newCodex : g.kind === "gemini" ? newGemini : newAntigravity).trim()}>Add</button>
+          </form>
+        </div>
+      {/each}
 
-  <h2>Pricing</h2>
-  <div class="section">
-    <dl class="kv">
-      <dt>Source</dt>
-      <dd><span class="badge {view.pricing.source === 'online' ? 'codex' : 'warn'}">{view.pricing.source}</span></dd>
-      <dt>Updated</dt>
-      <dd>{fmtDateTime(view.pricing.updatedAt)}</dd>
-      <dt>Models</dt>
-      <dd>{view.pricing.modelCount}</dd>
-      {#if view.pricing.error}
-        <dt>Error</dt>
-        <dd style="color: var(--danger)">{view.pricing.error}</dd>
-      {/if}
-    </dl>
-    <button class="primary" onclick={refresh} disabled={refreshing}>
-      {refreshing ? "Refreshing…" : "Refresh prices"}
-    </button>
+      <h2 id="settings-pricing">Pricing</h2>
+      <div class="section">
+        <dl class="kv">
+          <dt>Source</dt>
+          <dd><span class="badge {view.pricing.source === 'online' ? 'codex' : 'warn'}">{view.pricing.source}</span></dd>
+          <dt>Updated</dt>
+          <dd>{fmtDateTime(view.pricing.updatedAt)}</dd>
+          <dt>Models</dt>
+          <dd>{view.pricing.modelCount}</dd>
+          {#if view.pricing.error}
+            <dt>Error</dt>
+            <dd style="color: var(--danger)">{view.pricing.error}</dd>
+          {/if}
+        </dl>
+        <button class="primary" onclick={refresh} disabled={refreshing}>
+          {refreshing ? "Refreshing…" : "Refresh prices"}
+        </button>
+      </div>
+    </div>
   </div>
 {/if}
 
 <style>
+  .settings-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .settings-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 12px; }
+  .settings-nav a { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
+  .nav-icon { flex: none; width: 16px; height: 16px; }
+  .settings-nav a:hover, .settings-nav a:focus-visible { color: var(--text); background: var(--surface-2); }
+  .settings-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .settings-content { min-width: 0; }
+  .addrow { flex-wrap: wrap; }
+  .addrow input { min-width: 0; }
+  .settings-content h2 { scroll-margin-top: 14px; }
+  @media (max-width: 700px) {
+    .settings-layout { display: block; }
+    .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; padding-top: 0; }
+  }
   .preferences { padding: 4px 14px; }
   .preference { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
-  .preference + .preference, .thresholds + .preference { border-top: 1px solid var(--border); }
+  .update-label { display: flex; flex-direction: column; line-height: 1.1; }
+  .version { color: var(--muted); font-size: 0.85em; }
+  .preference + .preference { border-top: 1px solid var(--border); }
   .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .harness-picker legend { padding: 0 6px 0 0; }
-  .harness-picker label { white-space: nowrap; }
+  .harness-picker label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .switch {
+    appearance: none;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    margin: 0;
+    border: 1px solid var(--muted);
+    border-radius: 999px;
+    background: var(--muted);
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+  .switch::before {
+    content: "";
+    display: block;
+    width: 14px;
+    height: 14px;
+    margin: 2px;
+    border-radius: 50%;
+    background: var(--surface);
+    transition: transform 0.15s;
+  }
+  .switch:checked { background: var(--accent); border-color: var(--accent); }
+  .switch:checked::before { transform: translateX(16px); }
+  .switch:disabled { opacity: 0.55; cursor: default; }
+  @media (forced-colors: active) {
+    .switch { appearance: auto; }
+    .switch::before { display: none; }
+  }
   .thresholds { border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .thresholds legend { padding: 0 6px 0 0; }
   .threshold-inputs { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }

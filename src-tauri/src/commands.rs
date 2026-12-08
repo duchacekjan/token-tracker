@@ -303,6 +303,23 @@ pub async fn save_csv(
 }
 
 #[tauri::command]
+pub async fn pick_directory(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(chosen) = app.dialog().file().blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let path = chosen.into_path().map_err(|e| e.to_string())?;
+        let path = path
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "Selected directory path is not valid UTF-8".to_string())?;
+        Ok(Some(path))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub fn get_settings(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -317,6 +334,12 @@ pub fn save_settings(
     settings: Settings,
 ) -> Result<SettingsView, String> {
     discovery::save_settings(&config_dir(&app)?, &settings).map_err(|e| e.to_string())?;
+    crate::widget_state::apply_background_mode(&app, settings.background_mode)
+        .map_err(|e| e.to_string())?;
+    app.state::<crate::WidgetMenuItem>()
+        .0
+        .set_enabled(settings.background_mode)
+        .map_err(|e| e.to_string())?;
     app.state::<crate::UpdateSchedule>()
         .0
         .send_if_modified(|current| {

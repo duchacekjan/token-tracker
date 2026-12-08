@@ -35,6 +35,9 @@ export const refreshAntigravityQuota = (): Promise<QuotaWindow[]> =>
 export const saveSettings = (settings: Settings): Promise<SettingsView> =>
   inTauri ? invoke<SettingsView>("save_settings", { settings }) : mockApi.saveSettings(settings);
 
+export const pickDirectory = (): Promise<string | null> =>
+  inTauri ? invoke<string | null>("pick_directory") : Promise.resolve(null);
+
 export const getDbWarning = (): Promise<string | null> =>
   inTauri ? invoke<string | null>("get_db_warning") : mockApi.getDbWarning();
 

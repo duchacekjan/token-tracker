@@ -11,7 +11,7 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 - **Shared filters.** The filter bar applies to both tabs. See [Filters](#filters).
 - **CSV export.** Writes the filtered sessions, transcripts or turns to a CSV file. See [CSV export](#csv-export).
 - **Session detail.** Shows the token usage of one session, broken down by transcript.
-- **Settings.** Adds extra log directories for Claude Code, Codex CLI, Gemini CLI or Antigravity.
+- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity.
 - **Pricing refresh.** Downloads current model prices and adds changes to the price history. See [Pricing](#pricing).
 
 ## Prerequisites
@@ -80,11 +80,19 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 **Widget visibility**
 
-A selected harness (Claude Code or Codex CLI) appears in the widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
+When **Keep running app in background** is on, a selected harness (Claude or Codex) appears in the floating widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
+
+During initial load and refresh, the widget shows a moving bar or ring segment matching its visualization setting. This loading animation continues even when reduced motion is enabled.
+
+The tray's **Open Dashboard** command opens the Dashboard session list, even if Settings or session detail was last open.
+
+The tray's **Settings…** command opens Settings directly. The app menu's **Settings…** command does too.
+
+When a harness has both session and weekly quotas, the widget shows them as two halves of one ring with a visible gap between them. A single quota uses a complete ring.
 
 **Claude sign-in (macOS and Windows)**
 
-When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude Code. It opens a terminal that runs `claude auth login`.
+When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude. It opens a terminal that runs `claude auth login`.
 
 **Optional Antigravity quota widget**
 
@@ -123,6 +131,8 @@ Settings lets you add more directories for Claude Code, Codex CLI, Gemini CLI or
 - Gemini CLI: `/path/to/.gemini/tmp`
 - Antigravity: `/path/to/.gemini/antigravity`
 
+For any provider, enter a folder path manually or use **Browse** to select a folder and fill the path field. Click **Add** to save it.
+
 Duplicate and missing paths are ignored.
 
 Extra directories are stored in `settings.json` in the app config directory:
@@ -137,6 +147,10 @@ Extra directories are stored in `settings.json` in the app config directory:
 ```
 
 If `settings.json` is missing or invalid, the app uses no extra directories.
+
+In Settings under **Widget**, you can show remaining quota instead of used quota and choose which harnesses appear. Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command while preserving the widget's selected visibility and position for when you enable it again.
+
+In-page links in Settings jump to Updates, Widget, or a provider's directories.
 
 **Reload and local database**
 
@@ -202,18 +216,18 @@ Claude Code runs subagents as separate transcripts. They are stored as `agent-<i
 
 - **Worker detection.** A transcript is a worker when it lives in a `subagents` directory, or when its entries have `agentId` and the first entry with an `isSidechain` field has `isSidechain` set to `true`. Inline sidechain turns in a main transcript do not make it a worker; they stay in the main transcript. The label and agent type come from the sibling `.meta.json` fields `description` and `agentType`. A missing or invalid meta file leaves both empty.
 - **Grouping.** Claude transcripts with the same source and session ID form one session. Within it, the main transcript comes first, then workers by first turn timestamp (no timestamp last), then by file path. Codex groups subagent transcripts under their top-level invoking session using parent IDs. A session can consist of worker transcripts only. Its file path is that of its first transcript.
-- **Session list.** One row per session. Tokens, turns and cost are summed over its transcripts. Models are the union. Start is the earliest turn and end is the latest. A `+N workers` badge shows the worker count. The chevron expands one row per transcript, with its label, agent type, models, time range, tokens and cost. Search matches the label, agent ID and agent type of worker transcripts. The `Main` label is not searched. A session shows `log deleted` only when all its transcripts are deleted. Each transcript row shows its own badge.
+- **Session list.** One row per session. Tokens, turns and cost are summed over its transcripts. Models are the union. Start is the earliest turn and end is the latest. A `+N workers` badge shows the worker count. The chevron expands one row per transcript, with its label, agent type, models, time range, tokens and cost. Search matches the label, agent ID and agent type of worker transcripts. The `Main` label is not searched. A session shows `log deleted` only when all its transcripts are deleted. Each transcript row shows its own badge. The dashboard window title includes the app version. Hover or focus the Total row to see each harness's share, token total and cost. The full-width pagination bar shows the visible row range, lets you choose rows per page, and provides first, previous, numbered, next and last page controls. On narrow screens, the controls fit on one row.
 - **Session detail.** The Transcripts table lists each transcript with its turns, tokens, cost and share of the session cost. The File card shows the main transcript path and the worker count. The Turns table has a Transcript column. When the session has more than one transcript, a filter shows the turns of one transcript. Turns are sorted by time, with turns that have no timestamp last.
 
 ## Filters
 
 The Table and Charts tabs share one filter bar above them. The same filters apply to both tabs.
 
-- **Source.** All sources, or only Claude Code, Codex CLI, Gemini CLI or Antigravity.
+- **Source.** All sources, or only Claude, Codex, Gemini or Antigravity.
 - **Search.** Matches the project, session ID, model, and the label, agent ID and agent type of worker transcripts. See [Sessions and worker transcripts](#sessions-and-worker-transcripts).
-- **Date range.** Choose all dates, today, yesterday, this or last week, this or last month, or a custom range. Weeks run Monday through Sunday. Dates use local time and both ends are inclusive. A session is kept when its start time falls on a day within the range; sessions without a start time are excluded when a range is active. The selection is remembered when the app is reopened, and relative ranges move with the calendar. Clear dates removes the range.
+- **Date range.** Open the date-range input to show a preset sidebar and two month calendars. Choose a preset to apply it immediately. Choose **Custom** to enable the calendars, select a start and end date, then click **Apply**. **Cancel** leaves the previous range unchanged. **All dates** clears the range. Weeks run Monday through Sunday. Dates use local time and both ends are inclusive. A session is kept when its start time falls on a day within the range; sessions without a start time are excluded when a range is active. The selection is remembered when the app is reopened, and relative ranges move with the calendar.
 
-The count next to the buttons shows how many sessions match, out of the total. Reload runs the scan again. Export CSV opens the export dialog. See [CSV export](#csv-export).
+The count next to the **Reload** and **Export CSV** icon buttons shows how many sessions match, out of the total. Reload runs the scan again. Export CSV opens the export dialog. See [CSV export](#csv-export).
 
 ## Charts
 

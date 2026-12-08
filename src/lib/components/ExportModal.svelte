@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { SOURCE_LABEL } from "../sourceLabels";
   import type { SessionDetail, SessionFilter, SessionSummary, Source } from "../types";
   import { getSessionsDetail, saveCsv } from "../api";
   import { keyOf } from "../filters";
@@ -153,10 +154,10 @@
       <fieldset>
         <legend>Sessions</legend>
         <div class="row">
-          <label><input type="checkbox" bind:checked={claude} /> Claude</label>
-          <label><input type="checkbox" bind:checked={codex} /> Codex</label>
-          <label><input type="checkbox" bind:checked={gemini} /> Gemini</label>
-          <label><input type="checkbox" bind:checked={antigravity} /> Antigravity</label>
+          <label><input type="checkbox" bind:checked={claude} /> {SOURCE_LABEL.claude}</label>
+          <label><input type="checkbox" bind:checked={codex} /> {SOURCE_LABEL.codex}</label>
+          <label><input type="checkbox" bind:checked={gemini} /> {SOURCE_LABEL.gemini}</label>
+          <label><input type="checkbox" bind:checked={antigravity} /> {SOURCE_LABEL.antigravity}</label>
           <label>From <input type="date" bind:value={from} /></label>
           <label>To <input type="date" bind:value={to} /></label>
         </div>

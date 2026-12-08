@@ -15,6 +15,6 @@ test("harness with credentials but no quota shows a Refresh button", async ({ pa
     };
   });
   await page.goto("/?view=widget");
-  await expect(page.locator("section.codex h2")).toHaveText("Codex CLI");
-  await expect(page.getByRole("button", { name: "Refresh Codex CLI quota" })).toBeVisible();
+  await expect(page.locator("section.codex h2")).toHaveText("Codex");
+  await expect(page.getByRole("button", { name: "Refresh Codex quota" })).toBeVisible();
 });

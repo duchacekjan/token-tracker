@@ -9,7 +9,7 @@ pub mod quota;
 pub mod startup;
 mod widget_state;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use tauri::image::Image;
 #[cfg(not(target_os = "macos"))]
 use tauri::menu::HELP_SUBMENU_ID;
@@ -20,11 +20,16 @@ use tauri_plugin_updater::UpdaterExt;
 use tokio::sync::watch;
 
 pub(crate) struct UpdateSchedule(watch::Sender<discovery::UpdateCheckInterval>);
-pub(crate) struct SettingsRequested(AtomicBool);
+pub(crate) struct NavigationRequested(AtomicU8);
+pub(crate) struct WidgetMenuItem(MenuItem<tauri::Wry>);
 
 #[tauri::command]
-fn take_settings_request(state: tauri::State<'_, SettingsRequested>) -> bool {
-    state.0.swap(false, Ordering::SeqCst)
+fn take_navigation_request(state: tauri::State<'_, NavigationRequested>) -> Option<&'static str> {
+    match state.0.swap(0, Ordering::SeqCst) {
+        1 => Some("dashboard"),
+        2 => Some("settings"),
+        _ => None,
+    }
 }
 
 fn start_update_schedule(app: &mut tauri::App, interval: discovery::UpdateCheckInterval) {
@@ -79,21 +84,7 @@ pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> ta
 
 fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
-    let check = MenuItem::with_id(
-        app,
-        "check-for-updates",
-        "Check for Updates…",
-        true,
-        None::<&str>,
-    )?;
     let settings = MenuItem::with_id(app, "open-settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
-    #[cfg(target_os = "macos")]
-    let submenu = menu.items()?.into_iter().next();
-    #[cfg(not(target_os = "macos"))]
-    let submenu = menu.get(HELP_SUBMENU_ID);
-    if let Some(submenu) = submenu.and_then(|item| item.as_submenu().cloned()) {
-        submenu.insert(&check, 1)?;
-    }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let settings_menu = menu.items()?.into_iter().next();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -105,13 +96,25 @@ fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+fn setup_tray(app: &tauri::AppHandle, background: bool) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
-    let widget = MenuItem::with_id(app, "toggle-widget", "Toggle widget", true, None::<&str>)?;
-    let check = MenuItem::with_id(app, "check-for-updates", "Check for Updates…", true, None::<&str>)?;
+    let widget = MenuItem::with_id(
+        app,
+        "toggle-widget",
+        "Toggle widget",
+        background,
+        None::<&str>,
+    )?;
+    let settings = MenuItem::with_id(
+        app,
+        "open-settings",
+        "Settings…",
+        true,
+        None::<&str>,
+    )?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &widget, &check, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &widget, &settings, &separator, &quit])?;
     let size = 36;
     let mut pixels = vec![0; size * size * 4];
     // Three filled bars form a simple usage chart at a 2x menu-bar resolution.
@@ -128,6 +131,7 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .icon(Image::new_owned(pixels, size as u32, size as u32))
         .icon_as_template(true)
         .build(app)?;
+    app.manage(WidgetMenuItem(widget));
     Ok(())
 }
 
@@ -143,24 +147,33 @@ fn show_dashboard(app: &tauri::AppHandle) {
 fn handle_menu(app: &tauri::AppHandle, id: &str) {
     match id {
         "open" => {
-            show_dashboard(app);
-        }
-        "check-for-updates" => {
+            app.state::<NavigationRequested>()
+                .0
+                .store(1, Ordering::SeqCst);
             show_dashboard(app);
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.emit("check-for-updates", ());
+                let _ = window.emit("navigation-requested", ());
             }
         }
         "open-settings" => {
-            app.state::<SettingsRequested>()
+            app.state::<NavigationRequested>()
                 .0
-                .store(true, Ordering::SeqCst);
+                .store(2, Ordering::SeqCst);
             show_dashboard(app);
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.emit("open-settings", ());
+                let _ = window.emit("navigation-requested", ());
             }
         }
         "toggle-widget" => {
+            let background = app
+                .path()
+                .app_config_dir()
+                .ok()
+                .map(|dir| discovery::load_settings(&dir).background_mode)
+                .unwrap_or(false);
+            if !background {
+                return;
+            }
             if let Some(window) = app.get_webview_window("widget") {
                 if window.is_visible().unwrap_or(false) {
                     if window.hide().is_ok() {
@@ -191,12 +204,13 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             app.manage(quota::AntigravityQuotaState::default());
-            app.manage(SettingsRequested(AtomicBool::new(false)));
+            app.manage(NavigationRequested(AtomicU8::new(0)));
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
             start_update_schedule(app, settings.update_check_interval);
             apply_background_mode(app.handle(), settings.background_mode)?;
-            if !settings.background_mode {
-                if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_title(&format!("Token Tracker v{}", app.package_info().version))?;
+                if !settings.background_mode {
                     window.show()?;
                 }
             }
@@ -224,9 +238,9 @@ pub fn run() {
             #[cfg(windows)]
             let widget = widget.shadow(false);
             let widget = widget.build()?;
-            widget_state::initialize(app.handle(), &widget)?;
+            widget_state::initialize(app.handle(), &widget, settings.background_mode)?;
             setup_app_menu(app.handle())?;
-            setup_tray(app.handle())?;
+            setup_tray(app.handle(), settings.background_mode)?;
             Ok(())
         })
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
@@ -265,8 +279,9 @@ pub fn run() {
             commands::get_session,
             commands::get_sessions_detail,
             commands::save_csv,
+            commands::pick_directory,
             commands::get_settings,
-            take_settings_request,
+            take_navigation_request,
             commands::save_settings,
             commands::refresh_pricing,
             commands::get_db_warning,

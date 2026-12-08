@@ -139,33 +139,32 @@
   onMount(() => {
     if (isWidget || !isTauri()) return;
     let disposed = false;
-    let unlisten: UnlistenFn | undefined;
     let unlistenPeriodic: UnlistenFn | undefined;
-    let unlistenSettings: UnlistenFn | undefined;
-    const openRequestedSettings = async () => {
-      if (await invoke<boolean>("take_settings_request")) view = "settings";
+    let unlistenNavigation: UnlistenFn | undefined;
+    let navigationQueue = Promise.resolve();
+    const openRequestedView = () => {
+      navigationQueue = navigationQueue.then(async () => {
+        const requested = await invoke<"dashboard" | "settings" | null>("take_navigation_request");
+        if (requested === "dashboard") view = "list";
+        else if (requested === "settings") view = "settings";
+      }).catch(() => {});
     };
-    listen("open-settings", () => void openRequestedSettings().catch(() => {})).then((stop) => {
+    listen("navigation-requested", openRequestedView).then((stop) => {
       if (disposed) stop();
       else {
-        unlistenSettings = stop;
-        void openRequestedSettings().catch(() => {});
+        unlistenNavigation = stop;
+        openRequestedView();
       }
     }).catch(() => {});
     listen("periodic-update-available", () => void checkForUpdates()).then((stop) => {
       if (disposed) stop();
       else unlistenPeriodic = stop;
     }).catch(() => {});
-    listen("check-for-updates", () => void checkForUpdates(true)).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
-    }).catch(() => {});
     void checkForUpdates();
     return () => {
       disposed = true;
-      unlisten?.();
       unlistenPeriodic?.();
-      unlistenSettings?.();
+      unlistenNavigation?.();
       clearTimeout(updateToastTimer);
       if (update && !installingUpdate && !downloadingUpdate) void update.close();
     };
@@ -220,6 +219,8 @@
     view = "detail";
   }
 </script>
+
+<svelte:head><title>{isWidget ? "Token Tracker" : `Token Tracker v${version}`}</title></svelte:head>
 
 {#if isWidget}
   <Widget />
@@ -331,9 +332,6 @@
       </div>
     {/if}
   </main>
-  {#if view !== "settings"}
-    <div class="app-version" aria-label="App version">v{version}</div>
-  {/if}
   </div>
   {#if exportOpen}
     <ExportModal {sessions} initial={filter} onclose={() => (exportOpen = false)} />
@@ -360,7 +358,6 @@
 {/if}
 
 <style>
-  .app-version { position: fixed; bottom: 3px; left: 68px; color: var(--muted); font-size: 0.7rem; line-height: 1; }
   .table-view { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 16px; }
   .table-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .tabs {

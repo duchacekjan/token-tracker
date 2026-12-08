@@ -112,3 +112,69 @@ for (const style of ["donut", "progress_bar"] as const) {
     await expect(page.getByRole("progressbar", { name: "Antigravity Weekly used" })).toBeVisible();
   });
 }
+
+for (const style of ["donut", "progress_bar"] as const) {
+  for (const reducedMotion of [false, true]) {
+    test(`${style} loading resolves with ${reducedMotion ? "reduced" : "full"} motion`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: reducedMotion ? "reduce" : "no-preference" });
+      await page.addInitScript((chartStyle) => {
+        const w = window as any;
+        const callbacks: Record<number, (event: unknown) => void> = {};
+        let nextCallback = 1;
+        w.resolveQuota = () => {};
+        w.__TAURI_INTERNALS__ = {
+          metadata: { currentWindow: { label: "widget" } },
+          transformCallback: (callback: (event: unknown) => void) => {
+            const id = nextCallback++;
+            callbacks[id] = callback;
+            return id;
+          },
+          invoke: async (command: string, args: any) => {
+            if (command === "get_settings") return { settings: { widgetChartStyle: chartStyle, widgetShowRemaining: false, widgetHarnesses: ["antigravity"] } };
+            if (command === "get_quota_windows") return new Promise((resolve) => {
+              w.resolveQuota = () => resolve({ windows: [{ harness: "antigravity", label: "Weekly", usedPercent: 40, resetsAt: null }], authRequired: [], antigravityCliAvailable: true });
+            });
+            if (command === "plugin:window|is_visible") return true;
+            if (command === "plugin:event|listen") {
+              if (args.event === "widget-shown") w.showWidget = () => callbacks[args.handler]({});
+              return 1;
+            }
+            return null;
+          },
+        };
+      }, style);
+      await page.goto("/?view=widget");
+      const animationSelector = style === "donut" ? ".loading-ring-fill" : ".loading-fill";
+      const animated = page.locator(animationSelector);
+      await expect(animated).toBeVisible();
+      await expect(page.getByRole("status", { name: "Loading quota usage" })).toHaveCSS("flex-direction", style === "donut" ? "row" : "column");
+      const sampleMotion = async () => animated.evaluate((element) => {
+        const animations = element.getAnimations();
+        if (!animations.length) return { count: 0, start: "", middle: "" };
+        const animation = animations[0];
+        animation.pause();
+        animation.currentTime = 0;
+        const property = element.classList.contains("loading-fill") ? "transform" : "stroke-dashoffset";
+        const start = getComputedStyle(element).getPropertyValue(property);
+        animation.currentTime = 600;
+        return { count: animations.length, start, middle: getComputedStyle(element).getPropertyValue(property) };
+      });
+      const initial = await sampleMotion();
+      expect(initial.count).toBe(1);
+      expect(initial.middle).not.toBe(initial.start);
+      await page.evaluate(() => (window as any).resolveQuota());
+      const quota = page.getByRole("progressbar", { name: "Antigravity Weekly used" });
+      await expect(quota).toHaveAttribute("aria-valuenow", "40");
+      await expect(animated).toHaveCount(0);
+      await page.evaluate(() => { void (window as any).showWidget(); });
+      await expect(animated).toBeVisible();
+      await expect(quota).toHaveAttribute("aria-valuenow", "40");
+      const refreshing = await sampleMotion();
+      expect(refreshing.count).toBe(1);
+      expect(refreshing.middle).not.toBe(refreshing.start);
+      await page.evaluate(() => (window as any).resolveQuota());
+      await expect(animated).toHaveCount(0);
+      await expect(quota).toHaveAttribute("aria-valuenow", "40");
+    });
+  }
+}

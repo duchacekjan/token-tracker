@@ -1,4 +1,5 @@
-import type { SessionDetail, SessionSummary, Source } from "../types";
+import type { SessionDetail, SessionSummary } from "../types";
+import { SOURCE_LABEL } from "../sourceLabels";
 import { keyOf } from "../filters";
 import { projectName, totalTokens } from "../format";
 
@@ -8,8 +9,6 @@ export type Dim = "source" | "model" | "project";
 
 export const TOP_N = 10;
 export const OTHER = "Other";
-
-export const SOURCE_LABEL: Record<Source, string> = { claude: "Claude Code", codex: "Codex", gemini: "Gemini", antigravity: "Antigravity" };
 
 const p2 = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;

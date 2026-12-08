@@ -178,6 +178,29 @@ button.nav-button.active {
 .toolbar .count {
   color: var(--muted);
 }
+.dashboard-toolbar input,
+.dashboard-toolbar select,
+.dashboard-toolbar button {
+  height: 32px;
+}
+.dashboard-toolbar input[type="date"] {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+button.dashboard-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+button.dashboard-icon-button svg {
+  width: 16px;
+  height: 16px;
+}
 
 .table-wrap {
   background: var(--surface);
