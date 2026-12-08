@@ -84,21 +84,7 @@ pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> ta
 
 fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
-    let check = MenuItem::with_id(
-        app,
-        "check-for-updates",
-        "Check for Updates…",
-        true,
-        None::<&str>,
-    )?;
     let settings = MenuItem::with_id(app, "open-settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
-    #[cfg(target_os = "macos")]
-    let submenu = menu.items()?.into_iter().next();
-    #[cfg(not(target_os = "macos"))]
-    let submenu = menu.get(HELP_SUBMENU_ID);
-    if let Some(submenu) = submenu.and_then(|item| item.as_submenu().cloned()) {
-        submenu.insert(&check, 1)?;
-    }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let settings_menu = menu.items()?.into_iter().next();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -119,16 +105,16 @@ fn setup_tray(app: &tauri::AppHandle, background: bool) -> tauri::Result<()> {
         background,
         None::<&str>,
     )?;
-    let check = MenuItem::with_id(
+    let settings = MenuItem::with_id(
         app,
-        "check-for-updates",
-        "Check for Updates…",
+        "open-settings",
+        "Settings…",
         true,
         None::<&str>,
     )?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &widget, &check, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &widget, &settings, &separator, &quit])?;
     let size = 36;
     let mut pixels = vec![0; size * size * 4];
     // Three filled bars form a simple usage chart at a 2x menu-bar resolution.
@@ -167,12 +153,6 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
             show_dashboard(app);
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.emit("navigation-requested", ());
-            }
-        }
-        "check-for-updates" => {
-            show_dashboard(app);
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.emit("check-for-updates", ());
             }
         }
         "open-settings" => {

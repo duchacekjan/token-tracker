@@ -139,7 +139,6 @@
   onMount(() => {
     if (isWidget || !isTauri()) return;
     let disposed = false;
-    let unlisten: UnlistenFn | undefined;
     let unlistenPeriodic: UnlistenFn | undefined;
     let unlistenNavigation: UnlistenFn | undefined;
     let navigationQueue = Promise.resolve();
@@ -161,14 +160,9 @@
       if (disposed) stop();
       else unlistenPeriodic = stop;
     }).catch(() => {});
-    listen("check-for-updates", () => void checkForUpdates(true)).then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
-    }).catch(() => {});
     void checkForUpdates();
     return () => {
       disposed = true;
-      unlisten?.();
       unlistenPeriodic?.();
       unlistenNavigation?.();
       clearTimeout(updateToastTimer);
