@@ -32,6 +32,73 @@ test("shows the app version in the window title", async ({ page }) => {
   await expect(page.getByLabel("App version")).toHaveCount(0);
 });
 
+test("paginates sessions and adapts to narrow screens", async ({ page }) => {
+  const sessions = await page.evaluate(async () => {
+    const { mockApi } = await import("../src/lib/mock");
+    const samples = await mockApi.listSessions();
+    return Array.from({ length: 126 }, (_, index) => ({
+      ...samples[index % samples.length],
+      id: `pagination-${index}`,
+    }));
+  });
+  await page.addInitScript((data) => {
+    (window as any).__TAURI_INTERNALS__ = {
+      transformCallback: () => 1,
+      invoke: async (command: string) => {
+        if (command === "list_sessions") return data;
+        if (command === "plugin:event|listen") return 1;
+        return null;
+      },
+    };
+  }, sessions);
+  await page.reload();
+
+  const pagination = page.getByRole("navigation", { name: "Session pages" });
+  const first = pagination.getByRole("button", { name: "First page" });
+  const previous = pagination.getByRole("button", { name: "Previous page" });
+  const next = pagination.getByRole("button", { name: "Next page" });
+  const last = pagination.getByRole("button", { name: "Last page" });
+  await expect(page.getByTestId("session-row")).toHaveCount(20);
+  await expect(pagination.getByLabel("Showing 1 to 20 of 126 sessions")).toBeVisible();
+  await expect(first).toBeDisabled();
+  await expect(previous).toBeDisabled();
+  await next.click();
+  await expect(pagination.getByLabel("Showing 21 to 40 of 126 sessions")).toBeVisible();
+  await pagination.getByRole("button", { name: "Page 3", exact: true }).click();
+  await expect(pagination.getByRole("button", { name: "Page 3", exact: true })).toHaveAttribute("aria-current", "page");
+  await previous.click();
+  await expect(pagination.getByLabel("Showing 21 to 40 of 126 sessions")).toBeVisible();
+  await last.click();
+  await expect(pagination.getByLabel("Showing 121 to 126 of 126 sessions")).toBeVisible();
+  await expect(next).toBeDisabled();
+  await expect(last).toBeDisabled();
+  await first.click();
+  await pagination.getByRole("combobox", { name: "Rows per page" }).selectOption("50");
+  await expect(pagination.getByLabel("Showing 1 to 50 of 126 sessions")).toBeVisible();
+  await last.click();
+  await page.getByTestId("source-filter").selectOption("codex");
+  await expect(pagination.getByLabel("Showing 51 to 63 of 63 sessions")).toBeVisible();
+  await page.getByTestId("search-filter").fill("no-such-session");
+  await expect(page.getByTestId("no-matches")).toBeVisible();
+  await expect(first).toBeDisabled();
+  await expect(last).toBeDisabled();
+  await page.getByTestId("search-filter").clear();
+  await page.getByTestId("source-filter").selectOption("all");
+  await pagination.getByRole("combobox", { name: "Rows per page" }).selectOption("20");
+  const desktopNumbers = await pagination.locator("button[aria-label^='Page ']:visible").count();
+
+  await page.setViewportSize({ width: 420, height: 800 });
+  for (const button of [first, previous, next, last]) await expect(button).toBeVisible();
+  const narrowNumbers = await pagination.locator("button[aria-label^='Page ']:visible").count();
+  expect(narrowNumbers).toBeLessThan(desktopNumbers);
+  const layout = await pagination.evaluate((element) => {
+    const buttons = [...element.querySelectorAll("button")].filter((button) => button.getBoundingClientRect().width > 0);
+    return { top: buttons.map((button) => button.getBoundingClientRect().top), overflow: element.scrollWidth > element.clientWidth };
+  });
+  expect(new Set(layout.top).size).toBe(1);
+  expect(layout.overflow).toBe(false);
+});
+
 test("restores relative and custom date selections across reloads", async ({ page }) => {
   const trigger = page.getByRole("button", { name: "Date range" });
   const popup = page.getByRole("dialog", { name: "Choose date range" });
