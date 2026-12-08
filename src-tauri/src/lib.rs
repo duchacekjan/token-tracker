@@ -298,6 +298,7 @@ pub fn run() {
             commands::get_session,
             commands::get_sessions_detail,
             commands::save_csv,
+            commands::pick_directory,
             commands::get_settings,
             take_navigation_request,
             commands::save_settings,
