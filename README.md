@@ -82,6 +82,8 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 A selected harness (Claude Code or Codex CLI) appears in the widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
 
+The tray's **Open Dashboard** command opens the Dashboard session list, even if Settings or session detail was last open.
+
 When a harness has both session and weekly quotas, the widget shows them as two halves of one ring with a visible gap between them. A single quota uses a complete ring.
 
 **Claude sign-in (macOS and Windows)**
