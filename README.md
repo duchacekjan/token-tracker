@@ -11,7 +11,7 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 - **Shared filters.** The filter bar applies to both tabs. See [Filters](#filters).
 - **CSV export.** Writes the filtered sessions, transcripts or turns to a CSV file. See [CSV export](#csv-export).
 - **Session detail.** Shows the token usage of one session, broken down by transcript.
-- **Settings.** Adds extra log directories for Claude Code, Codex CLI, Gemini CLI or Antigravity.
+- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity.
 - **Pricing refresh.** Downloads current model prices and adds changes to the price history. See [Pricing](#pricing).
 
 ## Prerequisites
@@ -80,7 +80,7 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 **Widget visibility**
 
-When **Keep running app in background** is on, a selected harness (Claude Code or Codex CLI) appears in the floating widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
+When **Keep running app in background** is on, a selected harness (Claude or Codex) appears in the floating widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
 
 The tray's **Open Dashboard** command opens the Dashboard session list, even if Settings or session detail was last open.
 
@@ -88,7 +88,7 @@ When a harness has both session and weekly quotas, the widget shows them as two 
 
 **Claude sign-in (macOS and Windows)**
 
-When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude Code. It opens a terminal that runs `claude auth login`.
+When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude. It opens a terminal that runs `claude auth login`.
 
 **Optional Antigravity quota widget**
 
@@ -219,7 +219,7 @@ Claude Code runs subagents as separate transcripts. They are stored as `agent-<i
 
 The Table and Charts tabs share one filter bar above them. The same filters apply to both tabs.
 
-- **Source.** All sources, or only Claude Code, Codex CLI, Gemini CLI or Antigravity.
+- **Source.** All sources, or only Claude, Codex, Gemini or Antigravity.
 - **Search.** Matches the project, session ID, model, and the label, agent ID and agent type of worker transcripts. See [Sessions and worker transcripts](#sessions-and-worker-transcripts).
 - **Date range.** Open the date-range input to show a preset sidebar and two month calendars. Choose a preset to apply it immediately. Choose **Custom** to enable the calendars, select a start and end date, then click **Apply**. **Cancel** leaves the previous range unchanged. **All dates** clears the range. Weeks run Monday through Sunday. Dates use local time and both ends are inclusive. A session is kept when its start time falls on a day within the range; sessions without a start time are excluded when a range is active. The selection is remembered when the app is reopened, and relative ranges move with the calendar.
 
