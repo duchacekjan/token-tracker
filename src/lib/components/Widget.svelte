@@ -208,10 +208,10 @@
                       <circle class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} cx="22" cy="22" r="17" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
                     {/if}
                   {:else}
-                    <path class="ring-track" d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" />
-                    <path class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} d="M 5.3 19 A 17 17 0 0 1 38.7 19" pathLength="100" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
-                    <path class="ring-track" d="M 38.7 25 A 17 17 0 0 1 5.3 25" pathLength="100" />
-                    <path class="ring-fill" style:stroke={quotaColor(pair[1].usedPercent)} d="M 38.7 25 A 17 17 0 0 1 5.3 25" pathLength="100" stroke-dasharray={`${amount(pair[1].usedPercent)} 100`} />
+                    <path class="ring-track" d="M 6.1 16 A 17 17 0 0 1 37.9 16" pathLength="100" />
+                    <path class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} d="M 6.1 16 A 17 17 0 0 1 37.9 16" pathLength="100" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
+                    <path class="ring-track" d="M 37.9 28 A 17 17 0 0 1 6.1 28" pathLength="100" />
+                    <path class="ring-fill" style:stroke={quotaColor(pair[1].usedPercent)} d="M 37.9 28 A 17 17 0 0 1 6.1 28" pathLength="100" stroke-dasharray={`${amount(pair[1].usedPercent)} 100`} />
                   {/if}
                 </svg>
                 <div class="ring-details">
