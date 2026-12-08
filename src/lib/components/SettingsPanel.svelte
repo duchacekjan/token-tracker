@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getSettings, pickDirectory, refreshPricing, saveSettings } from "../api";
+  import { SOURCE_LABEL } from "../sourceLabels";
   import type { Settings, SettingsView, Source } from "../types";
   import { fmtDateTime } from "../format";
 
@@ -55,10 +56,10 @@
   }
 
   const harnesses: { id: Source; name: string }[] = [
-    { id: "claude", name: "Claude Code" },
-    { id: "codex", name: "Codex CLI" },
-    { id: "gemini", name: "Gemini CLI" },
-    { id: "antigravity", name: "Antigravity" },
+    { id: "claude", name: SOURCE_LABEL.claude },
+    { id: "codex", name: SOURCE_LABEL.codex },
+    { id: "gemini", name: SOURCE_LABEL.gemini },
+    { id: "antigravity", name: SOURCE_LABEL.antigravity },
   ];
 
   function updateHarness(id: Source, enabled: boolean) {

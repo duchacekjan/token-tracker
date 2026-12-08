@@ -3,13 +3,14 @@
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
   import { getQuotaWindows, getSettings, refreshQuotaAuth } from "../api";
+  import { SOURCE_LABEL } from "../sourceLabels";
   import type { QuotaWindow, Settings, Source } from "../types";
 
   const harnesses: { id: Source; name: string }[] = [
-    { id: "claude", name: "Claude Code" },
-    { id: "codex", name: "Codex CLI" },
-    { id: "gemini", name: "Gemini CLI" },
-    { id: "antigravity", name: "Antigravity" },
+    { id: "claude", name: SOURCE_LABEL.claude },
+    { id: "codex", name: SOURCE_LABEL.codex },
+    { id: "gemini", name: SOURCE_LABEL.gemini },
+    { id: "antigravity", name: SOURCE_LABEL.antigravity },
   ];
   let windows = $state<QuotaWindow[]>([]);
   let authRequired = $state<Source[]>([]);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SOURCE_LABEL } from "../sourceLabels";
   import type { SessionFilter } from "../types";
   import type { DateRange } from "../dateRange";
   import DateRangePicker from "./DateRange.svelte";
@@ -19,10 +20,10 @@
 <div class="toolbar dashboard-toolbar">
   <select data-testid="source-filter" bind:value={filter.source} aria-label="Source filter">
     <option value="all">All sources</option>
-    <option value="claude">Claude</option>
-    <option value="codex">Codex</option>
-    <option value="gemini">Gemini</option>
-    <option value="antigravity">Antigravity</option>
+    <option value="claude">{SOURCE_LABEL.claude}</option>
+    <option value="codex">{SOURCE_LABEL.codex}</option>
+    <option value="gemini">{SOURCE_LABEL.gemini}</option>
+    <option value="antigravity">{SOURCE_LABEL.antigravity}</option>
   </select>
   <input
     class="grow"
