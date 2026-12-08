@@ -223,7 +223,7 @@ The Table and Charts tabs share one filter bar above them. The same filters appl
 - **Search.** Matches the project, session ID, model, and the label, agent ID and agent type of worker transcripts. See [Sessions and worker transcripts](#sessions-and-worker-transcripts).
 - **Date range.** Choose all dates, today, yesterday, this or last week, this or last month, or a custom range. Weeks run Monday through Sunday. Dates use local time and both ends are inclusive. A session is kept when its start time falls on a day within the range; sessions without a start time are excluded when a range is active. The selection is remembered when the app is reopened, and relative ranges move with the calendar. Clear dates removes the range.
 
-The count next to the buttons shows how many sessions match, out of the total. Reload runs the scan again. Export CSV opens the export dialog. See [CSV export](#csv-export).
+The count next to the **Reload** and **Export CSV** icon buttons shows how many sessions match, out of the total. Reload runs the scan again. Export CSV opens the export dialog. See [CSV export](#csv-export).
 
 ## Charts
 
