@@ -160,11 +160,8 @@ for (const style of ["donut", "progress_bar"] as const) {
         return { count: animations.length, start, middle: getComputedStyle(element).getPropertyValue(property) };
       });
       const initial = await sampleMotion();
-      if (reducedMotion) expect(initial.count).toBe(0);
-      else {
-        expect(initial.count).toBe(1);
-        expect(initial.middle).not.toBe(initial.start);
-      }
+      expect(initial.count).toBe(1);
+      expect(initial.middle).not.toBe(initial.start);
       await page.evaluate(() => (window as any).resolveQuota());
       const quota = page.getByRole("progressbar", { name: "Antigravity Weekly used" });
       await expect(quota).toHaveAttribute("aria-valuenow", "40");
@@ -173,11 +170,8 @@ for (const style of ["donut", "progress_bar"] as const) {
       await expect(animated).toBeVisible();
       await expect(quota).toHaveAttribute("aria-valuenow", "40");
       const refreshing = await sampleMotion();
-      if (reducedMotion) expect(refreshing.count).toBe(0);
-      else {
-        expect(refreshing.count).toBe(1);
-        expect(refreshing.middle).not.toBe(refreshing.start);
-      }
+      expect(refreshing.count).toBe(1);
+      expect(refreshing.middle).not.toBe(refreshing.start);
       await page.evaluate(() => (window as any).resolveQuota());
       await expect(animated).toHaveCount(0);
       await expect(quota).toHaveAttribute("aria-valuenow", "40");
