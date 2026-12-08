@@ -84,6 +84,8 @@ When **Keep running app in background** is on, a selected harness (Claude or Cod
 
 The tray's **Open Dashboard** command opens the Dashboard session list, even if Settings or session detail was last open.
 
+The app menu's **Settings…** command opens Settings directly.
+
 When a harness has both session and weekly quotas, the widget shows them as two halves of one ring with a visible gap between them. A single quota uses a complete ring.
 
 **Claude sign-in (macOS and Windows)**
