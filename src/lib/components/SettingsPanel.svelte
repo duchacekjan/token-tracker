@@ -127,13 +127,12 @@
 {:else if view}
   <h2>Updates</h2>
   <div class="section preferences">
-    <div class="preference">
-      <span>Current version</span>
-      <span>v{version}</span>
-    </div>
     <label class="preference">
-      <span>Check for updates</span>
-      <select disabled={saving} value={view.settings.updateCheckInterval} onchange={(e) => updatePreferences({ updateCheckInterval: e.currentTarget.value as Settings["updateCheckInterval"] })}>
+      <span class="update-label">
+        <span id="update-check-label">Check for updates</span>
+        <span class="version" aria-hidden="true">v{version}</span>
+      </span>
+      <select aria-labelledby="update-check-label" disabled={saving} value={view.settings.updateCheckInterval} onchange={(e) => updatePreferences({ updateCheckInterval: e.currentTarget.value as Settings["updateCheckInterval"] })}>
         <option value="hourly">Every hour</option>
         <option value="every_six_hours">Every 6 hours</option>
         <option value="daily">Daily</option>
@@ -245,6 +244,8 @@
 <style>
   .preferences { padding: 4px 14px; }
   .preference { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+  .update-label { display: flex; flex-direction: column; line-height: 1.1; }
+  .version { color: var(--muted); font-size: 0.85em; }
   .preference + .preference, .thresholds + .preference { border-top: 1px solid var(--border); }
   .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .harness-picker legend { padding: 0 6px 0 0; }
