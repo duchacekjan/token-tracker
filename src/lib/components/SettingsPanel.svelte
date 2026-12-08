@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getSettings, refreshPricing, saveSettings } from "../api";
+  import { getSettings, pickDirectory, refreshPricing, saveSettings } from "../api";
   import type { Settings, SettingsView, Source } from "../types";
   import { fmtDateTime } from "../format";
 
@@ -14,6 +14,7 @@
   let error = $state<string | null>(null);
   let saving = $state(false);
   let refreshing = $state(false);
+  let pickingDirectory = $state(false);
   let newClaude = $state("");
   let newCodex = $state("");
   let newGemini = $state("");
@@ -80,6 +81,25 @@
     }
     thresholdError = false;
     updatePreferences({ widgetThresholds: { warning: warningValue, critical: criticalValue, blocked: blockedValue } });
+  }
+
+  async function browse(kind: Source) {
+    if (pickingDirectory) return;
+    pickingDirectory = true;
+    error = null;
+    try {
+      const directory = await pickDirectory();
+      if (directory !== null) {
+        if (kind === "claude") newClaude = directory;
+        else if (kind === "codex") newCodex = directory;
+        else if (kind === "gemini") newGemini = directory;
+        else if (kind === "antigravity") newAntigravity = directory;
+      }
+    } catch (e) {
+      error = String(e);
+    } finally {
+      pickingDirectory = false;
+    }
   }
 
   function add(kind: "claude" | "codex" | "gemini" | "antigravity") {
@@ -247,17 +267,15 @@
           >
             {#if g.kind === "claude"}
               <input type="text" placeholder="/path/to/.claude/projects" bind:value={newClaude} />
-              <button class="primary" disabled={saving || !newClaude.trim()}>Add</button>
             {:else if g.kind === "codex"}
               <input type="text" placeholder="/path/to/.codex/sessions" bind:value={newCodex} />
-              <button class="primary" disabled={saving || !newCodex.trim()}>Add</button>
             {:else if g.kind === "gemini"}
               <input type="text" placeholder="/path/to/.gemini/tmp" bind:value={newGemini} />
-              <button class="primary" disabled={saving || !newGemini.trim()}>Add</button>
             {:else}
               <input type="text" placeholder="/path/to/.gemini/antigravity" bind:value={newAntigravity} />
-              <button class="primary" disabled={saving || !newAntigravity.trim()}>Add</button>
             {/if}
+            <button type="button" disabled={saving || pickingDirectory} aria-label="Browse {g.title} directories" onclick={() => browse(g.kind)}>Browse</button>
+            <button class="primary" disabled={saving || !(g.kind === "claude" ? newClaude : g.kind === "codex" ? newCodex : g.kind === "gemini" ? newGemini : newAntigravity).trim()}>Add</button>
           </form>
         </div>
       {/each}
@@ -292,6 +310,8 @@
   .settings-nav a:hover, .settings-nav a:focus-visible { color: var(--text); background: var(--surface-2); }
   .settings-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .settings-content { min-width: 0; }
+  .addrow { flex-wrap: wrap; }
+  .addrow input { min-width: 0; }
   .settings-content h2 { scroll-margin-top: 14px; }
   @media (max-width: 700px) {
     .settings-layout { display: block; }
