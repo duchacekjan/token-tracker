@@ -1,3 +1,5 @@
+import { SOURCE_LABEL } from "../sourceLabels";
+
 export interface Theme {
   bg: string;
   surface: string;
@@ -66,10 +68,10 @@ export function readTheme(): Theme {
 
 /** Color for a named series; harness names map to harness colors, others cycle the palette. */
 export function colorFor(theme: Theme, name: string, index: number): string {
-  if (name === "Claude Code") return theme.claude;
-  if (name === "Codex") return theme.codex;
-  if (name === "Gemini") return theme.gemini;
-  if (name === "Antigravity") return theme.antigravity;
+  if (name === SOURCE_LABEL.claude) return theme.claude;
+  if (name === SOURCE_LABEL.codex) return theme.codex;
+  if (name === SOURCE_LABEL.gemini) return theme.gemini;
+  if (name === SOURCE_LABEL.antigravity) return theme.antigravity;
   if (name === "Other") return theme.muted;
   return theme.palette[index % theme.palette.length];
 }

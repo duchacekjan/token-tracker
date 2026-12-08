@@ -135,7 +135,7 @@ describe("breakdown", () => {
   });
   it("source labels", () => {
     const r = breakdown([sess("a", null), sess("b", null, { source: "codex" })], "source", "tokens");
-    expect(r.map((x) => x.name).sort()).toEqual(["Claude Code", "Codex"]);
+    expect(r.map((x) => x.name).sort()).toEqual(["Claude", "Codex"]);
   });
   it("antigravity label", () => {
     const r = breakdown([sess("a", null, { source: "antigravity" })], "source", "tokens");
