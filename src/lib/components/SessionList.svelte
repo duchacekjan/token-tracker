@@ -298,6 +298,7 @@
     gap: 0.75rem;
     padding-top: 0.75rem;
   }
+  .pagination select, .pagination > button { height: 32px; }
   .harness-breakdown { position: relative; margin-right: auto; }
   .harness-pie { display: block; width: 26px; height: 26px; padding: 0; border: 1px solid var(--border); border-radius: 50%; cursor: help; }
   .harness-tooltip { display: none; position: absolute; z-index: 10; bottom: 100%; left: 0; width: 22rem; max-width: 90vw; padding: 0.65rem; background: var(--surface); border: 1px solid var(--border); border-radius: 0.4rem; box-shadow: 0 3px 12px #0003; font-size: 0.8rem; }
