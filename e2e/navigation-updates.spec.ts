@@ -53,9 +53,9 @@ async function mockUpdater(page: Page) {
         if (command === "plugin:process|restart" && w.__restartShouldFail) throw "Restart error";
         if (command === "list_sessions") return [];
         if (command === "get_db_warning") return null;
-        if (command === "take_settings_request") {
-          const requested = !!w.__settingsRequested;
-          w.__settingsRequested = false;
+        if (command === "take_navigation_request") {
+          const requested = w.__navigationRequested ?? null;
+          w.__navigationRequested = null;
           return requested;
         }
         if (command === "get_settings") return settingsView();
@@ -66,10 +66,16 @@ async function mockUpdater(page: Page) {
         }
         if (command === "plugin:event|listen") {
           if (args.event === "check-for-updates") w.__manualCheck = () => w.__callbacks[args.handler]({});
-          if (args.event === "open-settings") w.__openSettings = () => {
-            w.__settingsRequested = true;
-            w.__callbacks[args.handler]({});
-          };
+          if (args.event === "navigation-requested") {
+            w.__openSettings = () => {
+              w.__navigationRequested = "settings";
+              w.__callbacks[args.handler]({});
+            };
+            w.__openDashboard = () => {
+              w.__navigationRequested = "dashboard";
+              w.__callbacks[args.handler]({});
+            };
+          }
           if (args.event === "settings-changed") w.__settingsChanged = w.__callbacks[args.handler];
           if (args.event === "periodic-update-available") w.__periodicUpdate = () => w.__callbacks[args.handler]({});
           return 1;
@@ -153,6 +159,17 @@ test("native Settings action opens the Settings page", async ({ page }) => {
   await page.evaluate(() => (window as any).__openSettings());
   await expect(page.getByRole("button", { name: "Settings" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Updates" })).toBeVisible();
+});
+
+test("tray Open Dashboard returns from Settings to the session list", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Widget" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__openDashboard)).toBe("function");
+  await page.evaluate(() => (window as any).__openDashboard());
+  await expect(page.getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("source-filter")).toBeVisible();
 });
 
 test("update interval is saved and native update notifications refresh availability", async ({ page }) => {

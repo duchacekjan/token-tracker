@@ -141,15 +141,20 @@
     let disposed = false;
     let unlisten: UnlistenFn | undefined;
     let unlistenPeriodic: UnlistenFn | undefined;
-    let unlistenSettings: UnlistenFn | undefined;
-    const openRequestedSettings = async () => {
-      if (await invoke<boolean>("take_settings_request")) view = "settings";
+    let unlistenNavigation: UnlistenFn | undefined;
+    let navigationQueue = Promise.resolve();
+    const openRequestedView = () => {
+      navigationQueue = navigationQueue.then(async () => {
+        const requested = await invoke<"dashboard" | "settings" | null>("take_navigation_request");
+        if (requested === "dashboard") view = "list";
+        else if (requested === "settings") view = "settings";
+      }).catch(() => {});
     };
-    listen("open-settings", () => void openRequestedSettings().catch(() => {})).then((stop) => {
+    listen("navigation-requested", openRequestedView).then((stop) => {
       if (disposed) stop();
       else {
-        unlistenSettings = stop;
-        void openRequestedSettings().catch(() => {});
+        unlistenNavigation = stop;
+        openRequestedView();
       }
     }).catch(() => {});
     listen("periodic-update-available", () => void checkForUpdates()).then((stop) => {
@@ -165,7 +170,7 @@
       disposed = true;
       unlisten?.();
       unlistenPeriodic?.();
-      unlistenSettings?.();
+      unlistenNavigation?.();
       clearTimeout(updateToastTimer);
       if (update && !installingUpdate && !downloadingUpdate) void update.close();
     };

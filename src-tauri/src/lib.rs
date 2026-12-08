@@ -9,7 +9,7 @@ pub mod quota;
 pub mod startup;
 mod widget_state;
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use tauri::image::Image;
 #[cfg(not(target_os = "macos"))]
 use tauri::menu::HELP_SUBMENU_ID;
@@ -20,11 +20,15 @@ use tauri_plugin_updater::UpdaterExt;
 use tokio::sync::watch;
 
 pub(crate) struct UpdateSchedule(watch::Sender<discovery::UpdateCheckInterval>);
-pub(crate) struct SettingsRequested(AtomicBool);
+pub(crate) struct NavigationRequested(AtomicU8);
 
 #[tauri::command]
-fn take_settings_request(state: tauri::State<'_, SettingsRequested>) -> bool {
-    state.0.swap(false, Ordering::SeqCst)
+fn take_navigation_request(state: tauri::State<'_, NavigationRequested>) -> Option<&'static str> {
+    match state.0.swap(0, Ordering::SeqCst) {
+        1 => Some("dashboard"),
+        2 => Some("settings"),
+        _ => None,
+    }
 }
 
 fn start_update_schedule(app: &mut tauri::App, interval: discovery::UpdateCheckInterval) {
@@ -79,13 +83,7 @@ pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> ta
 
 fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
-    let check = MenuItem::with_id(
-        app,
-        "check-for-updates",
-        "Check for Updates…",
-        true,
-        None::<&str>,
-    )?;
+    let check = MenuItem::with_id(app, "check-for-updates", "Check for Updates…", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "open-settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
     #[cfg(target_os = "macos")]
     let submenu = menu.items()?.into_iter().next();
@@ -143,7 +141,13 @@ fn show_dashboard(app: &tauri::AppHandle) {
 fn handle_menu(app: &tauri::AppHandle, id: &str) {
     match id {
         "open" => {
+            app.state::<NavigationRequested>()
+                .0
+                .store(1, Ordering::SeqCst);
             show_dashboard(app);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.emit("navigation-requested", ());
+            }
         }
         "check-for-updates" => {
             show_dashboard(app);
@@ -152,12 +156,12 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
             }
         }
         "open-settings" => {
-            app.state::<SettingsRequested>()
+            app.state::<NavigationRequested>()
                 .0
-                .store(true, Ordering::SeqCst);
+                .store(2, Ordering::SeqCst);
             show_dashboard(app);
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window.emit("open-settings", ());
+                let _ = window.emit("navigation-requested", ());
             }
         }
         "toggle-widget" => {
@@ -191,7 +195,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             app.manage(quota::AntigravityQuotaState::default());
-            app.manage(SettingsRequested(AtomicBool::new(false)));
+            app.manage(NavigationRequested(AtomicU8::new(0)));
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
             start_update_schedule(app, settings.update_check_interval);
             apply_background_mode(app.handle(), settings.background_mode)?;
@@ -266,7 +270,7 @@ pub fn run() {
             commands::get_sessions_detail,
             commands::save_csv,
             commands::get_settings,
-            take_settings_request,
+            take_navigation_request,
             commands::save_settings,
             commands::refresh_pricing,
             commands::get_db_warning,
