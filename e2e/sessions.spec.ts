@@ -1,5 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date(2026, 11, 4, 12) });
@@ -8,18 +11,25 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("filters sessions and updates the harness breakdown", async ({ page }) => {
-  await page.getByTestId("harness-pie").hover();
+  const total = page.locator("tfoot tr.total-row");
+  await total.locator("td").last().hover();
   const tooltip = page.getByTestId("harness-tooltip");
   await expect(tooltip).toBeVisible();
   await expect(page.getByTestId("harness-claude")).toContainText("75.4%");
   await expect(page.getByTestId("harness-codex")).toContainText("24.6%");
   await page.getByTestId("source-filter").selectOption("codex");
   await expect(page.getByTestId("session-row")).toHaveCount(3);
-  await page.getByTestId("harness-pie").hover();
+  await total.focus();
+  await expect(tooltip).toBeVisible();
   await expect(page.getByTestId("harness-codex")).toContainText("100.0%");
   await expect(page.getByTestId("harness-claude")).toHaveCount(0);
   await page.getByTestId("search-filter").fill("no-such-session");
   await expect(page.getByTestId("no-matches")).toBeVisible();
+});
+
+test("shows the app version in the window title", async ({ page }) => {
+  await expect(page).toHaveTitle(`Token Tracker v${version}`);
+  await expect(page.getByLabel("App version")).toHaveCount(0);
 });
 
 test("restores relative and custom date selections across reloads", async ({ page }) => {
