@@ -16,7 +16,7 @@
   let { filter = $bindable(), matched, total, loading, onreload, onexport, range, onrangechange }: Props = $props();
 </script>
 
-<div class="toolbar">
+<div class="toolbar dashboard-toolbar">
   <select data-testid="source-filter" bind:value={filter.source} aria-label="Source filter">
     <option value="all">All sources</option>
     <option value="claude">Claude</option>
