@@ -25,6 +25,7 @@
   let antigravityError = $state(false);
   let settings = $state<Settings | null>(null);
   let loading = $state(true);
+  let updating = $state(false);
   let settingsReady = $state(false);
   let error = $state(false);
   let content: HTMLElement;
@@ -56,6 +57,7 @@
 
   function refresh(): Promise<void> {
     if (refreshing) return refreshing;
+    updating = true;
     refreshing = (async () => {
       try {
         const result = await getQuotaWindows();
@@ -69,6 +71,7 @@
         error = true;
       } finally {
         loading = false;
+        updating = false;
         refreshing = null;
       }
     })();
@@ -203,7 +206,10 @@
             {#each Array.from({ length: Math.ceil(quota.length / 2) }, (_, index) => quota.slice(index * 2, index * 2 + 2)) as pair, index (index)}
               <div class="ring-row">
                 <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
-                  {#if pair.length === 1}
+                  {#if updating}
+                    <circle class="ring-track" cx="22" cy="22" r="17" />
+                    <circle class="loading-ring-fill" cx="22" cy="22" r="17" pathLength="100" stroke-dasharray="28 72" />
+                  {:else if pair.length === 1}
                     <circle class="ring-track" cx="22" cy="22" r="17" />
                     {#if amount(pair[0].usedPercent) > 0}
                       <circle class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} cx="22" cy="22" r="17" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
@@ -218,7 +224,7 @@
                 <div class="ring-details">
                   {#each pair as entry, entryIndex (`${entry.label}-${entryIndex}`)}
                     {@const value = amount(entry.usedPercent)}
-                    <div class="window" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}>
+                    <div class="window" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)} aria-busy={updating}>
                       <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
                       {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
                       <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
@@ -232,7 +238,9 @@
               {@const value = amount(entry.usedPercent)}
               <div class="window progress-window">
                 <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
-                <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)}><div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div></div>
+                <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)} aria-busy={updating}>
+                  {#if updating}<div class="loading-fill"></div>{:else}<div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div>{/if}
+                </div>
                 {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
                 <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
               </div>
@@ -288,11 +296,10 @@
   .loading-donut { flex-direction: row; justify-content: center; }
   .loading-track { width: 100%; height: 6px; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
   .loading-fill { width: 35%; height: 100%; background: var(--accent, #8b9bff); border-radius: inherit; animation: loading-bar 1.2s ease-in-out infinite alternate; }
-  .loading-ring { animation: loading-spin 1.2s linear infinite; }
-  .loading-ring-fill { stroke: var(--accent, #8b9bff); }
+  .loading-ring-fill { stroke: var(--accent, #8b9bff); animation: loading-spin 1.2s linear infinite; }
   @keyframes loading-bar { from { transform: translateX(0); } to { transform: translateX(185%); } }
-  @keyframes loading-spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .loading-fill, .loading-ring { animation: none; } }
+  @keyframes loading-spin { to { stroke-dashoffset: -100; } }
+  @media (prefers-reduced-motion: reduce) { .loading-fill, .loading-ring-fill { animation: none; } }
   .window { display: flex; align-items: center; gap: 4px; min-height: 16px; font-size: 11px; }
   .progress-window { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px 30px; }
   .progress-window .reset { grid-column: 3; overflow: hidden; text-overflow: ellipsis; }
