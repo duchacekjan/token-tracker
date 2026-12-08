@@ -34,7 +34,30 @@
   />
   <DateRangePicker {range} onchange={onrangechange} />
   <span class="count" data-testid="session-count">{matched} of {total} sessions</span>
-  <button onclick={onreload} disabled={loading}>{loading ? "Loading…" : "Reload"}</button>
-  <button data-testid="open-export" onclick={onexport} disabled={total === 0}>Export CSV</button>
+  <button
+    class="dashboard-icon-button"
+    onclick={onreload}
+    disabled={loading}
+    aria-label="Reload"
+    title={loading ? "Loading…" : "Reload"}
+  >
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16">
+      <path d="M20 7v5h-5" />
+      <path d="M19 12a7 7 0 1 1-2.05-4.95L20 12" />
+    </svg>
+  </button>
+  <button
+    class="dashboard-icon-button"
+    data-testid="open-export"
+    onclick={onexport}
+    disabled={total === 0}
+    aria-label="Export CSV"
+    title="Export CSV"
+  >
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16">
+      <path d="M12 3v12m-4-4 4 4 4-4" />
+      <path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
+    </svg>
+  </button>
 </div>
 
