@@ -189,6 +189,15 @@ pub fn set_visible(app: &tauri::AppHandle, visible: bool) {
 }
 
 pub fn capture(app: &tauri::AppHandle) {
+    let background = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| crate::discovery::load_settings(&dir).background_mode)
+        .unwrap_or(false);
+    if !background {
+        return;
+    }
     if let Some(window) = app.get_webview_window("widget") {
         if let Ok(visible) = window.is_visible() {
             set_visible(app, visible);
@@ -196,7 +205,33 @@ pub fn capture(app: &tauri::AppHandle) {
     }
 }
 
-pub fn initialize(app: &tauri::AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+pub fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("widget") else {
+        return Ok(());
+    };
+    if !enabled {
+        if window.is_visible()? {
+            set_visible(app, true);
+            window.hide()?;
+        }
+    } else if app
+        .try_state::<StoredState>()
+        .and_then(|store| store.state.lock().ok().map(|state| state.visible))
+        .unwrap_or(false)
+        && !window.is_visible()?
+    {
+        ensure_visible(&window);
+        window.show()?;
+        let _ = window.emit("widget-shown", ());
+    }
+    Ok(())
+}
+
+pub fn initialize(
+    app: &tauri::AppHandle,
+    window: &WebviewWindow,
+    background: bool,
+) -> tauri::Result<()> {
     let path = app.path().app_config_dir()?.join("widget-state.json");
     let state: WidgetState = std::fs::read(&path)
         .ok()
@@ -227,7 +262,7 @@ pub fn initialize(app: &tauri::AppHandle, window: &WebviewWindow) -> tauri::Resu
         #[cfg(not(target_os = "macos"))]
         let _ = window.set_position(PhysicalPosition::new(position.x, position.y));
     }
-    if state.visible {
+    if background && state.visible {
         ensure_visible(window);
         window.show()?;
         let _ = window.emit("widget-shown", ());

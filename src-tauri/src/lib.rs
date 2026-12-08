@@ -21,6 +21,7 @@ use tokio::sync::watch;
 
 pub(crate) struct UpdateSchedule(watch::Sender<discovery::UpdateCheckInterval>);
 pub(crate) struct NavigationRequested(AtomicU8);
+pub(crate) struct WidgetMenuItem(MenuItem<tauri::Wry>);
 
 #[tauri::command]
 fn take_navigation_request(state: tauri::State<'_, NavigationRequested>) -> Option<&'static str> {
@@ -109,10 +110,22 @@ fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+fn setup_tray(app: &tauri::AppHandle, background: bool) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Dashboard", true, None::<&str>)?;
-    let widget = MenuItem::with_id(app, "toggle-widget", "Toggle widget", true, None::<&str>)?;
-    let check = MenuItem::with_id(app, "check-for-updates", "Check for Updates…", true, None::<&str>)?;
+    let widget = MenuItem::with_id(
+        app,
+        "toggle-widget",
+        "Toggle widget",
+        background,
+        None::<&str>,
+    )?;
+    let check = MenuItem::with_id(
+        app,
+        "check-for-updates",
+        "Check for Updates…",
+        true,
+        None::<&str>,
+    )?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &widget, &check, &separator, &quit])?;
@@ -132,6 +145,7 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .icon(Image::new_owned(pixels, size as u32, size as u32))
         .icon_as_template(true)
         .build(app)?;
+    app.manage(WidgetMenuItem(widget));
     Ok(())
 }
 
@@ -171,6 +185,15 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
             }
         }
         "toggle-widget" => {
+            let background = app
+                .path()
+                .app_config_dir()
+                .ok()
+                .map(|dir| discovery::load_settings(&dir).background_mode)
+                .unwrap_or(false);
+            if !background {
+                return;
+            }
             if let Some(window) = app.get_webview_window("widget") {
                 if window.is_visible().unwrap_or(false) {
                     if window.hide().is_ok() {
@@ -234,9 +257,9 @@ pub fn run() {
             #[cfg(windows)]
             let widget = widget.shadow(false);
             let widget = widget.build()?;
-            widget_state::initialize(app.handle(), &widget)?;
+            widget_state::initialize(app.handle(), &widget, settings.background_mode)?;
             setup_app_menu(app.handle())?;
-            setup_tray(app.handle())?;
+            setup_tray(app.handle(), settings.background_mode)?;
             Ok(())
         })
         .on_menu_event(|app, event| handle_menu(app, event.id().as_ref()))
