@@ -125,123 +125,146 @@
 {#if loading}
   <div class="state">Loading settings…</div>
 {:else if view}
-  <h2>Updates</h2>
-  <div class="section preferences">
-    <label class="preference">
-      <span class="update-label">
-        <span id="update-check-label">Check for updates</span>
-        <span class="version" aria-hidden="true">v{version}</span>
-      </span>
-      <select aria-labelledby="update-check-label" disabled={saving} value={view.settings.updateCheckInterval} onchange={(e) => updatePreferences({ updateCheckInterval: e.currentTarget.value as Settings["updateCheckInterval"] })}>
-        <option value="hourly">Every hour</option>
-        <option value="every_six_hours">Every 6 hours</option>
-        <option value="daily">Daily</option>
-        <option value="off">Off</option>
-      </select>
-    </label>
-  </div>
-  <h2>Widget</h2>
-  <div class="section preferences">
-    <label class="preference">
-      <span>Visualization</span>
-      <select disabled={saving} value={view.settings.widgetChartStyle} onchange={(e) => updatePreferences({ widgetChartStyle: e.currentTarget.value as Settings["widgetChartStyle"] })}>
-        <option value="progress_bar">Progress bar</option>
-        <option value="donut">Donut</option>
-      </select>
-    </label>
-    <label class="preference">
-      <span>Show remaining instead of used</span>
-      <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
-    </label>
-    <fieldset class="harness-picker" disabled={saving}>
-      <legend>Visible harnesses</legend>
+  <div class="settings-layout">
+    <nav class="settings-nav" aria-label="Settings sections">
+      <a href="#settings-updates">Updates</a>
+      <a href="#settings-widget">Widget</a>
       {#each harnesses as harness (harness.id)}
-        <label><input class="switch" type="checkbox" role="switch" checked={view.settings.widgetHarnesses.includes(harness.id)} onchange={(e) => updateHarness(harness.id, e.currentTarget.checked)} /> {harness.name}</label>
+        <a href="#settings-{harness.id}-directories">{harness.name} directories</a>
       {/each}
-    </fieldset>
-    <fieldset class="thresholds" disabled={saving}>
-      <legend>Usage color thresholds (%)</legend>
-      <div class="threshold-inputs">
-        <label>Warning <input type="text" inputmode="numeric" bind:value={warning} aria-invalid={thresholdError} /></label>
-        <label>Critical <input type="text" inputmode="numeric" bind:value={critical} aria-invalid={thresholdError} /></label>
-        <label>Blocked <input type="text" inputmode="numeric" bind:value={blocked} aria-invalid={thresholdError} /></label>
-        <button type="button" onclick={applyThresholds}>Apply</button>
+      <a href="#settings-pricing">Pricing</a>
+    </nav>
+    <div class="settings-content">
+      <h2 id="settings-updates">Updates</h2>
+      <div class="section preferences">
+        <label class="preference">
+          <span class="update-label">
+            <span id="update-check-label">Check for updates</span>
+            <span class="version" aria-hidden="true">v{version}</span>
+          </span>
+          <select aria-labelledby="update-check-label" disabled={saving} value={view.settings.updateCheckInterval} onchange={(e) => updatePreferences({ updateCheckInterval: e.currentTarget.value as Settings["updateCheckInterval"] })}>
+            <option value="hourly">Every hour</option>
+            <option value="every_six_hours">Every 6 hours</option>
+            <option value="daily">Daily</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
       </div>
-      {#if thresholdError}<p class="threshold-error" role="alert">Enter whole numbers from 0 to 100 in increasing order.</p>{/if}
-    </fieldset>
-    <label class="preference">
-      <span>Keep running in menu bar when dashboard is closed</span>
-      <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
-    </label>
-  </div>
-  {#each [{ kind: "claude" as const, title: "Claude Code", dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: "Codex CLI", dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: "Gemini CLI", dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: "Antigravity", dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
-    <h2>{g.title} directories</h2>
-    <div class="section">
-      <p class="muted">Effective directories (read-only)</p>
-      <ul class="dirlist">
-        {#each g.dirs as d (d)}
-          <li><span class="path mono">{d}</span></li>
-        {:else}
-          <li class="muted">None found</li>
-        {/each}
-      </ul>
-      <p class="muted">Extra directories</p>
-      <p class="muted">Folder containing .jsonl session files (scanned recursively).</p>
-      <ul class="dirlist">
-        {#each g.extra as d, i (d)}
-          <li>
-            <span class="path mono">{d}</span>
-            <button disabled={saving} onclick={() => remove(g.kind, i)}>Remove</button>
-          </li>
-        {:else}
-          <li class="muted">No extra directories</li>
-        {/each}
-      </ul>
-      <form
-        class="addrow"
-        onsubmit={(e) => {
-          e.preventDefault();
-          add(g.kind);
-        }}
-      >
-        {#if g.kind === "claude"}
-          <input type="text" placeholder="/path/to/.claude/projects" bind:value={newClaude} />
-          <button class="primary" disabled={saving || !newClaude.trim()}>Add</button>
-        {:else if g.kind === "codex"}
-          <input type="text" placeholder="/path/to/.codex/sessions" bind:value={newCodex} />
-          <button class="primary" disabled={saving || !newCodex.trim()}>Add</button>
-        {:else if g.kind === "gemini"}
-          <input type="text" placeholder="/path/to/.gemini/tmp" bind:value={newGemini} />
-          <button class="primary" disabled={saving || !newGemini.trim()}>Add</button>
-        {:else}
-          <input type="text" placeholder="/path/to/.gemini/antigravity" bind:value={newAntigravity} />
-          <button class="primary" disabled={saving || !newAntigravity.trim()}>Add</button>
-        {/if}
-      </form>
-    </div>
-  {/each}
+      <h2 id="settings-widget">Widget</h2>
+      <div class="section preferences">
+        <label class="preference">
+          <span>Visualization</span>
+          <select disabled={saving} value={view.settings.widgetChartStyle} onchange={(e) => updatePreferences({ widgetChartStyle: e.currentTarget.value as Settings["widgetChartStyle"] })}>
+            <option value="progress_bar">Progress bar</option>
+            <option value="donut">Donut</option>
+          </select>
+        </label>
+        <label class="preference">
+          <span>Show remaining instead of used</span>
+          <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
+        </label>
+        <fieldset class="harness-picker" disabled={saving}>
+          <legend>Visible harnesses</legend>
+          {#each harnesses as harness (harness.id)}
+            <label><input class="switch" type="checkbox" role="switch" checked={view.settings.widgetHarnesses.includes(harness.id)} onchange={(e) => updateHarness(harness.id, e.currentTarget.checked)} /> {harness.name}</label>
+          {/each}
+        </fieldset>
+        <fieldset class="thresholds" disabled={saving}>
+          <legend>Usage color thresholds (%)</legend>
+          <div class="threshold-inputs">
+            <label>Warning <input type="text" inputmode="numeric" bind:value={warning} aria-invalid={thresholdError} /></label>
+            <label>Critical <input type="text" inputmode="numeric" bind:value={critical} aria-invalid={thresholdError} /></label>
+            <label>Blocked <input type="text" inputmode="numeric" bind:value={blocked} aria-invalid={thresholdError} /></label>
+            <button type="button" onclick={applyThresholds}>Apply</button>
+          </div>
+          {#if thresholdError}<p class="threshold-error" role="alert">Enter whole numbers from 0 to 100 in increasing order.</p>{/if}
+        </fieldset>
+        <label class="preference">
+          <span>Keep running in menu bar when dashboard is closed</span>
+          <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
+        </label>
+      </div>
+      {#each [{ kind: "claude" as const, title: harnesses[0].name, dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: harnesses[1].name, dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: harnesses[2].name, dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: harnesses[3].name, dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
+        <h2 id="settings-{g.kind}-directories">{g.title} directories</h2>
+        <div class="section">
+          <p class="muted">Effective directories (read-only)</p>
+          <ul class="dirlist">
+            {#each g.dirs as d (d)}
+              <li><span class="path mono">{d}</span></li>
+            {:else}
+              <li class="muted">None found</li>
+            {/each}
+          </ul>
+          <p class="muted">Extra directories</p>
+          <p class="muted">Folder containing .jsonl session files (scanned recursively).</p>
+          <ul class="dirlist">
+            {#each g.extra as d, i (d)}
+              <li>
+                <span class="path mono">{d}</span>
+                <button disabled={saving} onclick={() => remove(g.kind, i)}>Remove</button>
+              </li>
+            {:else}
+              <li class="muted">No extra directories</li>
+            {/each}
+          </ul>
+          <form
+            class="addrow"
+            onsubmit={(e) => {
+              e.preventDefault();
+              add(g.kind);
+            }}
+          >
+            {#if g.kind === "claude"}
+              <input type="text" placeholder="/path/to/.claude/projects" bind:value={newClaude} />
+              <button class="primary" disabled={saving || !newClaude.trim()}>Add</button>
+            {:else if g.kind === "codex"}
+              <input type="text" placeholder="/path/to/.codex/sessions" bind:value={newCodex} />
+              <button class="primary" disabled={saving || !newCodex.trim()}>Add</button>
+            {:else if g.kind === "gemini"}
+              <input type="text" placeholder="/path/to/.gemini/tmp" bind:value={newGemini} />
+              <button class="primary" disabled={saving || !newGemini.trim()}>Add</button>
+            {:else}
+              <input type="text" placeholder="/path/to/.gemini/antigravity" bind:value={newAntigravity} />
+              <button class="primary" disabled={saving || !newAntigravity.trim()}>Add</button>
+            {/if}
+          </form>
+        </div>
+      {/each}
 
-  <h2>Pricing</h2>
-  <div class="section">
-    <dl class="kv">
-      <dt>Source</dt>
-      <dd><span class="badge {view.pricing.source === 'online' ? 'codex' : 'warn'}">{view.pricing.source}</span></dd>
-      <dt>Updated</dt>
-      <dd>{fmtDateTime(view.pricing.updatedAt)}</dd>
-      <dt>Models</dt>
-      <dd>{view.pricing.modelCount}</dd>
-      {#if view.pricing.error}
-        <dt>Error</dt>
-        <dd style="color: var(--danger)">{view.pricing.error}</dd>
-      {/if}
-    </dl>
-    <button class="primary" onclick={refresh} disabled={refreshing}>
-      {refreshing ? "Refreshing…" : "Refresh prices"}
-    </button>
+      <h2 id="settings-pricing">Pricing</h2>
+      <div class="section">
+        <dl class="kv">
+          <dt>Source</dt>
+          <dd><span class="badge {view.pricing.source === 'online' ? 'codex' : 'warn'}">{view.pricing.source}</span></dd>
+          <dt>Updated</dt>
+          <dd>{fmtDateTime(view.pricing.updatedAt)}</dd>
+          <dt>Models</dt>
+          <dd>{view.pricing.modelCount}</dd>
+          {#if view.pricing.error}
+            <dt>Error</dt>
+            <dd style="color: var(--danger)">{view.pricing.error}</dd>
+          {/if}
+        </dl>
+        <button class="primary" onclick={refresh} disabled={refreshing}>
+          {refreshing ? "Refreshing…" : "Refresh prices"}
+        </button>
+      </div>
+    </div>
   </div>
 {/if}
 
 <style>
+  .settings-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .settings-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 12px; }
+  .settings-nav a { color: var(--muted); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
+  .settings-nav a:hover, .settings-nav a:focus-visible { color: var(--text); background: var(--surface-2); }
+  .settings-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .settings-content { min-width: 0; }
+  .settings-content h2 { scroll-margin-top: 14px; }
+  @media (max-width: 700px) {
+    .settings-layout { display: block; }
+    .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; padding-top: 0; }
+  }
   .preferences { padding: 4px 14px; }
   .preference { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
   .update-label { display: flex; flex-direction: column; line-height: 1.1; }
