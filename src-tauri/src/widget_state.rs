@@ -48,15 +48,6 @@ struct Area {
     height: i64,
 }
 
-impl Area {
-    fn contains(&self, x: f64, y: f64) -> bool {
-        x >= self.x as f64
-            && y >= self.y as f64
-            && x < (self.x + self.width) as f64
-            && y < (self.y + self.height) as f64
-    }
-}
-
 const PLACEHOLDER_COLLAPSED: (f64, f64) = (30.0, 100.0);
 const DEFAULT_EXPANDED: (f64, f64) = (194.0, 100.0);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -407,22 +398,97 @@ fn monitor_infos(window: &WebviewWindow) -> Vec<MonitorInfo> {
         .unwrap_or_default()
 }
 
-// Monitor whose bounds contain the point. Mixed-DPI layouts can make physical
-// bounds overlap; the monitor with the nearest centre wins.
-fn pick_monitor_at(infos: &[MonitorInfo], x: f64, y: f64) -> Option<usize> {
+// macOS: tao reports the cursor as logical * primary scale, monitor positions
+// as logical origin * that monitor's own scale, and window positions as
+// logical * the window's current scale. Nothing shares a physical space, so
+// picking happens in logical points there (`logical == true`). Elsewhere the
+// virtual desktop is physical and consistent.
+const LOGICAL_SPACE: bool = cfg!(target_os = "macos");
+
+fn scaled(area: Area, scale: f64, logical: bool) -> (f64, f64, f64, f64) {
+    let k = if logical { 1.0 / scale } else { 1.0 };
+    (
+        area.x as f64 * k,
+        area.y as f64 * k,
+        area.width as f64 * k,
+        area.height as f64 * k,
+    )
+}
+
+fn cursor_in_space(cursor: (f64, f64), cursor_scale: f64, logical: bool) -> (f64, f64) {
+    if logical {
+        (cursor.0 / cursor_scale, cursor.1 / cursor_scale)
+    } else {
+        cursor
+    }
+}
+
+// Monitor under the cursor; the nearest one when it is in a gap.
+fn monitor_at(
+    cursor: (f64, f64),
+    cursor_scale: f64,
+    infos: &[MonitorInfo],
+    logical: bool,
+) -> Option<usize> {
+    let (x, y) = cursor_in_space(cursor, cursor_scale, logical);
     infos
         .iter()
         .enumerate()
-        .filter(|(_, info)| info.bounds.contains(x, y))
+        .filter(|(_, info)| info.bounds.width > 0 && info.bounds.height > 0)
         .min_by(|(_, a), (_, b)| {
-            let distance = |bounds: Area| {
-                let dx = x - (bounds.x as f64 + bounds.width as f64 / 2.0);
-                let dy = y - (bounds.y as f64 + bounds.height as f64 / 2.0);
-                dx * dx + dy * dy
+            let rank = |info: &MonitorInfo| {
+                let (bx, by, bw, bh) = scaled(info.bounds, info.scale, logical);
+                let dx = (bx - x).max(0.0).max(x - (bx + bw));
+                let dy = (by - y).max(0.0).max(y - (by + bh));
+                let cx = x - (bx + bw / 2.0);
+                let cy = y - (by + bh / 2.0);
+                let inside = x >= bx && y >= by && x < bx + bw && y < by + bh;
+                (!inside, dx * dx + dy * dy, cx * cx + cy * cy)
             };
-            distance(a.bounds).total_cmp(&distance(b.bounds))
+            let (ra, rb) = (rank(a), rank(b));
+            ra.0.cmp(&rb.0)
+                .then(ra.1.total_cmp(&rb.1))
+                .then(ra.2.total_cmp(&rb.2))
         })
         .map(|(index, _)| index)
+}
+
+// Work area the window overlaps most, comparing in the right space.
+fn window_monitor(
+    rect: Area,
+    window_scale: f64,
+    infos: &[MonitorInfo],
+    logical: bool,
+) -> Option<usize> {
+    if !logical {
+        return pick_index(rect, &areas_of(infos));
+    }
+    let round = |(x, y, w, h): (f64, f64, f64, f64)| Area {
+        x: x.round() as i64,
+        y: y.round() as i64,
+        width: w.round() as i64,
+        height: h.round() as i64,
+    };
+    let rect = round(scaled(rect, window_scale, true));
+    let areas: Vec<Area> = infos
+        .iter()
+        .map(|i| round(scaled(i.area, i.scale, true)))
+        .collect();
+    pick_index(rect, &areas)
+}
+
+// Place the window at a physical point of the monitor with `scale`. tao
+// converts a physical position with the window's *current* scale (the source
+// monitor), so on macOS send a logical point instead.
+fn set_position_on(window: &WebviewWindow, point: Point, scale: f64) {
+    if LOGICAL_SPACE {
+        let _ = window.set_position(LogicalPosition::new(
+            f64::from(point.x) / scale,
+            f64::from(point.y) / scale,
+        ));
+    } else {
+        let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
+    }
 }
 
 fn areas_of(infos: &[MonitorInfo]) -> Vec<Area> {
@@ -675,7 +741,7 @@ fn dock_on(window: &WebviewWindow, info: MonitorInfo, logical: (f64, f64), cente
     let _ = window.set_size(LogicalSize::new(logical.0, logical.1));
     let place = |size: (u32, u32)| {
         let point = docked_position(clamp_center(center, size, info.area), size, info.area);
-        let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
+        set_position_on(window, point, info.scale);
     };
     let size = actual_size(requested, window.outer_size().ok());
     place(size);
@@ -905,7 +971,7 @@ fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo],
     let Some(rect) = window_rect(window) else {
         return;
     };
-    let Some(from_index) = pick_index(rect, &areas) else {
+    let Some(from_index) = window_monitor(rect, guess_scale(window), infos, LOGICAL_SPACE) else {
         return;
     };
     let (from, to) = (infos[from_index], infos[target]);
@@ -959,7 +1025,7 @@ fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo],
             .map(|s| (i64::from(s.width), i64::from(s.height)))
             .unwrap_or(new_size);
         let point = map_relative(current, size, from.area, to.area, new_size);
-        let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
+        set_position_on(window, point, to.scale);
         // The OS may adjust the spot; store what the window actually got.
         let point = window_rect(window)
             .map(|r| Point {
@@ -1036,7 +1102,30 @@ fn poll_cursor(app: &tauri::AppHandle) {
         let (Ok(cursor), Some(rect)) = (app.cursor_position(), window_rect(&window)) else {
             continue;
         };
-        let over_widget = rect.contains(cursor.x, cursor.y);
+        // Enumerating monitors is costly: reuse the list for a while.
+        if cache
+            .as_ref()
+            .is_none_or(|(_, at)| at.elapsed() >= MONITOR_CACHE_TTL)
+        {
+            cache = Some((monitor_infos(&window), Instant::now()));
+        }
+        let Some((infos, _)) = cache.as_ref() else {
+            continue;
+        };
+        let cursor_scale = if LOGICAL_SPACE {
+            app.primary_monitor()
+                .ok()
+                .flatten()
+                .map(|m| m.scale_factor())
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .unwrap_or(1.0)
+        } else {
+            1.0
+        };
+        let window_scale = guess_scale(&window);
+        let (cx, cy) = cursor_in_space((cursor.x, cursor.y), cursor_scale, LOGICAL_SPACE);
+        let (rx, ry, rw, rh) = scaled(rect, window_scale, LOGICAL_SPACE);
+        let over_widget = cx >= rx && cy >= ry && cx < rx + rw && cy < ry + rh;
         let mode = store.mode();
         if mode == WidgetMode::Expanded {
             inside = false;
@@ -1052,24 +1141,10 @@ fn poll_cursor(app: &tauri::AppHandle) {
             candidate = None;
             continue;
         }
-        // Enumerating monitors is costly: reuse the list for a while.
-        if cache
-            .as_ref()
-            .is_none_or(|(_, at)| at.elapsed() >= MONITOR_CACHE_TTL)
-        {
-            cache = Some((monitor_infos(&window), Instant::now()));
-        }
-        let Some((infos, _)) = cache.as_ref() else {
-            continue;
-        };
-        let areas = areas_of(infos);
-        let current = pick_index(rect, &areas);
-        // Cursor still on the widget's own monitor: nothing to follow.
-        if current.is_some_and(|i| infos[i].bounds.contains(cursor.x, cursor.y)) {
-            candidate = None;
-            continue;
-        }
-        let Some(target) = pick_monitor_at(infos, cursor.x, cursor.y) else {
+        let current = window_monitor(rect, window_scale, infos, LOGICAL_SPACE);
+        let Some(target) =
+            monitor_at((cursor.x, cursor.y), cursor_scale, infos, LOGICAL_SPACE)
+        else {
             continue;
         };
         if current == Some(target) {
@@ -1463,37 +1538,61 @@ mod tests {
         assert_eq!(store.snapshot().dock_center_y, None);
     }
 
-    #[test]
-    fn area_contains_edges() {
-        let a = area(10, 20, 100, 50);
-        assert!(a.contains(10.0, 20.0));
-        assert!(a.contains(109.9, 69.9));
-        assert!(!a.contains(110.0, 30.0));
-        assert!(!a.contains(50.0, 70.0));
-        assert!(!a.contains(9.9, 30.0));
-        assert!(!a.contains(50.0, 19.9));
+    fn mac_layout() -> Vec<MonitorInfo> {
+        let m = |bounds, area, scale| MonitorInfo { area, bounds, scale };
+        vec![
+            m(area(0, 0, 3600, 2338), area(0, 78, 3600, 2260), 2.0),
+            m(area(-2560, -546, 2560, 1440), area(-2560, -516, 2560, 1410), 1.0),
+            m(area(-4000, -1063, 1440, 2560), area(-4000, -1033, 1440, 2530), 1.0),
+        ]
     }
 
-    fn info(bounds: Area) -> MonitorInfo {
-        MonitorInfo {
-            area: bounds,
-            bounds,
-            scale: 1.0,
-        }
+    // tao macOS cursor: logical point * primary (2.0) scale.
+    fn mac_cursor(lx: f64, ly: f64) -> (f64, f64) {
+        (lx * 2.0, ly * 2.0)
     }
 
     #[test]
-    fn monitor_pick_breaks_overlap_by_nearest_centre() {
-        // Mixed-DPI: physical bounds overlap on x 1500..2000.
-        let infos = [
-            info(area(0, 0, 2000, 1000)),
-            info(area(1500, 0, 1000, 1000)),
+    fn monitor_at_mixed_dpi_macos_layout() {
+        let infos = mac_layout();
+        let at = |lx, ly| monitor_at(mac_cursor(lx, ly), 2.0, &infos, true);
+        assert_eq!(at(900.0, 500.0), Some(0));
+        assert_eq!(at(0.0, 0.0), Some(0));
+        assert_eq!(at(1799.0, 1168.0), Some(0));
+        // On B; physical compare would say C (-3000) or A.
+        assert_eq!(at(-1500.0, -200.0), Some(1));
+        assert_eq!(at(-2500.0, 100.0), Some(1));
+        assert_eq!(at(-1.0, 100.0), Some(1));
+        assert_eq!(at(-2560.0, 100.0), Some(1));
+        assert_eq!(at(-2561.0, 100.0), Some(2));
+        assert_eq!(at(-3000.0, 500.0), Some(2));
+        assert_eq!(at(-4000.0, -1063.0), Some(2));
+        // Gap below B, right of C: nearest wins.
+        assert_eq!(at(-2000.0, 1200.0), Some(1));
+        assert_eq!(at(-9000.0, 0.0), Some(2));
+        assert_eq!(monitor_at((0.0, 0.0), 2.0, &[], true), None);
+    }
+
+    #[test]
+    fn monitor_at_physical_space_is_unscaled() {
+        let infos = vec![
+            MonitorInfo { area: area(0, 0, 1000, 1000), bounds: area(0, 0, 1000, 1000), scale: 1.0 },
+            MonitorInfo { area: area(1000, 0, 1000, 1000), bounds: area(1000, 0, 1000, 1000), scale: 2.0 },
         ];
-        assert_eq!(pick_monitor_at(&infos, 1200.0, 500.0), Some(0));
-        assert_eq!(pick_monitor_at(&infos, 1900.0, 500.0), Some(1));
-        assert_eq!(pick_monitor_at(&infos, 100.0, 500.0), Some(0));
-        assert_eq!(pick_monitor_at(&infos, 2400.0, 500.0), Some(1));
-        assert_eq!(pick_monitor_at(&infos, 9000.0, 500.0), None);
+        assert_eq!(monitor_at((999.0, 5.0), 1.0, &infos, false), Some(0));
+        assert_eq!(monitor_at((1000.0, 5.0), 1.0, &infos, false), Some(1));
+        assert_eq!(monitor_at((9000.0, 5.0), 1.0, &infos, false), Some(1));
+    }
+
+    #[test]
+    fn window_monitor_uses_window_scale_on_macos() {
+        let infos = mac_layout();
+        // Widget on A: physical = logical * 2.
+        assert_eq!(window_monitor(area(3000, 500, 60, 200), 2.0, &infos, true), Some(0));
+        // Widget on B (scale 1): physical = logical.
+        assert_eq!(window_monitor(area(-300, 100, 194, 100), 1.0, &infos, true), Some(1));
+        // Widget on C.
+        assert_eq!(window_monitor(area(-2700, 100, 194, 100), 1.0, &infos, true), Some(2));
     }
 
     #[test]
