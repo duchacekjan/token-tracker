@@ -73,11 +73,13 @@
 <style>
   .tab {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    box-sizing: border-box; margin: 0; font: inherit; color: var(--text);
+    box-sizing: border-box; margin: 0; min-width: 0; min-height: 0; overflow: hidden;
+    appearance: none; font: inherit; line-height: 1; color: var(--text);
     background: color-mix(in srgb, var(--surface) 94%, transparent);
     border: 1px solid var(--border); border-right: 0;
     border-radius: 8px 0 0 8px; cursor: pointer; user-select: none;
   }
+  .tab:hover:not(:disabled) { background: color-mix(in srgb, var(--surface) 94%, transparent); }
   .tab.ring { width: 30px; padding: 4px 0; border-radius: 15px 0 0 15px; }
   .tab.bar { width: 18px; padding: 5px 0; }
   .tab.percentage { width: 16px; padding: 5px 0; }

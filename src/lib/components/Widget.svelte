@@ -494,7 +494,7 @@
   .widget.peek { border-radius: 12px 0 0 12px; cursor: pointer; }
   .collapse-pill { position: absolute; z-index: 1; left: 2px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 16px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--surface), white 12%); color: var(--muted); cursor: pointer; transition: width 120ms ease, height 120ms ease, left 120ms ease, color 120ms ease; }
   .collapse-pill svg { width: 12px; height: 12px; }
-  .collapse-pill:hover, .collapse-pill:focus-visible { left: 1px; width: 18px; height: 56px; color: var(--accent); }
+  .collapse-pill:hover:not(:disabled), .collapse-pill:focus-visible { left: 1px; background: color-mix(in srgb, var(--surface), white 12%); width: 18px; height: 56px; color: var(--accent); }
   @media (prefers-reduced-motion: reduce) { .collapse-pill { transition: none; } }
   section + section { margin-top: 8px; }
   section.claude { --harness: var(--claude); }

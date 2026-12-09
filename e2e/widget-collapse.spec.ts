@@ -89,6 +89,10 @@ for (const [cfg, style, orientation, width] of styles) {
     await expect(page.getByTestId("collapsed-segment")).toHaveCount(4);
     const box = await tab(page).boundingBox();
     expect(Math.abs(box!.width - width)).toBeLessThanOrEqual(1);
+    const seg = (await page.getByTestId("collapsed-segment").first().locator(".visual").boundingBox())!;
+    expect(seg.x).toBeGreaterThanOrEqual(box!.x - 0.5);
+    expect(seg.x + seg.width).toBeLessThanOrEqual(box!.x + box!.width + 0.5);
+    expect(Math.abs(seg.x + seg.width / 2 - (box!.x + box!.width / 2))).toBeLessThanOrEqual(1);
     const flipped = await tab(page).locator(".inner").evaluate((el) => getComputedStyle(el).transform);
     if (orientation === "bottom_to_top") expect(flipped).toBe("matrix(-1, 0, 0, -1, 0, 0)");
     else expect(flipped).toBe("none");
