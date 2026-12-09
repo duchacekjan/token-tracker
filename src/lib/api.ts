@@ -9,6 +9,7 @@ import type {
   Settings,
   SettingsView,
   Source,
+  WidgetMode,
 } from "./types";
 import { mockApi } from "./mock";
 
@@ -46,6 +47,18 @@ export const refreshPricing = (): Promise<PricingStatus> =>
 
 export const getSessionsDetail = (keys: SessionKey[]): Promise<SessionDetail[]> =>
   inTauri ? invoke<SessionDetail[]>("get_sessions_detail", { keys }) : mockApi.getSessionsDetail(keys);
+
+export const widgetLayout = (mode: WidgetMode, width: number, height: number): Promise<void> =>
+  inTauri ? invoke<void>("widget_layout", { mode, width, height }) : Promise.resolve();
+
+export const widgetDockDrag = (deltaY: number): Promise<void> =>
+  inTauri ? invoke<void>("widget_dock_drag", { deltaY }) : Promise.resolve();
+
+export const widgetDockEnd = (): Promise<void> =>
+  inTauri ? invoke<void>("widget_dock_end") : Promise.resolve();
+
+export const getWidgetMode = (): Promise<WidgetMode> =>
+  inTauri ? invoke<WidgetMode>("widget_mode") : Promise.resolve("expanded");
 
 /** Tauri: native save dialog; returns saved path or null if cancelled. Browser: Blob download; returns defaultName. */
 export async function saveCsv(defaultName: string, contents: string): Promise<string | null> {
