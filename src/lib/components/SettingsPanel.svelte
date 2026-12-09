@@ -221,13 +221,21 @@
           <span>Keep running app in background</span>
           <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
         </label>
-        <label class="preference">
-          <span>Visualization</span>
-          <select disabled={saving} value={view.settings.widgetChartStyle} onchange={(e) => updatePreferences({ widgetChartStyle: e.currentTarget.value as Settings["widgetChartStyle"] })}>
-            <option value="progress_bar">Progress bar</option>
-            <option value="donut">Donut</option>
-          </select>
-        </label>
+        <div class="preference visualization-preference">
+          <span id="visualization-label">Visualization</span>
+          <div class="visualization-options" role="radiogroup" aria-labelledby="visualization-label">
+            <label>
+              <input type="radio" name="widget-chart-style" value="progress_bar" disabled={saving} checked={view.settings.widgetChartStyle === "progress_bar"} onchange={() => updatePreferences({ widgetChartStyle: "progress_bar" })} />
+              <span class="progress-preview" aria-hidden="true"><span></span></span>
+              <span>Progress bar</span>
+            </label>
+            <label>
+              <input type="radio" name="widget-chart-style" value="donut" disabled={saving} checked={view.settings.widgetChartStyle === "donut"} onchange={() => updatePreferences({ widgetChartStyle: "donut" })} />
+              <span class="donut-preview" aria-hidden="true"></span>
+              <span>Donut</span>
+            </label>
+          </div>
+        </div>
         <label class="preference">
           <span>Show remaining instead of used</span>
           <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
@@ -343,6 +351,13 @@
   .update-label { display: flex; flex-direction: column; line-height: 1.1; }
   .version { color: var(--muted); font-size: 0.85em; }
   .preference + .preference { border-top: 1px solid var(--border); }
+  .visualization-preference { flex-wrap: wrap; }
+  .visualization-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .visualization-options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .visualization-options input { margin: 0; accent-color: var(--accent); }
+  .progress-preview { display: block; width: 40px; height: 6px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+  .progress-preview span { display: block; width: 65%; height: 100%; border-radius: inherit; background: var(--accent); }
+  .donut-preview { width: 22px; height: 22px; border: 3px solid var(--surface-2); border-top-color: var(--accent); border-right-color: var(--accent); border-bottom-color: var(--accent); border-radius: 50%; }
   .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .harness-picker legend { padding: 0 6px 0 0; }
   .harness-picker label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
