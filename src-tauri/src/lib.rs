@@ -84,13 +84,21 @@ pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> ta
 
 fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
+    let check_updates = MenuItem::with_id(
+        app,
+        "check-for-updates",
+        "Check for Updates…",
+        true,
+        None::<&str>,
+    )?;
     let settings = MenuItem::with_id(app, "open-settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let settings_menu = menu.items()?.into_iter().next();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let settings_menu = menu.get(HELP_SUBMENU_ID);
     if let Some(submenu) = settings_menu.and_then(|item| item.as_submenu().cloned()) {
-        submenu.insert(&settings, 1)?;
+        submenu.insert(&check_updates, 1)?;
+        submenu.insert(&settings, 2)?;
     }
     app.set_menu(menu)?;
     Ok(())
@@ -148,6 +156,12 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
             show_dashboard(app);
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.emit("navigation-requested", ());
+            }
+        }
+        "check-for-updates" => {
+            show_dashboard(app);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.emit("check-for-updates", ());
             }
         }
         "toggle-widget" => {

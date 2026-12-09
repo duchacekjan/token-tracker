@@ -90,7 +90,7 @@ On startup, the widget shows a moving bar or ring segment matching its visualiza
 
 The tray's **Open Dashboard** command opens the Dashboard session list, even if Settings or session detail was last open.
 
-The tray's **Settings…** command opens Settings directly. The app menu's **Settings…** command does too.
+The tray's **Settings…** command opens Settings directly. The app menu's **Settings…** command does too. The app menu (not the tray) also has **Check for Updates…**, which opens the dashboard and checks for an update right away.
 
 When a harness has both session and weekly quotas, the widget shows them as two halves of one ring with a visible gap between them. A single quota uses a complete ring.
 

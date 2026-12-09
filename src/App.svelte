@@ -141,6 +141,7 @@
     let disposed = false;
     let unlistenPeriodic: UnlistenFn | undefined;
     let unlistenNavigation: UnlistenFn | undefined;
+    let unlistenManual: UnlistenFn | undefined;
     let navigationQueue = Promise.resolve();
     const openRequestedView = () => {
       navigationQueue = navigationQueue.then(async () => {
@@ -160,10 +161,15 @@
       if (disposed) stop();
       else unlistenPeriodic = stop;
     }).catch(() => {});
+    listen("check-for-updates", () => void checkForUpdates(true)).then((stop) => {
+      if (disposed) stop();
+      else unlistenManual = stop;
+    }).catch(() => {});
     void checkForUpdates();
     return () => {
       disposed = true;
       unlistenPeriodic?.();
+      unlistenManual?.();
       unlistenNavigation?.();
       clearTimeout(updateToastTimer);
       if (update && !installingUpdate && !downloadingUpdate) void update.close();
