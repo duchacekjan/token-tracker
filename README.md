@@ -94,6 +94,22 @@ The tray's **Settings…** command opens Settings directly. The app menu's **Set
 
 When a harness has both session and weekly quotas, the widget shows them as two halves of one ring with a visible gap between them. A single quota uses a complete ring.
 
+**Collapsed widget**
+
+The collapse pill sits on the widget's left edge, half outside it. Click it to collapse the widget to a slim tab docked to the right edge of the screen, centred on the widget's vertical position. Drag the tab up or down along the edge to move it. The widget window keeps a transparent strip of about 10 px on its left for the pill.
+
+The tab stacks one segment per visible harness, separated by a thin divider. Settings sets the look under **Widget**:
+
+- **Collapsed style.** **Ring** (default), **Bar** or **Percentage**.
+- **Orientation.** Shown for **Percentage** only. **Top to bottom** and **Bottom to top** rotate the whole tab, so the icon sits below the number when it is flipped. **Upright** shows the number without a % sign.
+- **Collapsed value.** **Session** (default) or **Weekly**. A harness with one window shows that window. A harness with several windows of the same kind shows the one with the highest usage. Values follow **Show remaining instead of used** and the threshold colours. A harness without data shows a muted icon and a dash.
+
+Hover the tab and, after about 150 ms, the widget peeks out flush with the screen edge. It hides about 400 ms after the pointer leaves. Click the tab or the peeking widget to restore it to where it was.
+
+The collapsed state and the tab position are remembered across restarts. The tray's **Toggle widget** command only shows or hides the widget and keeps its collapsed state.
+
+**Follow active screen** is on by default. When it is on, the widget, expanded or collapsed, moves to the screen under the mouse pointer at the same relative spot. Turn it off in Settings to keep the widget on its current screen.
+
 **Claude sign-in (macOS and Windows)**
 
 When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude. It opens a terminal that runs `claude auth login`.
@@ -152,7 +168,7 @@ Extra directories are stored in `settings.json` in the app config directory:
 
 If `settings.json` is missing or invalid, the app uses no extra directories.
 
-In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and choose **Bar** or **Donut** from the joined visualization buttons with previews. Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command while preserving the widget's selected visibility and position for when you enable it again.
+In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and choose **Bar** or **Donut** from the joined visualization buttons with previews. You can also set the collapsed tab's style, orientation, value and **Follow active screen** (see [Collapsed widget](#collapsed-widget)). Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command while preserving the widget's selected visibility and position for when you enable it again.
 
 In-page links in Settings jump to Updates, Widget, or a provider's directories.
 
@@ -409,7 +425,8 @@ Each turn is priced separately, using the price for its timestamp. Prices are fl
 │       ├── api.ts                Tauri calls, with browser fallbacks
 │       ├── filters.ts            search and local-time date range
 │       ├── charts/               time buckets, breakdowns, ECharts theme
-│       ├── components/           tabs, filter bar, export dialog, session detail
+│       ├── components/           tabs, filter bar, export dialog, session detail, floating widget (Widget.svelte, CollapsedTab.svelte), settings
+│       ├── widgetQuota.ts        widget quota amount, colour and collapsed window selection
 │       └── export/               CSV fields, row builder, quoting
 └── src-tauri/
     ├── Cargo.toml
@@ -425,6 +442,7 @@ Each turn is priced separately, using the price for its timestamp. Prices are fl
         ├── model.rs              shared data types
         ├── pricing.rs            price timeline, lookup and cost
         ├── startup.rs            database open and recovery
+        ├── widget_state.rs       widget visibility, position, collapsed dock and screen following
         └── parsers/
             ├── antigravity.rs    Antigravity transcript parser
             ├── claude.rs         Claude Code log parser
