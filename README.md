@@ -63,7 +63,7 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 - If `CLAUDE_CONFIG_DIR` is set and not empty, it can hold several comma-separated directories. For each one, the app reads `<dir>/projects`.
 - Otherwise, the app reads `~/.config/claude/projects` and `~/.claude/projects`. On Windows these are `%USERPROFILE%\.config\claude\projects` and `%USERPROFILE%\.claude\projects`.
-- Token data comes from Claude Code session files. A Claude Desktop-only install has no such folder until Claude Code is run.
+- Token data comes from Claude Code session files. A Claude Desktop-only install has no such folder until Claude Code is run. Quota uses a separate credential lookup, described under **Claude sign-in** in the widget section.
 
 **Codex CLI**
 
@@ -113,6 +113,15 @@ The collapsed state and the tab position are remembered across restarts. The tra
 **Follow active screen** is on by default. When it is on, the widget, expanded or collapsed, moves to the screen under the mouse pointer at the same relative spot. Turn it off in Settings to keep the widget on its current screen.
 
 **Claude sign-in (macOS and Windows)**
+
+The app looks up Claude's OAuth token in this order and uses the first one it finds:
+
+1. The `CLAUDE_CODE_OAUTH_TOKEN` environment variable.
+2. On macOS, the Keychain item `Claude Code-credentials`.
+3. `~/.claude/.credentials.json` (`%USERPROFILE%\.claude\.credentials.json` on Windows), field `claudeAiOauth.accessToken`.
+4. On Windows only, as a last resort, Claude Desktop's token. The app reads the keys `oauth:tokenCacheV2` and then `oauth:tokenCache` from `%APPDATA%\Claude\config.json`. It decrypts them with the key in `%APPDATA%\Claude\Local State` (`os_crypt.encrypted_key`, DPAPI for the current user, AES-256-GCM) and takes the first `accessToken` or `access_token` in the result. Claude Desktop's format is undocumented and may change with a Desktop update. If it does, this fallback finds nothing and Claude quota is not shown.
+
+On Windows, a Desktop-only install can show Claude quota through step 4. Token usage from session logs still needs Claude Code (see [Where logs are read from](#where-logs-are-read-from)).
 
 When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude. It opens a terminal that runs `claude auth login`.
 
