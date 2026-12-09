@@ -282,6 +282,8 @@ Before opening a pull request, the contributor should recommend a version bump w
 
 The GitHub Actions Release workflow runs on pushes to `main` and manual dispatch. It uses the Tauri app version for the `v<version>` tag. Normal runs build only when no GitHub release exists for that tag. Published and draft releases both count, so an existing release skips the build. Releases triggered by a push to `main` are published. Manual runs retain the **Create the GitHub release as a draft** option, enabled by default for new releases. The manual **Force** option bypasses the existing-release check and builds for that version. When the workflow finds an existing release, it uploads the build assets to that release.
 
+After a new release is published, a `prune` job keeps the 3 newest published, non-prerelease releases and deletes older ones. Git tags are kept, and drafts and prereleases are neither counted nor deleted. Builds skipped by the version guard do not prune.
+
 ## CSV export
 
 Export CSV opens a dialog. It starts with the current filter bar values. Changing them in the dialog does not change the main view.
