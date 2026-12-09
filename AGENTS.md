@@ -4,16 +4,19 @@
 - Commit each meaningful unit of work using Caveman Commit.
 - Ask the user when requirements or design choices are unclear. Use Grilling for unresolved product decisions.
 - For GitHub work, use the GitHub connector or MCP first.
+- For an explicit PR-creation request, if the GitHub connector exposes only a form the user cannot access, check for an existing PR first. If none exists, use authenticated `gh pr create` and verify the resulting URL.
 - Use RustRover MCP when it is available.
 - Run all browser tests in headless mode with Playwright. Before using Playwright MCP browser tools, verify that its browser is configured headless. If that cannot be verified, launch Playwright directly in headless mode.
 - When addressing pull request findings, resolve all relevant unresolved conversations. For an irrelevant conversation, explain why in a reply and leave it unresolved. After fixing a finding, reply with how it was fixed, then mark its conversation resolved.
 - Never bypass pull request rules unless the user specifically asks.
 - Keep all documentation up to date, including README and AGENTS.md, whenever code, behavior, setup, or instructions change.
+- Bundle harness marks as SVGs in `src/lib/assets/harnesses/`, render them through `src/lib/components/HarnessIcon.svelte`, and record their sources in README.
 
 ## App versioning and pull requests
 
 - Apply Semantic Versioning to the app version. Use major for incompatible changes, minor for backward-compatible features, and patch for backward-compatible fixes.
 - Keep the version synchronized across `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and applicable lockfile entries.
 - Write a changelog entry in the same commit as each version bump, describing the changes included in that version.
+- The Release workflow runs on pushes to `main` and manual dispatch. Its version guard counts published and draft releases. Manual `force` bypasses the guard and reuses an existing release for uploads when found. The manual draft option applies to newly created releases.
 - Before opening a pull request, recommend the appropriate version bump, explain why, state the current and proposed versions, and ask the user to approve the bump or skip it. Wait for the user's choice. An explicit choice already given in the current task is sufficient.
 - When approved, update all app version locations and applicable lockfile entries, then commit the version change before opening the pull request. When the user skips, continue with the current version.

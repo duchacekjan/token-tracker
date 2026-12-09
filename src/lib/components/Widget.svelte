@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import HarnessIcon from "./HarnessIcon.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
   import { getQuotaWindows, getSettings, refreshQuotaAuth } from "../api";
@@ -197,7 +198,7 @@
       {#if (quota.length || canReconnect || canRefreshAntigravity || canRetry) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
         <section class={harness.id} data-tauri-drag-region>
           <div class="harness-heading" data-tauri-drag-region>
-            <h2 data-tauri-drag-region>{harness.name}</h2>
+            <h2 data-tauri-drag-region><HarnessIcon source={harness.id} />{harness.name}</h2>
             {#if canRefreshAntigravity && quota.length}
               <button class="heading-refresh" type="button" disabled={antigravityRefreshing} onclick={refreshAntigravity} aria-label="Refresh Antigravity quota" title="Refresh Antigravity quota">{@render refreshIcon()}</button>
             {/if}
@@ -206,10 +207,7 @@
             {#each Array.from({ length: Math.ceil(quota.length / 2) }, (_, index) => quota.slice(index * 2, index * 2 + 2)) as pair, index (index)}
               <div class="ring-row">
                 <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
-                  {#if updating}
-                    <circle class="ring-track" cx="22" cy="22" r="17" />
-                    <circle class="loading-ring-fill" cx="22" cy="22" r="17" pathLength="100" stroke-dasharray="28 72" />
-                  {:else if pair.length === 1}
+                  {#if pair.length === 1}
                     <circle class="ring-track" cx="22" cy="22" r="17" />
                     {#if amount(pair[0].usedPercent) > 0}
                       <circle class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} cx="22" cy="22" r="17" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
@@ -239,7 +237,7 @@
               <div class="window progress-window">
                 <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
                 <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)} aria-busy={updating}>
-                  {#if updating}<div class="loading-fill"></div>{:else}<div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div>{/if}
+                  <div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div>
                 </div>
                 {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
                 <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>

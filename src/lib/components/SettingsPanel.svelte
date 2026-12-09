@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getSettings, pickDirectory, refreshPricing, saveSettings } from "../api";
+  import HarnessIcon from "./HarnessIcon.svelte";
   import { SOURCE_LABEL } from "../sourceLabels";
   import type { Settings, SettingsView, Source } from "../types";
   import { fmtDateTime } from "../format";
@@ -16,6 +17,7 @@
   let saving = $state(false);
   let refreshing = $state(false);
   let pickingDirectory = $state(false);
+  let harnessFoldersExpanded = $state(true);
   let newClaude = $state("");
   let newCodex = $state("");
   let newGemini = $state("");
@@ -169,15 +171,26 @@
         </svg>
         Widget
       </a>
-      {#each harnesses as harness (harness.id)}
-        <a href="#settings-{harness.id}-directories">
-          <svg class="nav-icon" style="color: var(--{harness.id})" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+      <div class="harness-group">
+        <button class="harness-group-label" id="harness-folders-label" type="button" aria-expanded={harnessFoldersExpanded} aria-controls="harness-folder-links" onclick={() => (harnessFoldersExpanded = !harnessFoldersExpanded)}>
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
             <path d="M3 7.5h7l2 2H21v8.8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 18.3z" />
             <path d="M3 10h18" />
           </svg>
-          {harness.name} directories
-        </a>
-      {/each}
+          <span>Harnesses folders</span>
+          <span class="disclosure" aria-hidden="true">{harnessFoldersExpanded ? "▾" : "▸"}</span>
+        </button>
+        <ul class="harness-links" id="harness-folder-links" aria-labelledby="harness-folders-label" hidden={!harnessFoldersExpanded}>
+          {#each harnesses as harness (harness.id)}
+            <li>
+              <a href="#settings-{harness.id}-directories">
+                <span class="nav-icon harness-icon"><HarnessIcon source={harness.id} /></span>
+                {harness.name}
+              </a>
+            </li>
+          {/each}
+        </ul>
+      </div>
       <a href="#settings-pricing">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
           <path d="M20.5 13.5 13 21l-9-9V4h8z" />
@@ -208,13 +221,25 @@
           <span>Keep running app in background</span>
           <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.backgroundMode} onchange={(e) => updatePreferences({ backgroundMode: e.currentTarget.checked })} />
         </label>
-        <label class="preference">
-          <span>Visualization</span>
-          <select disabled={saving} value={view.settings.widgetChartStyle} onchange={(e) => updatePreferences({ widgetChartStyle: e.currentTarget.value as Settings["widgetChartStyle"] })}>
-            <option value="progress_bar">Progress bar</option>
-            <option value="donut">Donut</option>
-          </select>
-        </label>
+        <div class="preference visualization-preference">
+          <span id="visualization-label">Visualization</span>
+          <div class="visualization-options" role="radiogroup" aria-labelledby="visualization-label">
+            <label>
+              <input type="radio" name="widget-chart-style" value="progress_bar" disabled={saving} checked={view.settings.widgetChartStyle === "progress_bar"} onchange={() => updatePreferences({ widgetChartStyle: "progress_bar" })} />
+              <span class="visualization-segment">
+                <span class="progress-preview" aria-hidden="true"><span></span></span>
+                <span>Bar</span>
+              </span>
+            </label>
+            <label>
+              <input type="radio" name="widget-chart-style" value="donut" disabled={saving} checked={view.settings.widgetChartStyle === "donut"} onchange={() => updatePreferences({ widgetChartStyle: "donut" })} />
+              <span class="visualization-segment">
+                <span class="donut-preview" aria-hidden="true"></span>
+                <span>Donut</span>
+              </span>
+            </label>
+          </div>
+        </div>
         <label class="preference">
           <span>Show remaining instead of used</span>
           <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
@@ -308,6 +333,13 @@
   .settings-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 12px; }
   .settings-nav a { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
   .nav-icon { flex: none; width: 16px; height: 16px; }
+  .harness-group-label { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; background: transparent; color: var(--muted); text-align: left; }
+  .harness-group-label:hover, .harness-group-label:focus-visible { color: var(--text); background: var(--surface-2); }
+  .disclosure { margin-left: auto; }
+  .harness-links { list-style: none; margin: 0; padding: 0 0 0 12px; }
+  .harness-links a { width: 100%; }
+  .harness-icon { display: flex; align-items: center; justify-content: center; }
+  .harness-icon :global(img) { width: 100%; height: 100%; margin: 0; }
   .settings-nav a:hover, .settings-nav a:focus-visible { color: var(--text); background: var(--surface-2); }
   .settings-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   .settings-content { min-width: 0; }
@@ -323,6 +355,23 @@
   .update-label { display: flex; flex-direction: column; line-height: 1.1; }
   .version { color: var(--muted); font-size: 0.85em; }
   .preference + .preference { border-top: 1px solid var(--border); }
+  .visualization-preference { flex-wrap: wrap; }
+  .visualization-options { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; }
+  .visualization-options label { position: relative; display: flex; cursor: pointer; }
+  .visualization-options label + label { border-left: 1px solid var(--border); }
+  .visualization-options input { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .visualization-segment { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; white-space: nowrap; }
+  .visualization-options label:first-child .visualization-segment { border-radius: 5px 0 0 5px; }
+  .visualization-options label:last-child .visualization-segment { border-radius: 0 5px 5px 0; }
+  .visualization-options input:checked + .visualization-segment { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--accent); }
+  .visualization-options input:focus-visible + .visualization-segment { outline: 2px solid var(--accent); outline-offset: 1px; position: relative; z-index: 1; }
+  .visualization-options input:disabled + .visualization-segment { opacity: 0.55; cursor: default; }
+  @media (forced-colors: active) {
+    .visualization-options input:checked + .visualization-segment { outline: 2px solid Highlight; outline-offset: -2px; }
+  }
+  .progress-preview { display: block; width: 40px; height: 6px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+  .progress-preview span { display: block; width: 65%; height: 100%; border-radius: inherit; background: var(--accent); }
+  .donut-preview { width: 22px; height: 22px; border: 3px solid var(--surface-2); border-top-color: var(--accent); border-right-color: var(--accent); border-bottom-color: var(--accent); border-radius: 50%; }
   .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .harness-picker legend { padding: 0 6px 0 0; }
   .harness-picker label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

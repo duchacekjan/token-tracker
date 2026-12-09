@@ -14,6 +14,10 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 - **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity.
 - **Pricing refresh.** Downloads current model prices and adds changes to the price history. See [Pricing](#pricing).
 
+## Harness icons
+
+Settings has a collapsible “Harnesses folders” group with Claude, Codex, Gemini and Antigravity icons. Bundled marks also appear in session detail and floating widget headings. Session-list badges, including expanded transcript rows, keep text labels only. Claude uses Anthropic's Clay Claude Spark from its [press kit](https://www.anthropic.com/press-kit). Codex uses a filled version of OpenAI's [Codex terminal-cloud mark](https://github.com/openai/mcp-extensions/blob/main/plugins/bits-and-bolts/assets/keycap-legends/codex.svg). Gemini CLI uses its [official brand-kit icon](https://geminicli.com/brand-kit/), and Antigravity uses its [official press-kit icon](https://antigravity.google/press/).
+
 ## Prerequisites
 
 - Rust stable, installed with [rustup](https://rustup.rs/).
@@ -82,7 +86,7 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 When **Keep running app in background** is on, a selected harness (Claude or Codex) appears in the floating widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
 
-During initial load and refresh, the widget shows a moving bar or ring segment matching its visualization setting. This loading animation continues even when reduced motion is enabled.
+On startup, the widget shows a moving bar or ring segment matching its visualization setting until quota data loads. During refresh, it keeps showing the previous usage values and visuals until new data arrives. The startup loading animation continues even when reduced motion is enabled.
 
 The tray's **Open Dashboard** command opens the Dashboard session list, even if Settings or session detail was last open.
 
@@ -148,7 +152,7 @@ Extra directories are stored in `settings.json` in the app config directory:
 
 If `settings.json` is missing or invalid, the app uses no extra directories.
 
-In Settings under **Widget**, you can show remaining quota instead of used quota and choose which harnesses appear. Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command while preserving the widget's selected visibility and position for when you enable it again.
+In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and choose **Bar** or **Donut** from the joined visualization buttons with previews. Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command while preserving the widget's selected visibility and position for when you enable it again.
 
 In-page links in Settings jump to Updates, Widget, or a provider's directories.
 
@@ -258,7 +262,7 @@ The app follows Semantic Versioning. Increment the major version for incompatibl
 
 Before opening a pull request, the contributor should recommend a version bump with its reason and proposed version, then ask the user to choose that bump or skip it. Wait for the choice. If approved, update all app version locations and applicable lockfile entries, then commit the version change before opening the pull request. If the user explicitly skips the bump, continue with the current version.
 
-Releases are started manually from the GitHub Actions Release workflow. The workflow uses the Tauri app version to create a `v<version>` tag.
+The GitHub Actions Release workflow runs on pushes to `main` and manual dispatch. It uses the Tauri app version for the `v<version>` tag. Normal runs build only when no GitHub release exists for that tag. Published and draft releases both count, so an existing release skips the build. Releases triggered by a push to `main` are published. Manual runs retain the **Create the GitHub release as a draft** option, enabled by default for new releases. The manual **Force** option bypasses the existing-release check and builds for that version. When the workflow finds an existing release, it uploads the build assets to that release.
 
 ## CSV export
 
