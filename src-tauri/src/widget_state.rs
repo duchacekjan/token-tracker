@@ -89,6 +89,21 @@ struct StoredState {
     layout: Mutex<()>,
 }
 
+thread_local! {
+    // True while this thread holds a `LayoutGuard`.
+    static LAYOUT_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+struct LayoutGuard<'a> {
+    _guard: MutexGuard<'a, ()>,
+}
+
+impl Drop for LayoutGuard<'_> {
+    fn drop(&mut self) {
+        LAYOUT_HELD.with(|h| h.set(false));
+    }
+}
+
 impl StoredState {
     fn new(path: PathBuf, state: WidgetState) -> Self {
         let mode = if state.collapsed {
@@ -107,16 +122,27 @@ impl StoredState {
         }
     }
 
-    fn lock_layout(&self) -> MutexGuard<'_, ()> {
-        self.layout.lock().unwrap_or_else(|e| e.into_inner())
+    // Never call from the main thread (commands are async for this reason): a
+    // holder waits on the main thread for window calls, so blocking it deadlocks.
+    // Panics in debug builds when this thread already holds the lock.
+    fn lock_layout(&self) -> LayoutGuard<'_> {
+        assert!(
+            !LAYOUT_HELD.with(|h| h.get()),
+            "layout lock re-entered on the same thread"
+        );
+        let guard = self.layout.lock().unwrap_or_else(|e| e.into_inner());
+        LAYOUT_HELD.with(|h| h.set(true));
+        LayoutGuard { _guard: guard }
     }
 
-    fn try_lock_layout(&self) -> Option<MutexGuard<'_, ()>> {
-        match self.layout.try_lock() {
-            Ok(guard) => Some(guard),
-            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
-            Err(std::sync::TryLockError::WouldBlock) => None,
-        }
+    fn try_lock_layout(&self) -> Option<LayoutGuard<'_>> {
+        let guard = match self.layout.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        LAYOUT_HELD.with(|h| h.set(true));
+        Some(LayoutGuard { _guard: guard })
     }
 
     fn mark_dragging(&self) {
@@ -693,8 +719,11 @@ fn transition(previous: WidgetMode, requested: WidgetMode) -> Transition {
     }
 }
 
+// Commands are `async`: sync commands run on the main thread, where blocking on
+// the layout lock deadlocks against a worker that holds it and waits for the
+// main thread to run a window call.
 #[tauri::command]
-pub fn widget_layout(
+pub async fn widget_layout(
     app: tauri::AppHandle,
     mode: WidgetMode,
     width: f64,
@@ -809,7 +838,7 @@ fn guess_scale(window: &WebviewWindow) -> f64 {
 }
 
 #[tauri::command]
-pub fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(), String> {
+pub async fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(), String> {
     if !delta_y.is_finite() {
         return Ok(());
     }
@@ -850,7 +879,7 @@ pub fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(), Strin
 }
 
 #[tauri::command]
-pub fn widget_dock_end(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn widget_dock_end(app: tauri::AppHandle) -> Result<(), String> {
     let store = widget_store(&app)?;
     store.clear_dragging();
     if store.mode() != WidgetMode::Expanded {
@@ -860,7 +889,7 @@ pub fn widget_dock_end(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn widget_mode(app: tauri::AppHandle) -> WidgetMode {
+pub async fn widget_mode(app: tauri::AppHandle) -> WidgetMode {
     current_mode(&app)
 }
 
@@ -1478,6 +1507,21 @@ mod tests {
         assert_eq!(transition(Collapsed, Collapsed), Transition::Redock);
         assert_eq!(transition(Collapsed, Expanded), Transition::Restore);
         assert_eq!(transition(Peek, Expanded), Transition::Restore);
+    }
+
+    #[test]
+    fn layout_lock_releases_and_blocks_reentry() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = StoredState::new(dir.path().join("w.json"), WidgetState::default());
+        drop(store.lock_layout());
+        let first = store.lock_layout();
+        assert!(store.try_lock_layout().is_none());
+        let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = store.lock_layout();
+        }));
+        assert!(again.is_err(), "re-entrant lock must panic, not deadlock");
+        drop(first);
+        assert!(store.try_lock_layout().is_some());
     }
 
     #[test]
