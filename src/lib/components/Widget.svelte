@@ -37,11 +37,43 @@
   let mode = $state<WidgetMode>("expanded");
   const drag = $derived(mode === "peek" ? undefined : true);
   let refreshing: Promise<void> | null = null;
-  let relayout: () => void = () => {};
+  let mounted = false;
+  // Skip layout until the backend mode is known, so the default "expanded" never resizes a collapsed window.
+  let modeKnown = false;
+  const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const EXPANDED_WIDTH = 204;
+  const PEEK_WIDTH = 194;
+  let observer: ResizeObserver | undefined;
+  let observedMode: WidgetMode = "expanded";
+  let observedEl: Element | null = null;
+
+  function sendLayout(layoutMode: WidgetMode, el: Element | null) {
+    if (!inTauri || !mounted || !modeKnown || !el || !el.isConnected || layoutMode !== mode) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    // Expanded/peek widths are fixed constants: the viewport may still be tab-sized when switching.
+    const width = layoutMode === "collapsed" ? Math.ceil(rect.width) : layoutMode === "peek" ? PEEK_WIDTH : EXPANDED_WIDTH;
+    widgetLayout(layoutMode, width, Math.max(48, Math.ceil(rect.height))).catch(() => {});
+  }
+
+  async function relayout() {
+    await tick();
+    if (!mounted) return;
+    const current = mode;
+    const el = (current === "collapsed" ? tabBox?.firstElementChild : current === "peek" ? content : host) ?? null;
+    observer ??= new ResizeObserver(() => sendLayout(observedMode, observedEl));
+    observer.disconnect();
+    observedMode = current;
+    observedEl = el;
+    if (el) {
+      observer.observe(el);
+      sendLayout(current, el);
+    }
+  }
 
   $effect(() => {
     void mode;
-    relayout();
+    void relayout();
   });
 
   function enabledIds(): Source[] {
@@ -72,6 +104,7 @@
   let dragging = false;
   let suppressClick = false;
   let dragFrame = 0;
+  let activePointerId: number | null = null;
 
   function clearHoverTimers() {
     clearTimeout(enterTimer);
@@ -97,19 +130,29 @@
     }
   }
 
-  function expand() {
+  async function expand() {
+    const fromTab = !!tabBox?.contains(document.activeElement);
     clearHoverTimers();
     mode = "expanded";
+    if (fromTab) {
+      await tick();
+      host?.querySelector<HTMLElement>(".collapse-pill")?.focus();
+    }
   }
 
-  function collapse() {
+  async function collapse() {
     clearHoverTimers();
     mode = "collapsed";
+    await tick();
+    tabBox?.querySelector<HTMLElement>("button")?.focus();
   }
 
   function onTabActivate() {
-    if (suppressClick) return;
-    expand();
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
+    void expand();
   }
 
   function onPeekClick(event: MouseEvent) {
@@ -119,13 +162,16 @@
   }
 
   function onTabDragStart(event: PointerEvent) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || activePointerId !== null) return;
+    suppressClick = false;
     const target = event.currentTarget as HTMLElement;
+    const pointerId = event.pointerId;
     const startY = event.screenY;
     let sent = 0;
     let latest = 0;
+    activePointerId = pointerId;
     dragging = false;
-    try { target.setPointerCapture(event.pointerId); } catch { /* capture is best effort */ }
+    try { target.setPointerCapture(pointerId); } catch { /* capture is best effort */ }
     const flush = () => {
       dragFrame = 0;
       const delta = latest - sent;
@@ -135,6 +181,7 @@
       }
     };
     const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
       latest = e.screenY - startY;
       if (!dragging && Math.abs(latest) >= 3) {
         dragging = true;
@@ -143,22 +190,27 @@
       if (dragging && !dragFrame) dragFrame = requestAnimationFrame(flush);
     };
     const end = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", end);
       target.removeEventListener("pointercancel", end);
-      try { target.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+      target.removeEventListener("lostpointercapture", end);
+      try { target.releasePointerCapture(pointerId); } catch { /* already released */ }
       if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; }
       if (dragging) {
         flush();
         widgetDockEnd().catch(() => {});
         suppressClick = true;
-        setTimeout(() => { suppressClick = false; }, 0);
         dragging = false;
       }
+      // No pending peek survives a drag; backend widget-hover transitions drive the next one.
+      clearHoverTimers();
+      activePointerId = null;
     };
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", end);
     target.addEventListener("pointercancel", end);
+    target.addEventListener("lostpointercapture", end);
   }
 
   function amount(used: number): number {
@@ -247,25 +299,11 @@
   onMount(() => {
     let active = true;
     let settingsChanged = false;
-    const inTauri = "__TAURI_INTERNALS__" in window;
     const listeners: (() => void)[] = [];
     document.documentElement.classList.add("widget-host");
-    const layout = () => {
-      if (!inTauri || !active) return;
-      const target = mode === "collapsed" ? (tabBox?.firstElementChild as HTMLElement | null) : mode === "peek" ? content : host;
-      if (!target) return;
-      const rect = target.getBoundingClientRect();
-      widgetLayout(mode, Math.ceil(rect.width), Math.max(48, Math.ceil(rect.height))).catch(() => {});
-    };
-    const observer = new ResizeObserver(layout);
-    relayout = async () => {
-      await tick();
-      if (!active) return;
-      observer.disconnect();
-      for (const el of [mode === "collapsed" ? tabBox?.firstElementChild : mode === "peek" ? content : host]) if (el) observer.observe(el);
-      layout();
-    };
-    getWidgetMode().then((value) => { if (active) mode = value; }).catch(() => {});
+    const syncMode = () => getWidgetMode().then((value) => { if (active) { clearHoverTimers(); mode = value; } }).catch(() => {});
+    mounted = true;
+    syncMode().finally(() => { if (active) { modeKnown = true; void relayout(); } });
     const root = document.documentElement;
     root.addEventListener("pointerenter", hoverEnter);
     root.addEventListener("pointerleave", hoverLeave);
@@ -289,7 +327,10 @@
       listen<{ inside: boolean }>("widget-hover", (event) => { if (event.payload.inside) hoverEnter(); else hoverLeave(); })
         .then(keepListener)
         .catch(() => {});
-      listen("widget-shown", refreshIfVisible)
+      listen<WidgetMode>("widget-mode", (event) => { clearHoverTimers(); mode = event.payload; })
+        .then(keepListener)
+        .catch(() => {});
+      listen("widget-shown", () => { void syncMode(); void refreshIfVisible(); })
         .then((stop) => { keepListener(stop); refreshIfVisible(); })
         .catch(() => {});
     } else {
@@ -300,7 +341,8 @@
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       active = false;
-      observer.disconnect();
+      mounted = false;
+      observer?.disconnect();
       clearHoverTimers();
       if (dragFrame) cancelAnimationFrame(dragFrame);
       root.removeEventListener("pointerenter", hoverEnter);
@@ -447,7 +489,7 @@
   .host { display: inline-block; position: relative; }
   .host.expanded { padding-left: 10px; }
   .tab-box { display: inline-block; }
-  .widget { position: relative; width: min(194px, 100vw); padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
+  .widget { position: relative; width: 194px; padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
   .widget.peek { border-radius: 12px 0 0 12px; cursor: pointer; }
   .collapse-pill { position: absolute; left: -8px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 16px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--surface) 90%, white); color: var(--muted); cursor: pointer; transition: width 120ms ease, height 120ms ease, left 120ms ease, color 120ms ease; }
   .collapse-pill svg { width: 12px; height: 12px; }
