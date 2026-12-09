@@ -9,6 +9,7 @@
 - When addressing pull request findings, resolve all relevant unresolved conversations. For an irrelevant conversation, explain why in a reply and leave it unresolved. After fixing a finding, reply with how it was fixed, then mark its conversation resolved.
 - Never bypass pull request rules unless the user specifically asks.
 - Keep all documentation up to date, including README and AGENTS.md, whenever code, behavior, setup, or instructions change.
+- Bundle harness marks as SVGs in `src/lib/assets/harnesses/`, render them through `src/lib/components/HarnessIcon.svelte`, and record their sources in README.
 
 ## App versioning and pull requests
 

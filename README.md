@@ -14,6 +14,10 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 - **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity.
 - **Pricing refresh.** Downloads current model prices and adds changes to the price history. See [Pricing](#pricing).
 
+## Harness icons
+
+Bundled harness marks appear beside labels in the session list, session detail and floating widget. Claude uses Anthropic's Clay Claude Spark from its [press kit](https://www.anthropic.com/press-kit). Codex uses a filled version of OpenAI's [Codex terminal-cloud mark](https://github.com/openai/mcp-extensions/blob/main/plugins/bits-and-bolts/assets/keycap-legends/codex.svg). Gemini CLI uses its [official brand-kit icon](https://geminicli.com/brand-kit/), and Antigravity uses its [official press-kit icon](https://antigravity.google/press/).
+
 ## Prerequisites
 
 - Rust stable, installed with [rustup](https://rustup.rs/).
