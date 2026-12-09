@@ -172,7 +172,7 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
                         widget_state::set_visible(app, false);
                     }
                 } else {
-                    widget_state::ensure_visible(&window);
+                    widget_state::ensure_placed(&window);
                     if window.show().is_ok() {
                         widget_state::set_visible(app, true);
                         let _ = window.emit("widget-shown", ());
@@ -280,6 +280,10 @@ pub fn run() {
             quota::get_quota_windows,
             quota::refresh_antigravity_quota,
             quota::refresh_quota_auth,
+            widget_state::widget_layout,
+            widget_state::widget_dock_drag,
+            widget_state::widget_dock_end,
+            widget_state::widget_mode,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
