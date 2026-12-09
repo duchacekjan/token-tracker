@@ -240,6 +240,59 @@
             </label>
           </div>
         </div>
+        <div class="preference visualization-preference">
+          <span id="collapsed-style-label">Collapsed style</span>
+          <div class="visualization-options" role="radiogroup" aria-labelledby="collapsed-style-label">
+            <label>
+              <input type="radio" name="widget-collapsed-style" value="ring" disabled={saving} checked={view.settings.widgetCollapsedStyle === "ring"} onchange={() => updatePreferences({ widgetCollapsedStyle: "ring" })} />
+              <span class="visualization-segment"><span>Ring</span></span>
+            </label>
+            <label>
+              <input type="radio" name="widget-collapsed-style" value="bar" disabled={saving} checked={view.settings.widgetCollapsedStyle === "bar"} onchange={() => updatePreferences({ widgetCollapsedStyle: "bar" })} />
+              <span class="visualization-segment"><span>Bar</span></span>
+            </label>
+            <label>
+              <input type="radio" name="widget-collapsed-style" value="percentage" disabled={saving} checked={view.settings.widgetCollapsedStyle === "percentage"} onchange={() => updatePreferences({ widgetCollapsedStyle: "percentage" })} />
+              <span class="visualization-segment"><span>Percentage</span></span>
+            </label>
+          </div>
+        </div>
+        {#if view.settings.widgetCollapsedStyle === "percentage"}
+          <div class="preference visualization-preference">
+            <span id="collapsed-orientation-label">Orientation</span>
+            <div class="visualization-options" role="radiogroup" aria-labelledby="collapsed-orientation-label">
+              <label>
+                <input type="radio" name="widget-collapsed-orientation" value="top_to_bottom" disabled={saving} checked={view.settings.widgetCollapsedOrientation === "top_to_bottom"} onchange={() => updatePreferences({ widgetCollapsedOrientation: "top_to_bottom" })} />
+                <span class="visualization-segment"><span>Top to bottom</span></span>
+              </label>
+              <label>
+                <input type="radio" name="widget-collapsed-orientation" value="bottom_to_top" disabled={saving} checked={view.settings.widgetCollapsedOrientation === "bottom_to_top"} onchange={() => updatePreferences({ widgetCollapsedOrientation: "bottom_to_top" })} />
+                <span class="visualization-segment"><span>Bottom to top</span></span>
+              </label>
+              <label>
+                <input type="radio" name="widget-collapsed-orientation" value="upright" disabled={saving} checked={view.settings.widgetCollapsedOrientation === "upright"} onchange={() => updatePreferences({ widgetCollapsedOrientation: "upright" })} />
+                <span class="visualization-segment"><span>Upright</span></span>
+              </label>
+            </div>
+          </div>
+        {/if}
+        <div class="preference visualization-preference">
+          <span id="collapsed-value-label">Collapsed value</span>
+          <div class="visualization-options" role="radiogroup" aria-labelledby="collapsed-value-label">
+            <label>
+              <input type="radio" name="widget-collapsed-value" value="session" disabled={saving} checked={view.settings.widgetCollapsedValue === "session"} onchange={() => updatePreferences({ widgetCollapsedValue: "session" })} />
+              <span class="visualization-segment"><span>Session</span></span>
+            </label>
+            <label>
+              <input type="radio" name="widget-collapsed-value" value="weekly" disabled={saving} checked={view.settings.widgetCollapsedValue === "weekly"} onchange={() => updatePreferences({ widgetCollapsedValue: "weekly" })} />
+              <span class="visualization-segment"><span>Weekly</span></span>
+            </label>
+          </div>
+        </div>
+        <label class="preference">
+          <span>Follow active screen</span>
+          <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.widgetFollowActiveScreen} onchange={(e) => updatePreferences({ widgetFollowActiveScreen: e.currentTarget.checked })} />
+        </label>
         <label class="preference">
           <span>Show remaining instead of used</span>
           <input class="switch" type="checkbox" role="switch" disabled={saving} checked={view.settings.widgetShowRemaining} onchange={(e) => updatePreferences({ widgetShowRemaining: e.currentTarget.checked })} />
