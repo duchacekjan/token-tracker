@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getSession } from "../api";
+  import HarnessIcon from "./HarnessIcon.svelte";
   import { SOURCE_LABEL } from "../sourceLabels";
   import type { SessionDetail, SessionSummary, TranscriptSummary } from "../types";
   import {
@@ -62,7 +63,7 @@
 <div class="toolbar">
   <button onclick={onback}>← Back</button>
   <strong>{projectName(s.project)}</strong>
-  <span class="badge {s.source}">{SOURCE_LABEL[s.source]}</span>
+  <span class="badge {s.source}"><HarnessIcon source={s.source} />{SOURCE_LABEL[s.source]}</span>
 </div>
 
 <div class="cards">

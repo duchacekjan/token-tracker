@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import HarnessIcon from "./HarnessIcon.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
   import { getQuotaWindows, getSettings, refreshQuotaAuth } from "../api";
@@ -197,7 +198,7 @@
       {#if (quota.length || canReconnect || canRefreshAntigravity || canRetry) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
         <section class={harness.id} data-tauri-drag-region>
           <div class="harness-heading" data-tauri-drag-region>
-            <h2 data-tauri-drag-region>{harness.name}</h2>
+            <h2 data-tauri-drag-region><HarnessIcon source={harness.id} />{harness.name}</h2>
             {#if canRefreshAntigravity && quota.length}
               <button class="heading-refresh" type="button" disabled={antigravityRefreshing} onclick={refreshAntigravity} aria-label="Refresh Antigravity quota" title="Refresh Antigravity quota">{@render refreshIcon()}</button>
             {/if}
