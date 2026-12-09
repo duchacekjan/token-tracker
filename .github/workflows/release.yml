@@ -144,3 +144,28 @@ jobs:
           releaseDraft: ${{ github.event_name == 'workflow_dispatch' && inputs.release_draft || false }}
           prerelease: false
           args: ${{ matrix.args }}
+
+  prune:
+    needs: release
+    if: needs.release.result == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.release_draft)
+    name: Prune old releases
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      KEEP: 3
+    steps:
+      - name: Delete releases beyond the newest KEEP
+        shell: bash
+        run: |
+          set -euo pipefail
+          old="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            | jq -r --argjson keep "${KEEP}" '[.[][] | select(.draft == false and .prerelease == false)]
+              | sort_by(.published_at) | reverse | .[$keep:][] | "\(.id) \(.tag_name)"')"
+          if [ -z "${old}" ]; then
+            echo "Nothing to prune; ${KEEP} or fewer published releases."
+            exit 0
+          fi
+          while read -r id tag; do
+            echo "Deleting release ${tag} (id ${id}); git tag is kept."
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${id}"
+          done <<< "${old}"
