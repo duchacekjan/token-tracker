@@ -152,7 +152,7 @@ Extra directories are stored in `settings.json` in the app config directory:
 
 If `settings.json` is missing or invalid, the app uses no extra directories.
 
-In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and select **Progress bar** or **Donut** using the visualization preview radios. Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command while preserving the widget's selected visibility and position for when you enable it again.
+In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and choose **Bar** or **Donut** from the joined visualization buttons with previews. Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command while preserving the widget's selected visibility and position for when you enable it again.
 
 In-page links in Settings jump to Updates, Widget, or a provider's directories.
 
