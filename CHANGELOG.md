@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+### Added
+
+- On Windows, use Claude Desktop's own sign-in for Claude quota as a last resort when no Claude Code credentials (`CLAUDE_CODE_OAUTH_TOKEN`, `%USERPROFILE%\.claude\.credentials.json`) are found. Reads and decrypts the token cache in `%APPDATA%\Claude\config.json` (DPAPI + AES-256-GCM). Microsoft Store installs are not covered.
+
 ## 1.1.2
 
 ### Fixed
