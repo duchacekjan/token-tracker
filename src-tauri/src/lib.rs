@@ -1,6 +1,7 @@
 pub mod aggregate;
 pub mod commands;
 pub mod db;
+mod desktop_token;
 pub mod discovery;
 pub mod model;
 pub mod parsers;
