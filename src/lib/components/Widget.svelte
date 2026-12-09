@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import HarnessIcon from "./HarnessIcon.svelte";
+  import CollapsedTab from "./CollapsedTab.svelte";
   import { listen } from "@tauri-apps/api/event";
-  import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-  import { getQuotaWindows, getSettings, refreshQuotaAuth } from "../api";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import { getQuotaWindows, getSettings, getWidgetMode, refreshQuotaAuth, widgetDockDrag, widgetDockEnd, widgetLayout } from "../api";
   import { SOURCE_LABEL } from "../sourceLabels";
-  import { amount as amountFor, quotaColor as quotaColorFor } from "../widgetQuota";
-  import type { QuotaWindow, Settings, Source } from "../types";
+  import { amount as amountFor, quotaColor as quotaColorFor, selectCollapsedWindow } from "../widgetQuota";
+  import type { QuotaWindow, Settings, Source, WidgetMode } from "../types";
 
   const harnesses: { id: Source; name: string }[] = [
     { id: "claude", name: SOURCE_LABEL.claude },
@@ -30,8 +31,135 @@
   let updating = $state(false);
   let settingsReady = $state(false);
   let error = $state(false);
-  let content: HTMLElement;
+  let content = $state<HTMLElement | undefined>();
+  let host = $state<HTMLElement | undefined>();
+  let tabBox = $state<HTMLElement | undefined>();
+  let mode = $state<WidgetMode>("expanded");
+  const drag = $derived(mode === "peek" ? undefined : true);
   let refreshing: Promise<void> | null = null;
+  let relayout: () => void = () => {};
+
+  $effect(() => {
+    void mode;
+    relayout();
+  });
+
+  function enabledIds(): Source[] {
+    return settings?.widgetHarnesses ?? harnesses.map((item) => item.id);
+  }
+
+  function hasContent(id: Source): boolean {
+    const quota = windows.filter((entry) => entry.harness === id);
+    const canReconnect = id === "claude" && !quota.length && authRequired.includes(id) && refreshableAuth.includes(id);
+    const canRefreshAntigravity = id === "antigravity" && !antigravityCliAvailable;
+    const canRetry = !quota.length && !canReconnect && credentialsFound.includes(id);
+    return !!(quota.length || canReconnect || canRefreshAntigravity || canRetry) && enabledIds().includes(id);
+  }
+
+  const collapsedSegments = $derived(
+    harnesses
+      .filter((harness) => (loading || !settingsReady ? enabledIds().includes(harness.id) : hasContent(harness.id)))
+      .map((harness) => ({
+        harness: harness.id,
+        name: harness.name,
+        window: selectCollapsedWindow(windows.filter((entry) => entry.harness === harness.id), settings?.widgetCollapsedValue ?? "session"),
+      })),
+  );
+
+  // Hover / peek / drag state machine.
+  let enterTimer: ReturnType<typeof setTimeout> | undefined;
+  let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+  let dragging = false;
+  let suppressClick = false;
+  let dragFrame = 0;
+
+  function clearHoverTimers() {
+    clearTimeout(enterTimer);
+    clearTimeout(leaveTimer);
+    enterTimer = leaveTimer = undefined;
+  }
+
+  function hoverEnter() {
+    if (dragging) return;
+    clearTimeout(leaveTimer);
+    leaveTimer = undefined;
+    if (mode === "collapsed" && enterTimer === undefined) {
+      enterTimer = setTimeout(() => { enterTimer = undefined; if (!dragging && mode === "collapsed") mode = "peek"; }, 150);
+    }
+  }
+
+  function hoverLeave() {
+    if (dragging) return;
+    clearTimeout(enterTimer);
+    enterTimer = undefined;
+    if (mode === "peek" && leaveTimer === undefined) {
+      leaveTimer = setTimeout(() => { leaveTimer = undefined; if (!dragging && mode === "peek") mode = "collapsed"; }, 400);
+    }
+  }
+
+  function expand() {
+    clearHoverTimers();
+    mode = "expanded";
+  }
+
+  function collapse() {
+    clearHoverTimers();
+    mode = "collapsed";
+  }
+
+  function onTabActivate() {
+    if (suppressClick) return;
+    expand();
+  }
+
+  function onPeekClick(event: MouseEvent) {
+    if (mode !== "peek") return;
+    if ((event.target as Element | null)?.closest("button, a, input, select, [role=button]")) return;
+    expand();
+  }
+
+  function onTabDragStart(event: PointerEvent) {
+    if (event.button !== 0) return;
+    const target = event.currentTarget as HTMLElement;
+    const startY = event.screenY;
+    let sent = 0;
+    let latest = 0;
+    dragging = false;
+    try { target.setPointerCapture(event.pointerId); } catch { /* capture is best effort */ }
+    const flush = () => {
+      dragFrame = 0;
+      const delta = latest - sent;
+      if (delta !== 0) {
+        sent = latest;
+        widgetDockDrag(delta).catch(() => {});
+      }
+    };
+    const move = (e: PointerEvent) => {
+      latest = e.screenY - startY;
+      if (!dragging && Math.abs(latest) >= 3) {
+        dragging = true;
+        clearHoverTimers();
+      }
+      if (dragging && !dragFrame) dragFrame = requestAnimationFrame(flush);
+    };
+    const end = (e: PointerEvent) => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", end);
+      target.removeEventListener("pointercancel", end);
+      try { target.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+      if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; }
+      if (dragging) {
+        flush();
+        widgetDockEnd().catch(() => {});
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 0);
+        dragging = false;
+      }
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+  }
 
   function amount(used: number): number {
     return amountFor(used, settings?.widgetShowRemaining ?? false);
@@ -122,13 +250,25 @@
     const inTauri = "__TAURI_INTERNALS__" in window;
     const listeners: (() => void)[] = [];
     document.documentElement.classList.add("widget-host");
-    const observer = new ResizeObserver(() => {
-      if (inTauri && active) {
-        const height = Math.max(48, Math.ceil(content.getBoundingClientRect().height));
-        getCurrentWindow().setSize(new LogicalSize(194, height)).catch(() => {});
-      }
-    });
-    observer.observe(content);
+    const layout = () => {
+      if (!inTauri || !active) return;
+      const target = mode === "collapsed" ? (tabBox?.firstElementChild as HTMLElement | null) : mode === "peek" ? content : host;
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      widgetLayout(mode, Math.ceil(rect.width), Math.max(48, Math.ceil(rect.height))).catch(() => {});
+    };
+    const observer = new ResizeObserver(layout);
+    relayout = async () => {
+      await tick();
+      if (!active) return;
+      observer.disconnect();
+      for (const el of [mode === "collapsed" ? tabBox?.firstElementChild : mode === "peek" ? content : host]) if (el) observer.observe(el);
+      layout();
+    };
+    getWidgetMode().then((value) => { if (active) mode = value; }).catch(() => {});
+    const root = document.documentElement;
+    root.addEventListener("pointerenter", hoverEnter);
+    root.addEventListener("pointerleave", hoverLeave);
     const refreshIfVisible = async () => {
       try {
         const visible = inTauri ? await getCurrentWindow().isVisible() : !document.hidden;
@@ -146,6 +286,9 @@
       listen<Settings>("settings-changed", (event) => { settingsChanged = true; settings = event.payload; })
         .then(keepListener)
         .catch(() => {});
+      listen<{ inside: boolean }>("widget-hover", (event) => { if (event.payload.inside) hoverEnter(); else hoverLeave(); })
+        .then(keepListener)
+        .catch(() => {});
       listen("widget-shown", refreshIfVisible)
         .then((stop) => { keepListener(stop); refreshIfVisible(); })
         .catch(() => {});
@@ -158,6 +301,10 @@
     return () => {
       active = false;
       observer.disconnect();
+      clearHoverTimers();
+      if (dragFrame) cancelAnimationFrame(dragFrame);
+      root.removeEventListener("pointerenter", hoverEnter);
+      root.removeEventListener("pointerleave", hoverLeave);
       document.documentElement.classList.remove("widget-host");
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -166,115 +313,146 @@
   });
 </script>
 
-<div class="widget" bind:this={content} data-tauri-drag-region>
-  <div class="harnesses" data-tauri-drag-region>
-    {#snippet refreshIcon()}
-      <svg class="auth-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2" /></svg>
-    {/snippet}
-    {#if loading || !settingsReady}
-      <div class:loading-donut={settings?.widgetChartStyle === "donut"} class="loading" role="status" aria-label="Loading quota usage" data-tauri-drag-region>
-        {#if settingsReady}
-          {#if settings?.widgetChartStyle === "donut"}
-            <svg class="ring loading-ring" viewBox="0 0 44 44" aria-hidden="true">
-              <circle class="ring-track" cx="22" cy="22" r="17" />
-              <circle class="loading-ring-fill" cx="22" cy="22" r="17" pathLength="100" stroke-dasharray="28 72" />
-            </svg>
-          {:else}
-            <div class="loading-track" aria-hidden="true"><div class="loading-fill"></div></div>
-          {/if}
-        {/if}
-        <p data-tauri-drag-region>Loading…</p>
-      </div>
-    {:else}
-    {#each harnesses as harness (harness.id)}
-      {@const quota = windows.filter((entry) => entry.harness === harness.id)}
-      {@const canReconnect = harness.id === "claude" && !quota.length && authRequired.includes(harness.id) && refreshableAuth.includes(harness.id)}
-      {@const canRefreshAntigravity = harness.id === "antigravity" && !antigravityCliAvailable}
-      {@const canRetry = !quota.length && !canReconnect && credentialsFound.includes(harness.id)}
-      {#if (quota.length || canReconnect || canRefreshAntigravity || canRetry) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(harness.id)}
-        <section class={harness.id} data-tauri-drag-region>
-          <div class="harness-heading" data-tauri-drag-region>
-            <h2 data-tauri-drag-region><HarnessIcon source={harness.id} />{harness.name}</h2>
-            {#if canRefreshAntigravity && quota.length}
-              <button class="heading-refresh" type="button" disabled={antigravityRefreshing} onclick={refreshAntigravity} aria-label="Refresh Antigravity quota" title="Refresh Antigravity quota">{@render refreshIcon()}</button>
+{#if mode === "collapsed"}
+  <div class="tab-box" bind:this={tabBox}>
+    <CollapsedTab
+      segments={collapsedSegments}
+      style={settings?.widgetCollapsedStyle ?? "ring"}
+      orientation={settings?.widgetCollapsedOrientation ?? "top_to_bottom"}
+      showRemaining={settings?.widgetShowRemaining ?? false}
+      thresholds={settings?.widgetThresholds}
+      loading={loading || !settingsReady}
+      onactivate={onTabActivate}
+      ondragstart={onTabDragStart}
+    />
+  </div>
+{:else}
+  <div class="host" class:expanded={mode === "expanded"} bind:this={host}>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="widget" class:peek={mode === "peek"} bind:this={content} data-tauri-drag-region={drag} onclick={onPeekClick}>
+    <div class="harnesses" data-tauri-drag-region={drag}>
+      {#snippet refreshIcon()}
+        <svg class="auth-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2" /></svg>
+      {/snippet}
+      {#if loading || !settingsReady}
+        <div class:loading-donut={settings?.widgetChartStyle === "donut"} class="loading" role="status" aria-label="Loading quota usage" data-tauri-drag-region={drag}>
+          {#if settingsReady}
+            {#if settings?.widgetChartStyle === "donut"}
+              <svg class="ring loading-ring" viewBox="0 0 44 44" aria-hidden="true">
+                <circle class="ring-track" cx="22" cy="22" r="17" />
+                <circle class="loading-ring-fill" cx="22" cy="22" r="17" pathLength="100" stroke-dasharray="28 72" />
+              </svg>
+            {:else}
+              <div class="loading-track" aria-hidden="true"><div class="loading-fill"></div></div>
             {/if}
-          </div>
-          {#if settings?.widgetChartStyle === "donut"}
-            {#each Array.from({ length: Math.ceil(quota.length / 2) }, (_, index) => quota.slice(index * 2, index * 2 + 2)) as pair, index (index)}
-              <div class="ring-row">
-                <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
-                  {#if pair.length === 1}
-                    <circle class="ring-track" cx="22" cy="22" r="17" />
-                    {#if amount(pair[0].usedPercent) > 0}
-                      <circle class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} cx="22" cy="22" r="17" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
+          {/if}
+          <p data-tauri-drag-region={drag}>Loading…</p>
+        </div>
+      {:else}
+      {#each harnesses as harness (harness.id)}
+        {@const quota = windows.filter((entry) => entry.harness === harness.id)}
+        {@const canReconnect = harness.id === "claude" && !quota.length && authRequired.includes(harness.id) && refreshableAuth.includes(harness.id)}
+        {@const canRefreshAntigravity = harness.id === "antigravity" && !antigravityCliAvailable}
+        {@const canRetry = !quota.length && !canReconnect && credentialsFound.includes(harness.id)}
+        {#if hasContent(harness.id)}
+          <section class={harness.id} data-tauri-drag-region={drag}>
+            <div class="harness-heading" data-tauri-drag-region={drag}>
+              <h2 data-tauri-drag-region={drag}><HarnessIcon source={harness.id} />{harness.name}</h2>
+              {#if canRefreshAntigravity && quota.length}
+                <button class="heading-refresh" type="button" disabled={antigravityRefreshing} onclick={refreshAntigravity} aria-label="Refresh Antigravity quota" title="Refresh Antigravity quota">{@render refreshIcon()}</button>
+              {/if}
+            </div>
+            {#if settings?.widgetChartStyle === "donut"}
+              {#each Array.from({ length: Math.ceil(quota.length / 2) }, (_, index) => quota.slice(index * 2, index * 2 + 2)) as pair, index (index)}
+                <div class="ring-row">
+                  <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
+                    {#if pair.length === 1}
+                      <circle class="ring-track" cx="22" cy="22" r="17" />
+                      {#if amount(pair[0].usedPercent) > 0}
+                        <circle class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} cx="22" cy="22" r="17" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
+                      {/if}
+                    {:else}
+                      <path class="ring-track" d="M 6.1 16 A 17 17 0 0 1 37.9 16" pathLength="100" />
+                      <path class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} d="M 6.1 16 A 17 17 0 0 1 37.9 16" pathLength="100" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
+                      <path class="ring-track" d="M 37.9 28 A 17 17 0 0 1 6.1 28" pathLength="100" />
+                      <path class="ring-fill" style:stroke={quotaColor(pair[1].usedPercent)} d="M 37.9 28 A 17 17 0 0 1 6.1 28" pathLength="100" stroke-dasharray={`${amount(pair[1].usedPercent)} 100`} />
                     {/if}
-                  {:else}
-                    <path class="ring-track" d="M 6.1 16 A 17 17 0 0 1 37.9 16" pathLength="100" />
-                    <path class="ring-fill" style:stroke={quotaColor(pair[0].usedPercent)} d="M 6.1 16 A 17 17 0 0 1 37.9 16" pathLength="100" stroke-dasharray={`${amount(pair[0].usedPercent)} 100`} />
-                    <path class="ring-track" d="M 37.9 28 A 17 17 0 0 1 6.1 28" pathLength="100" />
-                    <path class="ring-fill" style:stroke={quotaColor(pair[1].usedPercent)} d="M 37.9 28 A 17 17 0 0 1 6.1 28" pathLength="100" stroke-dasharray={`${amount(pair[1].usedPercent)} 100`} />
-                  {/if}
-                </svg>
-                <div class="ring-details">
-                  {#each pair as entry, entryIndex (`${entry.label}-${entryIndex}`)}
-                    {@const value = amount(entry.usedPercent)}
-                    <div class="window" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)} aria-busy={updating}>
-                      <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
-                      {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
-                      <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
-                    </div>
-                  {/each}
+                  </svg>
+                  <div class="ring-details">
+                    {#each pair as entry, entryIndex (`${entry.label}-${entryIndex}`)}
+                      {@const value = amount(entry.usedPercent)}
+                      <div class="window" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)} aria-busy={updating}>
+                        <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
+                        {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
+                        <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
+                      </div>
+                    {/each}
+                  </div>
                 </div>
-              </div>
-            {/each}
-          {:else}
-            {#each quota as entry, index (`${entry.label}-${index}`)}
-              {@const value = amount(entry.usedPercent)}
-              <div class="window progress-window">
-                <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
-                <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)} aria-busy={updating}>
-                  <div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div>
+              {/each}
+            {:else}
+              {#each quota as entry, index (`${entry.label}-${index}`)}
+                {@const value = amount(entry.usedPercent)}
+                <div class="window progress-window">
+                  <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
+                  <div class="track" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)} aria-busy={updating}>
+                    <div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div>
+                  </div>
+                  {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
+                  <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
                 </div>
-                {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
-                <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
+              {/each}
+            {/if}
+            {#if canReconnect}
+              <div class="auth-row">
+                <button type="button" disabled={authRefreshing.includes(harness.id)} onclick={() => reconnect(harness.id)} aria-label="Refresh Claude sign-in">
+                  {@render refreshIcon()}
+                  <span>{authRefreshing.includes(harness.id) ? "Opening…" : "Refresh"}</span>
+                </button>
               </div>
-            {/each}
-          {/if}
-          {#if canReconnect}
-            <div class="auth-row">
-              <button type="button" disabled={authRefreshing.includes(harness.id)} onclick={() => reconnect(harness.id)} aria-label="Refresh Claude sign-in">
-                {@render refreshIcon()}
-                <span>{authRefreshing.includes(harness.id) ? "Opening…" : "Refresh"}</span>
-              </button>
-            </div>
-            {#if authFailed.includes(harness.id)}<p class="error" role="alert">Could not open Terminal. Try again.</p>{:else if authLaunched.includes(harness.id)}<p role="status">Finish in Terminal.</p>{/if}
-          {/if}
-          {#if canRetry}
-            <div class="auth-row">
-              <button type="button" disabled={quotaRefreshing} onclick={retryQuota} aria-label={`Refresh ${harness.name} quota`}>
-                {@render refreshIcon()}<span>{quotaRefreshing ? "Refreshing…" : "Refresh"}</span>
-              </button>
-            </div>
-          {/if}
-          {#if canRefreshAntigravity && !quota.length}
-            <div class="auth-row">
-              <button type="button" disabled={antigravityRefreshing} onclick={refreshAntigravity} aria-label="Refresh Antigravity quota">
-                {@render refreshIcon()}<span>{antigravityRefreshing ? "Refreshing…" : "Refresh"}</span>
-              </button>
-            </div>
-          {/if}
-          {#if canRefreshAntigravity && antigravityError}<p class="error" role="alert">Could not refresh Antigravity quota.</p>{/if}
-        </section>
+              {#if authFailed.includes(harness.id)}<p class="error" role="alert">Could not open Terminal. Try again.</p>{:else if authLaunched.includes(harness.id)}<p role="status">Finish in Terminal.</p>{/if}
+            {/if}
+            {#if canRetry}
+              <div class="auth-row">
+                <button type="button" disabled={quotaRefreshing} onclick={retryQuota} aria-label={`Refresh ${harness.name} quota`}>
+                  {@render refreshIcon()}<span>{quotaRefreshing ? "Refreshing…" : "Refresh"}</span>
+                </button>
+              </div>
+            {/if}
+            {#if canRefreshAntigravity && !quota.length}
+              <div class="auth-row">
+                <button type="button" disabled={antigravityRefreshing} onclick={refreshAntigravity} aria-label="Refresh Antigravity quota">
+                  {@render refreshIcon()}<span>{antigravityRefreshing ? "Refreshing…" : "Refresh"}</span>
+                </button>
+              </div>
+            {/if}
+            {#if canRefreshAntigravity && antigravityError}<p class="error" role="alert">Could not refresh Antigravity quota.</p>{/if}
+          </section>
+        {/if}
+      {/each}
+      {#if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(!antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity")) && !credentialsFound.some((id) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(id))}<p data-tauri-drag-region={drag}>No visible quota windows.</p>{/if}
       {/if}
-    {/each}
-    {#if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(!antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity")) && !credentialsFound.some((id) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(id))}<p data-tauri-drag-region>No visible quota windows.</p>{/if}
+    </div>
+  </div>
+    {#if mode === "expanded"}
+      <button class="collapse-pill" type="button" aria-label="Collapse widget" title="Collapse to edge" onclick={collapse}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+      </button>
     {/if}
   </div>
-</div>
+{/if}
 
 <style>
   :global(html.widget-host), :global(html.widget-host body) { background: transparent; overflow: hidden; }
-  .widget { width: min(194px, 100vw); padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
+  .host { display: inline-block; position: relative; }
+  .host.expanded { padding-left: 10px; }
+  .tab-box { display: inline-block; }
+  .widget { position: relative; width: min(194px, 100vw); padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
+  .widget.peek { border-radius: 12px 0 0 12px; cursor: pointer; }
+  .collapse-pill { position: absolute; left: -8px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 16px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--surface) 90%, white); color: var(--muted); cursor: pointer; transition: width 120ms ease, height 120ms ease, left 120ms ease, color 120ms ease; }
+  .collapse-pill svg { width: 12px; height: 12px; }
+  .collapse-pill:hover, .collapse-pill:focus-visible { left: -9px; width: 18px; height: 56px; color: var(--accent); }
+  @media (prefers-reduced-motion: reduce) { .collapse-pill { transition: none; } }
   section + section { margin-top: 8px; }
   section.claude { --harness: var(--claude); }
   section.codex { --harness: var(--codex); }
