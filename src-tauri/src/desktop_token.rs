@@ -6,6 +6,7 @@ use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::Value;
+use zeroize::Zeroizing;
 
 const V10: &[u8] = b"v10";
 const NONCE_LEN: usize = 12;
@@ -24,9 +25,19 @@ pub(crate) fn decrypt_v10(key: &[u8], blob_b64: &str) -> Option<Vec<u8>> {
     cipher.decrypt(Nonce::from_slice(nonce), ciphertext).ok()
 }
 
-/// First non-empty string under key `accessToken` or `access_token`, searched recursively.
+/// `claudeAiOauth.accessToken` if non-empty, else first non-empty `accessToken`/`access_token`, searched recursively.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn find_access_token(value: &Value) -> Option<String> {
+    if let Some(token) = value["claudeAiOauth"]["accessToken"]
+        .as_str()
+        .filter(|t| !t.is_empty())
+    {
+        return Some(token.to_string());
+    }
+    find_access_token_any(value)
+}
+
+fn find_access_token_any(value: &Value) -> Option<String> {
     match value {
         Value::Object(map) => {
             for name in ["accessToken", "access_token"] {
@@ -36,9 +47,9 @@ pub(crate) fn find_access_token(value: &Value) -> Option<String> {
                     }
                 }
             }
-            map.values().find_map(find_access_token)
+            map.values().find_map(find_access_token_any)
         }
-        Value::Array(items) => items.iter().find_map(find_access_token),
+        Value::Array(items) => items.iter().find_map(find_access_token_any),
         _ => None,
     }
 }
@@ -56,9 +67,37 @@ pub(crate) fn token_from_config(config_json: &str, key: &[u8]) -> Option<String>
         })
 }
 
+/// Master key from Chromium `Local State` text: `os_crypt.encrypted_key` is base64 of `DPAPI` + blob.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn key_from_local_state(
+    local_state_json: &str,
+    unprotect: impl Fn(&[u8]) -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let local_state: Value = serde_json::from_str(local_state_json).ok()?;
+    let encrypted = Zeroizing::new(
+        STANDARD
+            .decode(local_state["os_crypt"]["encrypted_key"].as_str()?)
+            .ok()?,
+    );
+    unprotect(encrypted.strip_prefix(b"DPAPI")?)
+}
+
+#[cfg(target_os = "windows")]
+struct LocalAlloc(*mut u8, usize);
+
+#[cfg(target_os = "windows")]
+impl Drop for LocalAlloc {
+    fn drop(&mut self) {
+        // SAFETY: pointer came from CryptUnprotectData (LocalAlloc) and is freed exactly once.
+        unsafe {
+            std::ptr::write_bytes(self.0, 0, self.1);
+            windows_sys::Win32::Foundation::LocalFree(self.0 as _);
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn dpapi_unprotect(data: &[u8]) -> Option<Vec<u8>> {
-    use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
 
     let input = CRYPT_INTEGER_BLOB {
@@ -69,7 +108,7 @@ fn dpapi_unprotect(data: &[u8]) -> Option<Vec<u8>> {
         cbData: 0,
         pbData: std::ptr::null_mut(),
     };
-    // SAFETY: input points to a live buffer for the call; output is freed with LocalFree.
+    // SAFETY: input points to a live buffer for the call; output is zeroed and freed by LocalAlloc.
     unsafe {
         let ok = CryptUnprotectData(
             &input,
@@ -83,9 +122,8 @@ fn dpapi_unprotect(data: &[u8]) -> Option<Vec<u8>> {
         if ok == 0 || output.pbData.is_null() {
             return None;
         }
-        let bytes = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
-        LocalFree(output.pbData as _);
-        Some(bytes)
+        let guard = LocalAlloc(output.pbData, output.cbData as usize);
+        Some(std::slice::from_raw_parts(guard.0, guard.1).to_vec())
     }
 }
 
@@ -95,12 +133,8 @@ pub(crate) fn claude_desktop_token() -> Option<String> {
         .map(std::path::PathBuf::from)
         .or_else(dirs::config_dir)?
         .join("Claude");
-    let local_state: Value =
-        serde_json::from_slice(&std::fs::read(dir.join("Local State")).ok()?).ok()?;
-    let encrypted = STANDARD
-        .decode(local_state["os_crypt"]["encrypted_key"].as_str()?)
-        .ok()?;
-    let key = dpapi_unprotect(encrypted.strip_prefix(b"DPAPI")?)?;
+    let local_state = std::fs::read_to_string(dir.join("Local State")).ok()?;
+    let key = Zeroizing::new(key_from_local_state(&local_state, dpapi_unprotect)?);
     let config = std::fs::read_to_string(dir.join("config.json")).ok()?;
     token_from_config(&config, &key)
 }
@@ -200,5 +234,64 @@ mod tests {
     fn find_token_in_array() {
         let v = json!({"a":[{"x":1},{"access_token":"arr"}]});
         assert_eq!(find_access_token(&v).as_deref(), Some("arr"));
+    }
+
+    #[test]
+    fn claude_ai_oauth_token_wins() {
+        let v = json!({"aaa":{"accessToken":"other"},"claudeAiOauth":{"accessToken":"right"}});
+        assert_eq!(find_access_token(&v).as_deref(), Some("right"));
+    }
+
+    fn local_state(field: Option<&str>) -> String {
+        match field {
+            Some(f) => json!({"os_crypt":{"encrypted_key":f}}).to_string(),
+            None => json!({"os_crypt":{}}).to_string(),
+        }
+    }
+
+    #[test]
+    fn local_state_key_happy_path() {
+        let mut raw = b"DPAPI".to_vec();
+        raw.extend_from_slice(b"blob");
+        let ls = local_state(Some(&STANDARD.encode(raw)));
+        let key = key_from_local_state(&ls, |b| {
+            assert_eq!(b, b"blob");
+            Some(vec![1, 2, 3])
+        });
+        assert_eq!(key, Some(vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn local_state_key_rejects_bad_input() {
+        let ok = |_: &[u8]| Some(vec![1]);
+        let no_prefix = local_state(Some(&STANDARD.encode(b"blob")));
+        assert_eq!(key_from_local_state(&no_prefix, ok), None);
+        assert_eq!(key_from_local_state(&local_state(None), ok), None);
+        assert_eq!(key_from_local_state(&local_state(Some("!!bad!!")), ok), None);
+        assert_eq!(key_from_local_state("nope", ok), None);
+    }
+
+    #[test]
+    fn decrypt_rejects_short_key() {
+        let blob = enc(&KEY, "x");
+        assert_eq!(decrypt_v10(&[7; 16], &blob), None);
+    }
+
+    #[test]
+    fn decrypt_rejects_tampering() {
+        let mut raw = STANDARD.decode(enc(&KEY, "secret")).unwrap();
+        let last = raw.len() - 1;
+        raw[last] ^= 1; // tag
+        assert_eq!(decrypt_v10(&KEY, &STANDARD.encode(&raw)), None);
+        raw[last] ^= 1;
+        raw[V10.len() + NONCE_LEN] ^= 1; // ciphertext
+        assert_eq!(decrypt_v10(&KEY, &STANDARD.encode(&raw)), None);
+    }
+
+    #[test]
+    fn decrypt_empty_plaintext() {
+        let blob = enc(&KEY, "");
+        assert_eq!(STANDARD.decode(&blob).unwrap().len(), 3 + NONCE_LEN + TAG_LEN);
+        assert_eq!(decrypt_v10(&KEY, &blob), Some(Vec::new()));
     }
 }

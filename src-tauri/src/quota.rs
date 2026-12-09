@@ -444,17 +444,11 @@ fn claude_token() -> Option<String> {
             .as_str()
             .map(str::to_string)
     });
-    if from_file.is_some() {
-        return from_file;
-    }
     #[cfg(target_os = "windows")]
-    {
-        return crate::desktop_token::claude_desktop_token();
-    }
+    let token = from_file.or_else(crate::desktop_token::claude_desktop_token);
     #[cfg(not(target_os = "windows"))]
-    {
-        None
-    }
+    let token = from_file;
+    token
 }
 
 fn claude_windows(value: &Value) -> Vec<QuotaWindow> {
