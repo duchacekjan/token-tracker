@@ -34,7 +34,7 @@
 
 <button
   type="button"
-  class="tab {style} {orientation}"
+  class="collapsed-tab style-{style} orient-{orientation}"
   data-testid="collapsed-tab"
   data-style={style}
   data-orientation={orientation}
@@ -49,7 +49,7 @@
         <span class="sr-only">{segment.name} {v ? `${v.rounded}% ${showRemaining ? "remaining" : "used"}` : "no data"}</span>
         <div class="visual" aria-hidden="true">
           {#if style === "ring"}
-            <svg class="ring" viewBox="0 0 24 24">
+            <svg class="ring-svg" viewBox="0 0 24 24">
               <circle class="ring-track" cx="12" cy="12" r="9" />
               {#if v && v.value > 0}
                 <circle class="ring-fill" style:stroke={v.color} cx="12" cy="12" r="9" pathLength="100" transform="rotate(-90 12 12)" stroke-dasharray={`${v.value} 100`} />
@@ -71,19 +71,19 @@
 </button>
 
 <style>
-  .tab {
+  .collapsed-tab {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    box-sizing: border-box; margin: 0; min-width: 0; min-height: 0; overflow: hidden;
+    box-sizing: border-box; margin: 0; min-width: 0; min-height: 0; height: auto; flex: none; overflow: hidden;
     appearance: none; font: inherit; line-height: 1; color: var(--text);
     background: color-mix(in srgb, var(--surface) 94%, transparent);
     border: 1px solid var(--border); border-right: 0;
     border-radius: 8px 0 0 8px; cursor: pointer; user-select: none;
   }
-  .tab:hover:not(:disabled) { background: color-mix(in srgb, var(--surface) 94%, transparent); }
-  .tab.ring { width: 30px; padding: 4px 0; border-radius: 15px 0 0 15px; }
-  .tab.bar { width: 18px; padding: 5px 0; }
-  .tab.percentage { width: 16px; padding: 5px 0; }
-  .tab.percentage.upright { width: 22px; }
+  .collapsed-tab:hover:not(:disabled) { background: color-mix(in srgb, var(--surface) 94%, transparent); }
+  .collapsed-tab.style-ring { width: 30px; padding: 4px 0; border-radius: 15px 0 0 15px; }
+  .collapsed-tab.style-bar { width: 18px; padding: 5px 0; }
+  .collapsed-tab.style-percentage { width: 16px; padding: 5px 0; }
+  .collapsed-tab.style-percentage.orient-upright { width: 22px; }
   .inner { display: flex; flex-direction: column; align-items: center; width: 100%; }
   .inner.flipped { transform: rotate(180deg); }
   .segment { display: flex; flex-direction: column; align-items: center; width: 100%; --harness: var(--muted); position: relative; }
@@ -96,15 +96,15 @@
     border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
     margin: 3px 0;
   }
-  .tab.ring .segment + .segment::before { margin: 2px 0; }
+  .collapsed-tab.style-ring .segment + .segment::before { margin: 2px 0; }
   .visual { display: flex; flex-direction: column; align-items: center; gap: 3px; }
-  .tab.percentage.upright .visual { gap: 2px; }
-  .tab.ring .visual { position: relative; display: block; width: 24px; height: 24px; }
+  .collapsed-tab.style-percentage.orient-upright .visual { gap: 2px; }
+  .collapsed-tab.style-ring .visual { position: relative; display: block; width: 24px; height: 24px; }
   .icon { display: block; flex: 0 0 auto; }
   .icon :global(img) { width: 100%; height: 100%; margin: 0; display: block; }
   .ring-icon { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
   .muted .icon { opacity: 0.45; }
-  .ring { width: 24px; height: 24px; fill: none; stroke-width: 3.5; stroke-linecap: round; display: block; }
+  .ring-svg { width: 24px; height: 24px; fill: none; stroke-width: 3.5; stroke-linecap: round; display: block; }
   .ring-track { stroke: var(--surface-2); }
   .bar-track { width: 4px; height: 20px; border-radius: 2px; background: var(--surface-2); display: flex; align-items: flex-end; overflow: hidden; }
   .bar-fill { width: 100%; border-radius: 2px; }

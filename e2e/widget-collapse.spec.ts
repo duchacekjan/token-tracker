@@ -206,3 +206,22 @@ test("settings: orientation only for percentage, follow screen switch present", 
   await page.getByRole("radiogroup", { name: "Collapsed style" }).locator("label", { hasText: "Ring" }).click();
   await expect(orientation).toHaveCount(0);
 });
+
+for (const style of ["ring", "bar", "percentage"] as const) {
+  test(`collapsed ${style}: tab box contains every segment vertically`, async ({ page }) => {
+    await openWidget(page, { style, harnesses: ["claude", "codex"], mode: "collapsed" });
+    await expect(tab(page)).toBeVisible();
+    const boxes = await page.evaluate(() => {
+      const r = (el: Element) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, height: b.height }; };
+      const t = document.querySelector("[data-testid=collapsed-tab]")!;
+      return { tab: r(t), segs: [...document.querySelectorAll("[data-testid=collapsed-segment]")].map(r) };
+    });
+    expect(boxes.segs).toHaveLength(2);
+    const sum = boxes.segs.reduce((a, s) => a + s.height, 0);
+    expect(boxes.tab.height).toBeGreaterThanOrEqual(sum);
+    for (const s of boxes.segs) {
+      expect(s.top).toBeGreaterThanOrEqual(boxes.tab.top);
+      expect(s.bottom).toBeLessThanOrEqual(boxes.tab.bottom);
+    }
+  });
+}
