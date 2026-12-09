@@ -42,7 +42,8 @@
   let modeKnown = false;
   const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const EXPANDED_WIDTH = 204;
-  const PEEK_WIDTH = 194;
+  // Peek keeps the same transparent left strip as expanded, for the expand pill.
+  const PEEK_WIDTH = 204;
   let observer: ResizeObserver | undefined;
   let observedMode: WidgetMode = "expanded";
   let observedEl: Element | null = null;
@@ -105,6 +106,8 @@
   let suppressClick = false;
   let dragFrame = 0;
   let activePointerId: number | null = null;
+  // Pointer left the window while a drag suppressed hover events.
+  let leftDuringDrag = false;
 
   function clearHoverTimers() {
     clearTimeout(enterTimer);
@@ -113,7 +116,7 @@
   }
 
   function hoverEnter() {
-    if (dragging) return;
+    if (dragging) { leftDuringDrag = false; return; }
     clearTimeout(leaveTimer);
     leaveTimer = undefined;
     if (mode === "collapsed" && enterTimer === undefined) {
@@ -122,7 +125,7 @@
   }
 
   function hoverLeave() {
-    if (dragging) return;
+    if (dragging) { leftDuringDrag = true; return; }
     clearTimeout(enterTimer);
     enterTimer = undefined;
     if (mode === "peek" && leaveTimer === undefined) {
@@ -155,15 +158,27 @@
     void expand();
   }
 
-  function onPeekClick(event: MouseEvent) {
-    if (mode !== "peek") return;
-    if ((event.target as Element | null)?.closest("button, a, input, select, [role=button]")) return;
-    expand();
+  function onTabDragStart(event: PointerEvent) {
+    startDockDrag(event, true);
   }
 
-  function onTabDragStart(event: PointerEvent) {
+  // The peeked card body is a vertical drag handle; interactive children keep their own behaviour.
+  function onPeekDragStart(event: PointerEvent) {
+    if (mode !== "peek") return;
+    if ((event.target as Element | null)?.closest("button, a, input, select, [role=button]")) return;
+    startDockDrag(event, false);
+  }
+
+  function onPillClick() {
+    if (mode === "peek") void expand();
+    else void collapse();
+  }
+
+  // Shared by the collapsed tab and the peeked card: drag along the screen edge.
+  function startDockDrag(event: PointerEvent, suppressesClick: boolean) {
     if (event.button !== 0 || activePointerId !== null) return;
     suppressClick = false;
+    leftDuringDrag = false;
     const target = event.currentTarget as HTMLElement;
     const pointerId = event.pointerId;
     const startY = event.screenY;
@@ -200,12 +215,15 @@
       if (dragging) {
         flush();
         widgetDockEnd().catch(() => {});
-        suppressClick = true;
+        suppressClick = suppressesClick;
         dragging = false;
       }
       // No pending peek survives a drag; backend widget-hover transitions drive the next one.
       clearHoverTimers();
       activePointerId = null;
+      // The pointer left while hover was suspended: resume the usual leave timer.
+      if (leftDuringDrag && mode === "peek") hoverLeave();
+      leftDuringDrag = false;
     };
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", end);
@@ -369,9 +387,9 @@
     />
   </div>
 {:else}
-  <div class="host" class:expanded={mode === "expanded"} bind:this={host}>
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="widget" class:peek={mode === "peek"} bind:this={content} data-tauri-drag-region={drag} onclick={onPeekClick}>
+  <div class="host" bind:this={host}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="widget" class:peek={mode === "peek"} bind:this={content} data-tauri-drag-region={drag} onpointerdown={onPeekDragStart}>
     <div class="harnesses" data-tauri-drag-region={drag}>
       {#snippet refreshIcon()}
         <svg class="auth-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2" /></svg>
@@ -476,9 +494,9 @@
       {/if}
     </div>
   </div>
-    {#if mode === "expanded" && !loading && settingsReady}
-      <button class="collapse-pill" type="button" aria-label="Collapse widget" title="Collapse to edge" onclick={collapse}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+    {#if !loading && settingsReady}
+      <button class="collapse-pill" type="button" aria-label={mode === "peek" ? "Expand widget" : "Collapse widget"} title={mode === "peek" ? "Expand" : "Collapse to edge"} onclick={onPillClick}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={mode === "peek" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} /></svg>
       </button>
     {/if}
   </div>
@@ -486,12 +504,11 @@
 
 <style>
   :global(html.widget-host), :global(html.widget-host body) { background: transparent; overflow: hidden; }
-  .host { display: inline-block; position: relative; }
-  .host.expanded { padding-left: 10px; }
+  .host { display: inline-block; position: relative; padding-left: 10px; }
   /* Tab hugs the right edge even if the window is wider than the tab. */
   .tab-box { display: flex; justify-content: flex-end; align-items: flex-start; width: 100vw; }
   .widget { position: relative; width: 194px; padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
-  .widget.peek { border-radius: 12px 0 0 12px; cursor: pointer; }
+  .widget.peek { border-radius: 12px 0 0 12px; cursor: ns-resize; }
   .collapse-pill { position: absolute; z-index: 1; left: 2px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 16px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--surface), white 12%); color: var(--muted); cursor: pointer; transition: width 120ms ease, height 120ms ease, left 120ms ease, color 120ms ease; }
   .collapse-pill svg { width: 12px; height: 12px; }
   .collapse-pill:hover:not(:disabled), .collapse-pill:focus-visible { left: 1px; background: color-mix(in srgb, var(--surface), white 12%); width: 18px; height: 56px; color: var(--accent); }

@@ -149,6 +149,7 @@ test("peek: hover shows peek after ~150ms, leave returns to collapsed after ~400
   await expect.poll(() => layoutModes(page), { timeout: 2000 }).toContain("peek");
   await expect(tab(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Collapse widget" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Expand widget" })).toBeVisible();
   const before = (await layoutModes(page)).length;
   await page.evaluate(() => (window as any).__hover(false));
   await expect.poll(async () => (await layoutModes(page)).slice(before), { timeout: 2000 }).toContain("collapsed");
@@ -164,6 +165,65 @@ test("peek: leave before timer keeps peek only until 400ms; re-enter cancels col
   await page.waitForTimeout(700);
   expect(await layoutModes(page)).not.toContain("expanded");
   expect((await layoutModes(page)).at(-1)).toBe("peek");
+});
+
+test("peek: layout width is 204 (card + 10px left strip)", async ({ page }) => {
+  await openWidget(page, { mode: "peek" });
+  await expect.poll(() => layoutModes(page)).toContain("peek");
+  const peek = (await calls(page, "widget_layout")).find((a: any) => a.mode === "peek");
+  expect(peek.width).toBe(204);
+});
+
+test("peek: pill is Expand, expands on click and via keyboard", async ({ page }) => {
+  await openWidget(page, { mode: "peek" });
+  const pill = page.getByRole("button", { name: "Expand widget" });
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveAttribute("title", "Expand");
+  await pill.click();
+  await expect.poll(() => layoutModes(page)).toContain("expanded");
+  await expect(page.getByRole("button", { name: "Collapse widget" })).toBeVisible();
+});
+
+test("peek: pill reachable by Tab, Enter expands", async ({ page }) => {
+  await openWidget(page, { mode: "peek" });
+  const pill = page.getByRole("button", { name: "Expand widget" });
+  await expect(pill).toBeVisible();
+  await pill.focus();
+  await expect(pill).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => layoutModes(page)).toContain("expanded");
+});
+
+test("peek: clicking body does not expand", async ({ page }) => {
+  await openWidget(page, { mode: "peek" });
+  const body = page.locator(".widget.peek");
+  await expect(body).toBeVisible();
+  const box = (await body.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + 6);
+  await page.waitForTimeout(300);
+  expect(await layoutModes(page)).not.toContain("expanded");
+  expect(await calls(page, "widget_dock_drag")).toHaveLength(0);
+  await expect(body).toBeVisible();
+});
+
+test("peek: dragging body sends dock deltas, ends drag, stays peek", async ({ page }) => {
+  await openWidget(page, { mode: "peek" });
+  const body = page.locator(".widget.peek");
+  await expect(body).toBeVisible();
+  const box = (await body.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + 6;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(x, y + i * 5);
+  await page.mouse.up();
+  await expect.poll(async () => (await calls(page, "widget_dock_end")).length).toBe(1);
+  const sum = (await calls(page, "widget_dock_drag")).reduce((s: number, a: any) => s + a.deltaY, 0);
+  expect(Math.abs(sum - 40)).toBeLessThanOrEqual(2);
+  await page.waitForTimeout(300);
+  expect(await layoutModes(page)).not.toContain("expanded");
+  expect(await layoutModes(page)).not.toContain("collapsed");
+  await expect(body).toBeVisible();
 });
 
 test("click tab expands", async ({ page }) => {

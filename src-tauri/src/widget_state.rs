@@ -49,7 +49,7 @@ struct Area {
 }
 
 const PLACEHOLDER_COLLAPSED: (f64, f64) = (30.0, 100.0);
-const DEFAULT_EXPANDED: (f64, f64) = (194.0, 100.0);
+const DEFAULT_EXPANDED: (f64, f64) = (204.0, 100.0);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const FOLLOW_DEBOUNCE: Duration = Duration::from_millis(300);
 const SAVE_INTERVAL: Duration = Duration::from_secs(2);
@@ -1438,6 +1438,21 @@ mod tests {
         assert_eq!(docked_position(900, wide, a).x, 2880 - 388);
         assert_eq!(actual_size(size, None), size);
         assert_eq!(actual_size(size, Some(PhysicalSize::new(0, 0))), size);
+    }
+
+    #[test]
+    fn peek_docks_flush_right_with_strip_and_clamps_drag() {
+        // Peek is 204 logical wide (card 194 + 10 px strip); at scale 2 that is 408.
+        let size = physical((204.0, 100.0), 2.0);
+        assert_eq!(size, (408, 200));
+        let a = area(0, 50, 2880, 1700);
+        assert_eq!(docked_position(900, size, a), Point { x: 2472, y: 800 });
+        // Dragging past either edge keeps the window inside the work area.
+        assert_eq!(clamp_center(-9999, size, a), 150);
+        assert_eq!(clamp_center(9999, size, a), 1650);
+        // Peek drags move the dock centre exactly like collapsed ones.
+        assert_ne!(transition(WidgetMode::Peek, WidgetMode::Peek), Transition::Ignore);
+        assert_eq!(transition(WidgetMode::Peek, WidgetMode::Peek), Transition::Redock);
     }
 
     #[test]

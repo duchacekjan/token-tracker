@@ -104,7 +104,7 @@ The tab stacks one segment per visible harness, separated by a thin divider. Set
 - **Orientation.** Shown for **Percentage** only. **Top to bottom** and **Bottom to top** rotate the whole tab, so the icon sits below the number when it is flipped. **Upright** shows the number without a % sign.
 - **Collapsed value.** **Session** (default) or **Weekly**. A harness with one window shows that window. A harness with several windows of the same kind shows the one with the highest usage. Values follow **Show remaining instead of used** and the threshold colours. A harness without data shows a muted icon and a dash.
 
-Hover the tab and, after about 150 ms, the widget peeks out flush with the screen edge. It hides about 400 ms after the pointer leaves. Click the tab or the peeking widget to restore it to where it was.
+Hover the tab and, after about 150 ms, the widget peeks out flush with the screen edge. It hides about 400 ms after the pointer leaves. While it peeks, the pill shows again on its left edge, pointing away from the screen edge: click it (or focus it and press Enter or Space) to restore the widget to where it was. Click the tab to expand it too. Drag the tab, or the body of the peeking widget, up or down to move it along the edge; a plain click on the peeking body does nothing, and the peek stays open during the drag.
 
 The collapsed state and the tab position are remembered across restarts. The tray's **Toggle widget** command only shows or hides the widget and keeps its collapsed state.
 
