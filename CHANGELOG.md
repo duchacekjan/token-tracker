@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0
+
+### Added
+
+- Add a collapsible widget: an inset pill on the widget's left edge collapses it to a slim tab docked on the right screen edge at the same height.
+- Show one stacked segment per harness in the collapsed tab, separated by dividers, in Ring (default), Bar, or Percentage style with Top to bottom, Bottom to top, or Upright orientation.
+- Choose the collapsed value: Session (default) or Weekly, using the highest usage for multi-model harnesses and a muted icon with a dash when there is no data.
+- Peek at the full widget by hovering the tab, flush to the screen edge, and use its pill to expand.
+- Drag the tab or the peek along the screen edge; the collapsed state and position are remembered.
+- Add a Follow active screen setting, on by default, that moves the widget to the screen under the mouse pointer at the same relative spot, with mixed-DPI handling on macOS.
+- Restore Check for Updates… in the app menu.
+
+### Fixed
+
+- Keep a single Dock icon after an in-app update restart on macOS by removing tauri-plugin-process.
+- Send the widget-shown event to the widget window only.
+
 ## 1.0.0
 
 ### Added
