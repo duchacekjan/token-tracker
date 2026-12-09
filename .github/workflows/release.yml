@@ -158,11 +158,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          latest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.id' 2>/dev/null || true)"
           old="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            | jq -r --argjson keep "${KEEP}" '[.[][] | select(.draft == false and .prerelease == false)]
-              | sort_by(.published_at) | reverse | .[$keep:][] | "\(.id) \(.tag_name)"')"
+            | jq -r --argjson keep "${KEEP}" --arg latest "${latest}" '[.[][] | select(.draft == false and .prerelease == false)]
+              | sort_by(.published_at) | reverse | .[$keep:][] | select((.id | tostring) != $latest) | "\(.id) \(.tag_name)"')"
           if [ -z "${old}" ]; then
-            echo "Nothing to prune; ${KEEP} or fewer published releases."
+            echo "Nothing to prune."
             exit 0
           fi
           while read -r id tag; do
