@@ -12,6 +12,32 @@ pub enum WidgetChartStyle {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum WidgetCollapsedStyle {
+    #[default]
+    Ring,
+    Bar,
+    Percentage,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetCollapsedOrientation {
+    #[default]
+    TopToBottom,
+    BottomToTop,
+    Upright,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetCollapsedValue {
+    #[default]
+    Session,
+    Weekly,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum UpdateCheckInterval {
     #[default]
     Hourly,
@@ -75,6 +101,14 @@ pub struct Settings {
     pub widget_harnesses: Vec<Source>,
     #[serde(default)]
     pub widget_thresholds: WidgetThresholds,
+    #[serde(default)]
+    pub widget_collapsed_style: WidgetCollapsedStyle,
+    #[serde(default)]
+    pub widget_collapsed_orientation: WidgetCollapsedOrientation,
+    #[serde(default)]
+    pub widget_collapsed_value: WidgetCollapsedValue,
+    #[serde(default = "default_widget_follow_active_screen")]
+    pub widget_follow_active_screen: bool,
 }
 
 fn default_widget_harnesses() -> Vec<Source> {
@@ -84,6 +118,10 @@ fn default_widget_harnesses() -> Vec<Source> {
         Source::Gemini,
         Source::Antigravity,
     ]
+}
+
+fn default_widget_follow_active_screen() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -99,6 +137,10 @@ impl Default for Settings {
             update_check_interval: UpdateCheckInterval::default(),
             widget_harnesses: default_widget_harnesses(),
             widget_thresholds: WidgetThresholds::default(),
+            widget_collapsed_style: WidgetCollapsedStyle::default(),
+            widget_collapsed_orientation: WidgetCollapsedOrientation::default(),
+            widget_collapsed_value: WidgetCollapsedValue::default(),
+            widget_follow_active_screen: true,
         }
     }
 }
@@ -258,6 +300,35 @@ pub fn load_settings(config_dir: &Path) -> Settings {
                     if !valid {
                         settings.remove("widgetThresholds");
                     }
+                }
+                for key in [
+                    "widgetCollapsedStyle",
+                    "widgetCollapsedOrientation",
+                    "widgetCollapsedValue",
+                ] {
+                    if let Some(raw) = settings.get(key) {
+                        let valid = match key {
+                            "widgetCollapsedStyle" => {
+                                serde_json::from_value::<WidgetCollapsedStyle>(raw.clone()).is_ok()
+                            }
+                            "widgetCollapsedOrientation" => {
+                                serde_json::from_value::<WidgetCollapsedOrientation>(raw.clone())
+                                    .is_ok()
+                            }
+                            _ => {
+                                serde_json::from_value::<WidgetCollapsedValue>(raw.clone()).is_ok()
+                            }
+                        };
+                        if !valid {
+                            settings.remove(key);
+                        }
+                    }
+                }
+                if settings
+                    .get("widgetFollowActiveScreen")
+                    .is_some_and(|raw| !raw.is_boolean())
+                {
+                    settings.remove("widgetFollowActiveScreen");
                 }
             }
             serde_json::from_value(value).ok()
@@ -473,10 +544,71 @@ mod tests {
         assert_eq!(settings.update_check_interval, UpdateCheckInterval::Hourly);
         assert_eq!(settings.widget_harnesses, default_widget_harnesses());
         assert_eq!(settings.widget_thresholds, WidgetThresholds::default());
+        assert_eq!(settings.widget_collapsed_style, WidgetCollapsedStyle::Ring);
+        assert_eq!(
+            settings.widget_collapsed_orientation,
+            WidgetCollapsedOrientation::TopToBottom
+        );
+        assert_eq!(
+            settings.widget_collapsed_value,
+            WidgetCollapsedValue::Session
+        );
+        assert!(settings.widget_follow_active_screen);
         assert_eq!(
             Settings::default().widget_harnesses,
             default_widget_harnesses()
         );
+    }
+
+    #[test]
+    fn collapsed_widget_settings_roundtrip() {
+        let settings: Settings = serde_json::from_str(
+            r#"{"extraClaudeDirs":[],"extraCodexDirs":[],"widgetCollapsedStyle":"percentage","widgetCollapsedOrientation":"bottom_to_top","widgetCollapsedValue":"weekly","widgetFollowActiveScreen":false}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            settings.widget_collapsed_style,
+            WidgetCollapsedStyle::Percentage
+        );
+        assert_eq!(
+            settings.widget_collapsed_orientation,
+            WidgetCollapsedOrientation::BottomToTop
+        );
+        assert_eq!(
+            settings.widget_collapsed_value,
+            WidgetCollapsedValue::Weekly
+        );
+        assert!(!settings.widget_follow_active_screen);
+
+        let t = tempdir().unwrap();
+        save_settings(t.path(), &settings).unwrap();
+        let l = load_settings(t.path());
+        assert_eq!(l.widget_collapsed_style, WidgetCollapsedStyle::Percentage);
+        assert_eq!(
+            l.widget_collapsed_orientation,
+            WidgetCollapsedOrientation::BottomToTop
+        );
+        assert_eq!(l.widget_collapsed_value, WidgetCollapsedValue::Weekly);
+        assert!(!l.widget_follow_active_screen);
+    }
+
+    #[test]
+    fn invalid_collapsed_widget_settings_fall_back_to_defaults() {
+        let t = tempdir().unwrap();
+        fs::write(
+            t.path().join("settings.json"),
+            r#"{"extraClaudeDirs":[],"extraCodexDirs":[],"widgetShowRemaining":true,"widgetCollapsedStyle":"hex","widgetCollapsedOrientation":3,"widgetCollapsedValue":"monthly","widgetFollowActiveScreen":"yes"}"#,
+        )
+        .unwrap();
+        let l = load_settings(t.path());
+        assert!(l.widget_show_remaining);
+        assert_eq!(l.widget_collapsed_style, WidgetCollapsedStyle::Ring);
+        assert_eq!(
+            l.widget_collapsed_orientation,
+            WidgetCollapsedOrientation::TopToBottom
+        );
+        assert_eq!(l.widget_collapsed_value, WidgetCollapsedValue::Session);
+        assert!(l.widget_follow_active_screen);
     }
 
     #[test]

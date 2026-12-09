@@ -334,6 +334,7 @@ pub fn save_settings(
     settings: Settings,
 ) -> Result<SettingsView, String> {
     discovery::save_settings(&config_dir(&app)?, &settings).map_err(|e| e.to_string())?;
+    crate::widget_state::set_follow_active_screen(settings.widget_follow_active_screen);
     crate::widget_state::apply_background_mode(&app, settings.background_mode)
         .map_err(|e| e.to_string())?;
     app.state::<crate::WidgetMenuItem>()
@@ -375,10 +376,77 @@ pub async fn refresh_pricing(
     Ok(status)
 }
 
+/// `…/X.app/Contents/MacOS/bin` -> `…/X.app`. `None` when not inside an `.app` bundle.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn bundle_path_from_exe(exe: &Path) -> Option<PathBuf> {
+    exe.ancestors()
+        .skip(1)
+        .find(|a| a.extension().is_some_and(|e| e == "app"))
+        .map(Path::to_path_buf)
+}
+
+/// Relaunch after an in-app update. Tauri's own restart runs `open -n` while the old
+/// process is still alive, which leaves a ghost second Dock tile on macOS. Instead a
+/// detached helper waits for this PID to exit, then opens the bundle as a single instance.
+#[tauri::command]
+pub async fn relaunch_after_update(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+        let bundle = std::env::current_exe()
+            .ok()
+            .and_then(|exe| bundle_path_from_exe(&exe));
+        if let Some(bundle) = bundle {
+            // pid and path are positional args, never interpolated into the script.
+            // Loop is capped at ~10 s (100 x 0.1 s), then opens anyway.
+            let script = r#"i=0; while /bin/kill -0 "$0" 2>/dev/null && [ "$i" -lt 100 ]; do /bin/sleep 0.1; i=$((i+1)); done; /usr/bin/open "$1""#;
+            Command::new("/bin/sh")
+                .arg("-c")
+                .arg(script)
+                .arg(std::process::id().to_string())
+                .arg(&bundle)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .process_group(0)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            app.exit(0);
+            return Ok(());
+        }
+    }
+    app.restart()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn bundle_path_inside_app() {
+        let exe = Path::new("/Applications/Token Tracker.app/Contents/MacOS/token-tracker");
+        assert_eq!(
+            bundle_path_from_exe(exe),
+            Some(PathBuf::from("/Applications/Token Tracker.app"))
+        );
+    }
+
+    #[test]
+    fn bundle_path_nested() {
+        let exe = Path::new("/Users/me/Apps/Outer.app/Contents/Frameworks/Inner.app/Contents/MacOS/bin");
+        assert_eq!(
+            bundle_path_from_exe(exe),
+            Some(PathBuf::from("/Users/me/Apps/Outer.app/Contents/Frameworks/Inner.app"))
+        );
+    }
+
+    #[test]
+    fn bundle_path_not_in_bundle() {
+        assert_eq!(bundle_path_from_exe(Path::new("/usr/local/bin/token-tracker")), None);
+        assert_eq!(bundle_path_from_exe(Path::new("/tmp/app/bin")), None);
+    }
 
     #[test]
     fn gemini_and_antigravity_file_filters() {

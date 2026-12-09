@@ -1,7 +1,7 @@
 <script lang="ts">
   import "./app.css";
   import { version } from "../package.json";
-  import { getDbWarning, listSessions } from "./lib/api";
+  import { getDbWarning, listSessions, relaunchAfterUpdate } from "./lib/api";
   import type { SessionFilter, SessionSummary } from "./lib/types";
   import { applyFilter, defaultFilter } from "./lib/filters";
   import { defaultDateRange, parseDateRange, resolveDateRange, type DateRange } from "./lib/dateRange";
@@ -9,7 +9,6 @@
   import { invoke, isTauri } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { check, type Update } from "@tauri-apps/plugin-updater";
-  import { relaunch } from "@tauri-apps/plugin-process";
   import FilterBar from "./lib/components/FilterBar.svelte";
   import ExportModal from "./lib/components/ExportModal.svelte";
   import SessionList from "./lib/components/SessionList.svelte";
@@ -129,7 +128,7 @@
         await selectedUpdate.install();
         installedUpdate = true;
       }
-      await relaunch();
+      await relaunchAfterUpdate();
     } catch (e) {
       showUpdateToast(installedUpdate ? `Could not restart after the update: ${String(e)}` : `Could not install update: ${String(e)}`, true);
       installingUpdate = false;
@@ -141,6 +140,7 @@
     let disposed = false;
     let unlistenPeriodic: UnlistenFn | undefined;
     let unlistenNavigation: UnlistenFn | undefined;
+    let unlistenManual: UnlistenFn | undefined;
     let navigationQueue = Promise.resolve();
     const openRequestedView = () => {
       navigationQueue = navigationQueue.then(async () => {
@@ -160,10 +160,15 @@
       if (disposed) stop();
       else unlistenPeriodic = stop;
     }).catch(() => {});
+    listen("check-for-updates", () => void checkForUpdates(true)).then((stop) => {
+      if (disposed) stop();
+      else unlistenManual = stop;
+    }).catch(() => {});
     void checkForUpdates();
     return () => {
       disposed = true;
       unlistenPeriodic?.();
+      unlistenManual?.();
       unlistenNavigation?.();
       clearTimeout(updateToastTimer);
       if (update && !installingUpdate && !downloadingUpdate) void update.close();

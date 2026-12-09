@@ -841,8 +841,11 @@ pub async fn refresh_quota_auth(harness: Source) -> Result<(), String> {
 #[tauri::command]
 pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
     let manual_antigravity = if antigravity_executable().is_some() {
-        refresh_antigravity_quota(app.clone()).await.unwrap_or_else(|_|
-            cached_manual_antigravity(&app.state::<AntigravityQuotaState>(), Utc::now()))
+        refresh_antigravity_quota(app.clone())
+            .await
+            .unwrap_or_else(|_| {
+                cached_manual_antigravity(&app.state::<AntigravityQuotaState>(), Utc::now())
+            })
     } else {
         Vec::new()
     };
@@ -862,9 +865,17 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
                     )
                 })
                 .unwrap_or_default();
-            let codex_credentials = codex_auth()
-                .is_some_and(|auth| auth["tokens"]["access_token"].as_str().is_some_and(|t| !t.is_empty()));
-            (local_codex(&dirs), claude_token(), antigravity, codex_credentials)
+            let codex_credentials = codex_auth().is_some_and(|auth| {
+                auth["tokens"]["access_token"]
+                    .as_str()
+                    .is_some_and(|t| !t.is_empty())
+            });
+            (
+                local_codex(&dirs),
+                claude_token(),
+                antigravity,
+                codex_credentials,
+            )
         })
         .await
     else {
@@ -876,7 +887,10 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         manual_antigravity
     };
     let credentials_found: Vec<Source> = [
-        (Source::Claude, token.as_deref().is_some_and(|t| !t.is_empty())),
+        (
+            Source::Claude,
+            token.as_deref().is_some_and(|t| !t.is_empty()),
+        ),
         (Source::Codex, codex_credentials),
     ]
     .into_iter()

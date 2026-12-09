@@ -66,9 +66,15 @@ export interface Settings {
   widgetShowRemaining: boolean;
   widgetHarnesses: Source[];
   widgetThresholds?: { warning: number; critical: number; blocked: number };
+  widgetCollapsedStyle: "ring" | "bar" | "percentage";
+  widgetCollapsedOrientation: "top_to_bottom" | "bottom_to_top" | "upright";
+  widgetCollapsedValue: "session" | "weekly";
+  widgetFollowActiveScreen: boolean;
   backgroundMode: boolean;
   updateCheckInterval: "hourly" | "every_six_hours" | "daily" | "off";
 }
+
+export type WidgetMode = "expanded" | "collapsed" | "peek";
 
 export interface QuotaWindow {
   harness: Source;

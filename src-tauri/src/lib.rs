@@ -84,13 +84,21 @@ pub(crate) fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> ta
 
 fn setup_app_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     let menu = Menu::default(app)?;
+    let check_updates = MenuItem::with_id(
+        app,
+        "check-for-updates",
+        "Check for Updates…",
+        true,
+        None::<&str>,
+    )?;
     let settings = MenuItem::with_id(app, "open-settings", "Settings…", true, Some("CmdOrCtrl+,"))?;
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     let settings_menu = menu.items()?.into_iter().next();
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let settings_menu = menu.get(HELP_SUBMENU_ID);
     if let Some(submenu) = settings_menu.and_then(|item| item.as_submenu().cloned()) {
-        submenu.insert(&settings, 1)?;
+        submenu.insert(&check_updates, 1)?;
+        submenu.insert(&settings, 2)?;
     }
     app.set_menu(menu)?;
     Ok(())
@@ -105,13 +113,7 @@ fn setup_tray(app: &tauri::AppHandle, background: bool) -> tauri::Result<()> {
         background,
         None::<&str>,
     )?;
-    let settings = MenuItem::with_id(
-        app,
-        "open-settings",
-        "Settings…",
-        true,
-        None::<&str>,
-    )?;
+    let settings = MenuItem::with_id(app, "open-settings", "Settings…", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &widget, &settings, &separator, &quit])?;
@@ -156,6 +158,12 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
                 let _ = window.emit("navigation-requested", ());
             }
         }
+        "check-for-updates" => {
+            show_dashboard(app);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.emit("check-for-updates", ());
+            }
+        }
         "toggle-widget" => {
             let background = app
                 .path()
@@ -172,10 +180,11 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
                         widget_state::set_visible(app, false);
                     }
                 } else {
-                    widget_state::ensure_visible(&window);
+                    widget_state::ensure_placed(&window);
                     if window.show().is_ok() {
                         widget_state::set_visible(app, true);
-                        let _ = window.emit("widget-shown", ());
+                        let _ = app.emit_to("widget", "widget-shown", ());
+                        widget_state::emit_mode(app);
                     }
                 }
             }
@@ -193,7 +202,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             app.manage(quota::AntigravityQuotaState::default());
             app.manage(NavigationRequested(AtomicU8::new(0)));
@@ -276,10 +284,15 @@ pub fn run() {
             take_navigation_request,
             commands::save_settings,
             commands::refresh_pricing,
+            commands::relaunch_after_update,
             commands::get_db_warning,
             quota::get_quota_windows,
             quota::refresh_antigravity_quota,
             quota::refresh_quota_auth,
+            widget_state::widget_layout,
+            widget_state::widget_dock_drag,
+            widget_state::widget_dock_end,
+            widget_state::widget_mode,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
