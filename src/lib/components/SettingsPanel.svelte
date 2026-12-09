@@ -226,13 +226,17 @@
           <div class="visualization-options" role="radiogroup" aria-labelledby="visualization-label">
             <label>
               <input type="radio" name="widget-chart-style" value="progress_bar" disabled={saving} checked={view.settings.widgetChartStyle === "progress_bar"} onchange={() => updatePreferences({ widgetChartStyle: "progress_bar" })} />
-              <span class="progress-preview" aria-hidden="true"><span></span></span>
-              <span>Progress bar</span>
+              <span class="visualization-segment">
+                <span class="progress-preview" aria-hidden="true"><span></span></span>
+                <span>Bar</span>
+              </span>
             </label>
             <label>
               <input type="radio" name="widget-chart-style" value="donut" disabled={saving} checked={view.settings.widgetChartStyle === "donut"} onchange={() => updatePreferences({ widgetChartStyle: "donut" })} />
-              <span class="donut-preview" aria-hidden="true"></span>
-              <span>Donut</span>
+              <span class="visualization-segment">
+                <span class="donut-preview" aria-hidden="true"></span>
+                <span>Donut</span>
+              </span>
             </label>
           </div>
         </div>
@@ -352,9 +356,19 @@
   .version { color: var(--muted); font-size: 0.85em; }
   .preference + .preference { border-top: 1px solid var(--border); }
   .visualization-preference { flex-wrap: wrap; }
-  .visualization-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-  .visualization-options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-  .visualization-options input { margin: 0; accent-color: var(--accent); }
+  .visualization-options { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; }
+  .visualization-options label { position: relative; display: flex; cursor: pointer; }
+  .visualization-options label + label { border-left: 1px solid var(--border); }
+  .visualization-options input { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .visualization-segment { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; white-space: nowrap; }
+  .visualization-options label:first-child .visualization-segment { border-radius: 5px 0 0 5px; }
+  .visualization-options label:last-child .visualization-segment { border-radius: 0 5px 5px 0; }
+  .visualization-options input:checked + .visualization-segment { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--accent); }
+  .visualization-options input:focus-visible + .visualization-segment { outline: 2px solid var(--accent); outline-offset: 1px; position: relative; z-index: 1; }
+  .visualization-options input:disabled + .visualization-segment { opacity: 0.55; cursor: default; }
+  @media (forced-colors: active) {
+    .visualization-options input:checked + .visualization-segment { outline: 2px solid Highlight; outline-offset: -2px; }
+  }
   .progress-preview { display: block; width: 40px; height: 6px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
   .progress-preview span { display: block; width: 65%; height: 100%; border-radius: inherit; background: var(--accent); }
   .donut-preview { width: 22px; height: 22px; border: 3px solid var(--surface-2); border-top-color: var(--accent); border-right-color: var(--accent); border-bottom-color: var(--accent); border-radius: 50%; }
