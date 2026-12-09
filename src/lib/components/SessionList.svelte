@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { SessionSummary } from "../types";
   import Pagination from "./Pagination.svelte";
-  import HarnessIcon from "./HarnessIcon.svelte";
   import { keyOf, trLabel } from "../filters";
   import { SOURCE_LABEL } from "../sourceLabels";
   import type { Source } from "../types";
@@ -185,7 +184,7 @@
               {:else}
                 <span class="chevron-gap"></span>
               {/if}
-              <span class="badge {s.source}"><HarnessIcon source={s.source} />{SOURCE_LABEL[s.source]}</span>
+              <span class="badge {s.source}">{SOURCE_LABEL[s.source]}</span>
               {#if s.subagentCount > 0}
                 <span class="badge workers" title="{s.subagentCount} subagent transcripts">+{s.subagentCount} workers</span>
               {/if}
@@ -212,7 +211,7 @@
             {#each s.transcripts as t, ti (ti)}
               <tr class="sub">
                 <td class="sub-label">
-                  <span class="badge {s.source}"><HarnessIcon source={s.source} />{SOURCE_LABEL[s.source]}</span>
+                  <span class="badge {s.source}">{SOURCE_LABEL[s.source]}</span>
                   <span class="indent" title={t.filePath}>{trLabel(t)}</span>
                   {#if t.isSubagent && t.agentType}
                     <span class="tag">{t.agentType}</span>
