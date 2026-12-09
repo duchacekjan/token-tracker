@@ -115,20 +115,12 @@ fn setup_tray(app: &tauri::AppHandle, background: bool) -> tauri::Result<()> {
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &widget, &settings, &separator, &quit])?;
-    let size = 36;
-    let mut pixels = vec![0; size * size * 4];
-    // Three filled bars form a simple usage chart at a 2x menu-bar resolution.
-    for (left, top) in [(3, 18), (15, 8), (27, 13)] {
-        for y in top..32 {
-            for x in left..left + 6 {
-                pixels[(y * size + x) * 4 + 3] = 255;
-            }
-        }
-    }
+    // Token-chips mark: 36x36 template mask (18 pt at 2x). Alpha carries the faded chips.
+    let tray_icon = Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
     TrayIconBuilder::new()
         .menu(&menu)
         .show_menu_on_left_click(true)
-        .icon(Image::new_owned(pixels, size as u32, size as u32))
+        .icon(tray_icon)
         .icon_as_template(true)
         .build(app)?;
     app.manage(WidgetMenuItem(widget));
