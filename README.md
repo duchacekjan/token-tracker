@@ -16,7 +16,7 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 
 ## Harness icons
 
-Bundled harness marks appear in harness-specific Settings navigation entries, session detail and floating widget headings. Session-list badges, including expanded transcript rows, keep text labels only. Claude uses Anthropic's Clay Claude Spark from its [press kit](https://www.anthropic.com/press-kit). Codex uses a filled version of OpenAI's [Codex terminal-cloud mark](https://github.com/openai/mcp-extensions/blob/main/plugins/bits-and-bolts/assets/keycap-legends/codex.svg). Gemini CLI uses its [official brand-kit icon](https://geminicli.com/brand-kit/), and Antigravity uses its [official press-kit icon](https://antigravity.google/press/).
+Settings groups Claude, Codex, Gemini and Antigravity icons under “Harnesses folders.” Bundled marks also appear in session detail and floating widget headings. Session-list badges, including expanded transcript rows, keep text labels only. Claude uses Anthropic's Clay Claude Spark from its [press kit](https://www.anthropic.com/press-kit). Codex uses a filled version of OpenAI's [Codex terminal-cloud mark](https://github.com/openai/mcp-extensions/blob/main/plugins/bits-and-bolts/assets/keycap-legends/codex.svg). Gemini CLI uses its [official brand-kit icon](https://geminicli.com/brand-kit/), and Antigravity uses its [official press-kit icon](https://antigravity.google/press/).
 
 ## Prerequisites
 
