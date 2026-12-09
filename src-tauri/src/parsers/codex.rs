@@ -287,7 +287,10 @@ mod tests {
         let packed = dir.path().join(format!("{NO_META}.zst"));
         let raw = std::fs::read(fx(NO_META)).unwrap();
         std::fs::write(&packed, zstd::encode_all(&raw[..], 0).unwrap()).unwrap();
-        let (a, b) = (parse_file(&fx(NO_META)).unwrap(), parse_file(&packed).unwrap());
+        let (a, b) = (
+            parse_file(&fx(NO_META)).unwrap(),
+            parse_file(&packed).unwrap(),
+        );
         assert_eq!(b.id, "0199aaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
         assert_eq!(a.turns.len(), b.turns.len());
         assert_eq!(a.project, b.project);
