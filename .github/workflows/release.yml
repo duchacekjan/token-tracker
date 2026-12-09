@@ -1,18 +1,86 @@
 name: Release
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       release_draft:
         description: Create the GitHub release as a draft
         type: boolean
         default: true
+      force:
+        description: Build even if this version already has a release
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
+  preflight:
+    name: Check release version
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.gate.outputs.build }}
+      tag: ${{ steps.version.outputs.tag }}
+      release_id: ${{ steps.existing_release.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Read app version
+        id: version
+        shell: bash
+        run: |
+          version=$(jq -er '.version | select(type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+([+-][0-9A-Za-z.-]+)?$"))' src-tauri/tauri.conf.json)
+          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether to build
+        id: gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+        run: |
+          if [[ "$FORCE" == "true" ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          releases=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100")
+          count=$(jq -er --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)] | length' <<< "$releases")
+          if (( count > 0 )); then
+            echo "Release $TAG already exists; skipping builds."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Find existing release for forced upload
+        id: existing_release
+        if: github.event_name == 'workflow_dispatch' && inputs.force
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if releases=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100") &&
+             release_id=$(jq -er --arg tag "$TAG" '[.[][] | select(.tag_name == $tag) | .id][0] // empty' <<< "$releases"); then
+            echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
+          else
+            echo "No existing release ID available; the action will find or create the release."
+          fi
+
   release:
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
     name: Build ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -29,6 +97,8 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -65,9 +135,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: v__VERSION__
+          releaseId: ${{ needs.preflight.outputs.release_id }}
+          tagName: ${{ needs.preflight.outputs.tag }}
+          releaseCommitish: ${{ github.sha }}
           releaseName: Token Tracker v__VERSION__
           releaseBody: See the assets below to download this version.
-          releaseDraft: ${{ inputs.release_draft }}
+          releaseDraft: ${{ github.event_name == 'workflow_dispatch' && inputs.release_draft || false }}
           prerelease: false
           args: ${{ matrix.args }}
