@@ -4,6 +4,7 @@
 - Commit each meaningful unit of work using Caveman Commit.
 - Ask the user when requirements or design choices are unclear. Use Grilling for unresolved product decisions.
 - For GitHub work, use the GitHub connector or MCP first.
+- For an explicit PR-creation request, if the GitHub connector exposes only a form the user cannot access, check for an existing PR first. If none exists, use authenticated `gh pr create` and verify the resulting URL.
 - Use RustRover MCP when it is available.
 - Run all browser tests in headless mode with Playwright. Before using Playwright MCP browser tools, verify that its browser is configured headless. If that cannot be verified, launch Playwright directly in headless mode.
 - When addressing pull request findings, resolve all relevant unresolved conversations. For an irrelevant conversation, explain why in a reply and leave it unresolved. After fixing a finding, reply with how it was fixed, then mark its conversation resolved.
