@@ -439,10 +439,22 @@ fn claude_token() -> Option<String> {
             }
         }
     }
-    let path = dirs::home_dir()?.join(".claude/.credentials.json");
-    credential_json(&path)?["claudeAiOauth"]["accessToken"]
-        .as_str()
-        .map(str::to_string)
+    let from_file = dirs::home_dir().and_then(|home| {
+        credential_json(&home.join(".claude/.credentials.json"))?["claudeAiOauth"]["accessToken"]
+            .as_str()
+            .map(str::to_string)
+    });
+    if from_file.is_some() {
+        return from_file;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return crate::desktop_token::claude_desktop_token();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
 }
 
 fn claude_windows(value: &Value) -> Vec<QuotaWindow> {
