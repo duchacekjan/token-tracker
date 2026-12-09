@@ -119,11 +119,11 @@ The app looks up Claude's OAuth token in this order and uses the first one it fi
 1. The `CLAUDE_CODE_OAUTH_TOKEN` environment variable.
 2. On macOS, the Keychain item `Claude Code-credentials`.
 3. `~/.claude/.credentials.json` (`%USERPROFILE%\.claude\.credentials.json` on Windows), field `claudeAiOauth.accessToken`.
-4. On Windows only, as a last resort, Claude Desktop's token. The app reads the keys `oauth:tokenCacheV2` and then `oauth:tokenCache` from `%APPDATA%\Claude\config.json`. It decrypts them with the key in `%APPDATA%\Claude\Local State` (`os_crypt.encrypted_key`, DPAPI for the current user, AES-256-GCM) and takes the first `accessToken` or `access_token` in the result. Claude Desktop's format is undocumented and may change with a Desktop update. If it does, this fallback finds nothing and Claude quota is not shown.
+4. On Windows only, as a last resort, Claude Desktop's token. The app reads the keys `oauth:tokenCacheV2` and then `oauth:tokenCache` from `%APPDATA%\Claude\config.json`. It decrypts them with the key in `%APPDATA%\Claude\Local State` (`os_crypt.encrypted_key`, DPAPI for the current user, AES-256-GCM) and takes the first `accessToken` or `access_token` in the result. Claude Desktop's format is undocumented and may change with a Desktop update. If it does, this fallback finds nothing and Claude quota is not shown. This step runs only when no earlier step supplied a token. It reads only `%APPDATA%\Claude`, so Microsoft Store or MSIX installs of Claude Desktop (data under `%LOCALAPPDATA%\Packages\...`) are not covered.
 
 On Windows, a Desktop-only install can show Claude quota through step 4. Token usage from session logs still needs Claude Code (see [Where logs are read from](#where-logs-are-read-from)).
 
-When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude. It opens a terminal that runs `claude auth login`.
+When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude. It opens a terminal that runs `claude auth login`. The Desktop token (step 4) comes from Claude Desktop's own cache, and `claude auth login` does not update that cache. If it has expired, open Claude Desktop or sign in with Claude Code to refresh it.
 
 **Optional Antigravity quota widget**
 
