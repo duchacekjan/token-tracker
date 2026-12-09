@@ -11,7 +11,7 @@ mod widget_state;
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use tauri::image::Image;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use tauri::menu::HELP_SUBMENU_ID;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;

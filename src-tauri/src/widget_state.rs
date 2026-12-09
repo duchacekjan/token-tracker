@@ -7,7 +7,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-#[cfg(target_os = "macos")]
 use tauri::{LogicalPosition, LogicalSize};
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
