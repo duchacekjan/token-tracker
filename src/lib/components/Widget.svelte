@@ -5,6 +5,7 @@
   import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
   import { getQuotaWindows, getSettings, refreshQuotaAuth } from "../api";
   import { SOURCE_LABEL } from "../sourceLabels";
+  import { amount as amountFor, quotaColor as quotaColorFor } from "../widgetQuota";
   import type { QuotaWindow, Settings, Source } from "../types";
 
   const harnesses: { id: Source; name: string }[] = [
@@ -33,16 +34,11 @@
   let refreshing: Promise<void> | null = null;
 
   function amount(used: number): number {
-    const value = Math.max(0, Math.min(100, used));
-    return settings?.widgetShowRemaining ? 100 - value : value;
+    return amountFor(used, settings?.widgetShowRemaining ?? false);
   }
 
   function quotaColor(used: number): string {
-    const thresholds = settings?.widgetThresholds ?? { warning: 75, critical: 90, blocked: 100 };
-    if (used >= thresholds.blocked) return "#e74c3c";
-    if (used >= thresholds.critical) return "#e67e22";
-    if (used >= thresholds.warning) return "#f1c40f";
-    return "var(--harness)";
+    return quotaColorFor(used, settings?.widgetThresholds);
   }
 
   function resetTime(value: string | null): string {
