@@ -262,7 +262,7 @@ The app follows Semantic Versioning. Increment the major version for incompatibl
 
 Before opening a pull request, the contributor should recommend a version bump with its reason and proposed version, then ask the user to choose that bump or skip it. Wait for the choice. If approved, update all app version locations and applicable lockfile entries, then commit the version change before opening the pull request. If the user explicitly skips the bump, continue with the current version.
 
-Releases are started manually from the GitHub Actions Release workflow. The workflow uses the Tauri app version to create a `v<version>` tag.
+The GitHub Actions Release workflow runs on pushes to `main` and manual dispatch. It uses the Tauri app version for the `v<version>` tag. Normal runs build only when no GitHub release exists for that tag. Published and draft releases both count, so an existing release skips the build. Releases triggered by a push to `main` are published. Manual runs retain the **Create the GitHub release as a draft** option, enabled by default for new releases. The manual **Force** option bypasses the existing-release check and builds for that version. When the workflow finds an existing release, it uploads the build assets to that release.
 
 ## CSV export
 
