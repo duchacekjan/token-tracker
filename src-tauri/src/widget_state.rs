@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Mutex,
+        Mutex, MutexGuard,
     },
     time::{Duration, Instant},
 };
@@ -62,6 +62,10 @@ const DEFAULT_EXPANDED: (f64, f64) = (194.0, 100.0);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const FOLLOW_DEBOUNCE: Duration = Duration::from_millis(300);
 const SAVE_INTERVAL: Duration = Duration::from_secs(2);
+const HIDDEN_POLL_INTERVAL: Duration = Duration::from_millis(500);
+const MONITOR_CACHE_TTL: Duration = Duration::from_secs(1);
+// A dock drag with no update for this long is treated as finished.
+const DRAG_STALE: Duration = Duration::from_secs(1);
 
 static FOLLOW_ACTIVE_SCREEN: AtomicBool = AtomicBool::new(true);
 
@@ -75,7 +79,14 @@ struct StoredState {
     mode: Mutex<WidgetMode>,
     // Logical size of the expanded widget, reported by the frontend.
     expanded_size: Mutex<(f64, f64)>,
-    dragging: AtomicBool,
+    // Logical size of the collapsed tab, reported by the frontend.
+    collapsed_size: Mutex<(f64, f64)>,
+    // Time of the last dock-drag update; `None` when no drag is active.
+    drag_at: Mutex<Option<Instant>>,
+    // Serialises every step that reads the mode and moves the window. Commands
+    // and worker threads block on it; main-thread callers must only `try_lock`
+    // because window calls from a lock holder wait on the main thread.
+    layout: Mutex<()>,
 }
 
 impl StoredState {
@@ -90,8 +101,41 @@ impl StoredState {
             state: Mutex::new(state),
             mode: Mutex::new(mode),
             expanded_size: Mutex::new(DEFAULT_EXPANDED),
-            dragging: AtomicBool::new(false),
+            collapsed_size: Mutex::new(PLACEHOLDER_COLLAPSED),
+            drag_at: Mutex::new(None),
+            layout: Mutex::new(()),
         }
+    }
+
+    fn lock_layout(&self) -> MutexGuard<'_, ()> {
+        self.layout.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn try_lock_layout(&self) -> Option<MutexGuard<'_, ()>> {
+        match self.layout.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
+
+    fn mark_dragging(&self) {
+        if let Ok(mut at) = self.drag_at.lock() {
+            *at = Some(Instant::now());
+        }
+    }
+
+    fn clear_dragging(&self) {
+        if let Ok(mut at) = self.drag_at.lock() {
+            *at = None;
+        }
+    }
+
+    fn is_dragging(&self) -> bool {
+        self.drag_at
+            .lock()
+            .map(|at| at.is_some_and(|t| t.elapsed() < DRAG_STALE))
+            .unwrap_or(false)
     }
 
     fn mode(&self) -> WidgetMode {
@@ -145,10 +189,9 @@ impl StoredState {
         if *state == previous {
             return;
         }
+        // Memory is the source of truth: keep the change if the write fails.
         if let Err(error) = self.write(&state) {
             eprintln!("Unable to save widget state: {error}");
-            // Retry on the next update if the write failed.
-            *state = previous;
         }
     }
 }
@@ -338,6 +381,24 @@ fn monitor_infos(window: &WebviewWindow) -> Vec<MonitorInfo> {
         .unwrap_or_default()
 }
 
+// Monitor whose bounds contain the point. Mixed-DPI layouts can make physical
+// bounds overlap; the monitor with the nearest centre wins.
+fn pick_monitor_at(infos: &[MonitorInfo], x: f64, y: f64) -> Option<usize> {
+    infos
+        .iter()
+        .enumerate()
+        .filter(|(_, info)| info.bounds.contains(x, y))
+        .min_by(|(_, a), (_, b)| {
+            let distance = |bounds: Area| {
+                let dx = x - (bounds.x as f64 + bounds.width as f64 / 2.0);
+                let dy = y - (bounds.y as f64 + bounds.height as f64 / 2.0);
+                dx * dx + dy * dy
+            };
+            distance(a.bounds).total_cmp(&distance(b.bounds))
+        })
+        .map(|(index, _)| index)
+}
+
 fn areas_of(infos: &[MonitorInfo]) -> Vec<Area> {
     infos.iter().map(|info| info.area).collect()
 }
@@ -370,9 +431,20 @@ pub fn ensure_visible(window: &WebviewWindow) {
 }
 
 // Expanded: keep the window on screen. Docked: re-snap flush right, clamp y.
+// Takes the layout lock without blocking (callers include the main thread); a
+// busy lock means a layout change is already placing the window.
 pub fn ensure_placed(window: &WebviewWindow) {
     let store = window.try_state::<StoredState>();
-    let mode = store.as_ref().map(|s| s.mode()).unwrap_or_default();
+    let _guard = store.as_ref().map(|s| s.try_lock_layout());
+    if matches!(_guard, Some(None)) {
+        return;
+    }
+    place_locked(window, store.as_deref());
+}
+
+// Caller holds the layout lock (or has no store).
+fn place_locked(window: &WebviewWindow, store: Option<&StoredState>) {
+    let mode = store.map(|s| s.mode()).unwrap_or_default();
     let Some(store) = store.filter(|_| mode != WidgetMode::Expanded) else {
         ensure_visible(window);
         return;
@@ -440,10 +512,57 @@ fn current_mode(app: &tauri::AppHandle) -> WidgetMode {
         .unwrap_or_default()
 }
 
+fn mode_name(mode: WidgetMode) -> &'static str {
+    match mode {
+        WidgetMode::Expanded => "expanded",
+        WidgetMode::Collapsed => "collapsed",
+        WidgetMode::Peek => "peek",
+    }
+}
+
+// Tell the widget the backend's current mode (after a backend-side change or a
+// show).
+pub fn emit_mode(app: &tauri::AppHandle) {
+    let _ = app.emit_to("widget", "widget-mode", mode_name(current_mode(app)));
+}
+
 pub fn set_visible(app: &tauri::AppHandle, visible: bool) {
     if let Some(store) = app.try_state::<StoredState>() {
+        // Callers run on the main thread: never block on the layout lock.
+        let guard = store.try_lock_layout();
+        let mode = store.mode();
+        if !visible {
+            store.clear_dragging();
+        }
+        if mode == WidgetMode::Peek {
+            // The pointer state is unknown across hide/show: fall back to the
+            // collapsed tab so the frontend never sticks in peek.
+            if guard.is_some() {
+                store.set_mode(WidgetMode::Collapsed);
+                if let Some(window) = app.get_webview_window("widget") {
+                    let logical = store
+                        .collapsed_size
+                        .lock()
+                        .map(|s| *s)
+                        .unwrap_or(PLACEHOLDER_COLLAPSED);
+                    let center = store
+                        .snapshot()
+                        .dock_center_y
+                        .or_else(|| window_rect(&window).map(|r| to_i32(r.y + r.height / 2)));
+                    if let Some(center) = center {
+                        apply_docked(&window, &monitor_infos(&window), logical, center);
+                    }
+                }
+                emit_mode(app);
+            }
+            let _ = app.emit_to(
+                "widget",
+                "widget-hover",
+                serde_json::json!({ "inside": false }),
+            );
+        }
         // The window position is the dock while collapsed; keep the expanded one.
-        let position = if store.mode() == WidgetMode::Expanded {
+        let position = if guard.is_some() && mode == WidgetMode::Expanded {
             app.get_webview_window("widget")
                 .and_then(|window| widget_position(&window))
         } else {
@@ -494,6 +613,7 @@ pub fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> tauri::Re
         ensure_placed(&window);
         window.show()?;
         let _ = window.emit("widget-shown", ());
+        emit_mode(app);
     }
     Ok(())
 }
@@ -525,6 +645,31 @@ fn apply_docked(window: &WebviewWindow, infos: &[MonitorInfo], logical: (f64, f6
     let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
 }
 
+// What a layout request does, given the current and requested mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Transition {
+    // Expanded -> Expanded: only resize.
+    Resize,
+    // Docked -> Expanded: restore the expanded position.
+    Restore,
+    // Expanded -> Collapsed: capture the expanded spot and dock.
+    Collapse,
+    // Collapsed/Peek -> Collapsed/Peek: resize and re-dock.
+    Redock,
+    // Expanded -> Peek is not allowed.
+    Ignore,
+}
+
+fn transition(previous: WidgetMode, requested: WidgetMode) -> Transition {
+    match (previous, requested) {
+        (WidgetMode::Expanded, WidgetMode::Expanded) => Transition::Resize,
+        (_, WidgetMode::Expanded) => Transition::Restore,
+        (WidgetMode::Expanded, WidgetMode::Collapsed) => Transition::Collapse,
+        (WidgetMode::Expanded, WidgetMode::Peek) => Transition::Ignore,
+        (_, _) => Transition::Redock,
+    }
+}
+
 #[tauri::command]
 pub fn widget_layout(
     app: tauri::AppHandle,
@@ -537,27 +682,29 @@ pub fn widget_layout(
     }
     let window = widget_window(&app)?;
     let store = widget_store(&app)?;
+    let _layout = store.lock_layout();
+    // A layout change ends any dock drag.
+    store.clear_dragging();
     let previous = store.mode();
     let infos = monitor_infos(&window);
     let areas = areas_of(&infos);
     let logical = (width, height);
-    match mode {
-        WidgetMode::Expanded => {
-            if let Ok(mut size) = store.expanded_size.lock() {
-                *size = logical;
-            }
-            if previous == WidgetMode::Expanded {
-                let scale = window
-                    .scale_factor()
-                    .ok()
-                    .filter(|s| s.is_finite() && *s > 0.0)
-                    .unwrap_or(1.0);
-                let size = physical(logical, scale);
-                window
-                    .set_size(PhysicalSize::new(size.0, size.1))
-                    .map_err(|e| e.to_string())?;
-                return Ok(());
-            }
+    if mode == WidgetMode::Expanded {
+        if let Ok(mut size) = store.expanded_size.lock() {
+            *size = logical;
+        }
+    } else if let Ok(mut size) = store.collapsed_size.lock() {
+        *size = logical;
+    }
+    match transition(previous, mode) {
+        Transition::Ignore => {}
+        Transition::Resize => {
+            let size = physical(logical, guess_scale(&window));
+            window
+                .set_size(PhysicalSize::new(size.0, size.1))
+                .map_err(|e| e.to_string())?;
+        }
+        Transition::Restore => {
             let state = store.snapshot();
             let rect = window_rect(&window);
             let center = state
@@ -565,11 +712,7 @@ pub fn widget_layout(
                 .or_else(|| rect.map(|r| to_i32(r.y + r.height / 2)));
             if let (Some(expanded), Some(center)) = (state.position, center) {
                 // Pick the monitor for the restored spot, then size with its scale.
-                let guess = window
-                    .scale_factor()
-                    .ok()
-                    .filter(|s| s.is_finite() && *s > 0.0)
-                    .unwrap_or(1.0);
+                let guess = guess_scale(&window);
                 let guess_size = physical(logical, guess);
                 let spot = Area {
                     x: i64::from(expanded.x),
@@ -588,46 +731,44 @@ pub fn widget_layout(
             } else {
                 let size = physical(logical, guess_scale(&window));
                 let _ = window.set_size(PhysicalSize::new(size.0, size.1));
+                // No stored spot: keep the resized window on screen.
+                ensure_visible(&window);
             }
             store.set_mode(WidgetMode::Expanded);
             store.update(|state| state.collapsed = false);
         }
-        WidgetMode::Collapsed | WidgetMode::Peek => {
-            if previous == WidgetMode::Expanded {
-                if mode == WidgetMode::Peek {
-                    return Ok(());
+        Transition::Collapse => {
+            let rect = window_rect(&window).ok_or("widget position unavailable")?;
+            let scale = pick_index(rect, &areas)
+                .map(|i| infos[i].scale)
+                .unwrap_or_else(|| guess_scale(&window));
+            let center = to_i32(rect.y + rect.height / 2);
+            let captured = widget_position(&window);
+            store.update(|state| {
+                if let Some((point, position_scale)) = captured {
+                    state.position = Some(point);
+                    state.position_scale = position_scale;
                 }
-                let rect = window_rect(&window).ok_or("widget position unavailable")?;
-                let scale = pick_index(rect, &areas)
-                    .map(|i| infos[i].scale)
-                    .unwrap_or_else(|| guess_scale(&window));
-                let center = to_i32(rect.y + rect.height / 2);
-                let captured = widget_position(&window);
-                store.update(|state| {
-                    if let Some((point, position_scale)) = captured {
-                        state.position = Some(point);
-                        state.position_scale = position_scale;
-                    }
-                    state.collapsed = true;
-                    state.dock_center_y = Some(center);
-                    state.dock_scale = Some(scale);
-                });
-                store.set_mode(WidgetMode::Collapsed);
-                apply_docked(&window, &infos, logical, center);
-            } else {
-                let center = store
-                    .snapshot()
-                    .dock_center_y
-                    .or_else(|| window_rect(&window).map(|r| to_i32(r.y + r.height / 2)));
-                let Some(center) = center else {
-                    return Ok(());
-                };
-                store.set_mode(mode);
-                if mode == WidgetMode::Collapsed && !store.snapshot().collapsed {
-                    store.update(|state| state.collapsed = true);
-                }
-                apply_docked(&window, &infos, logical, center);
+                state.collapsed = true;
+                state.dock_center_y = Some(center);
+                state.dock_scale = Some(scale);
+            });
+            store.set_mode(WidgetMode::Collapsed);
+            apply_docked(&window, &infos, logical, center);
+        }
+        Transition::Redock => {
+            let center = store
+                .snapshot()
+                .dock_center_y
+                .or_else(|| window_rect(&window).map(|r| to_i32(r.y + r.height / 2)));
+            let Some(center) = center else {
+                return Ok(());
+            };
+            store.set_mode(mode);
+            if mode == WidgetMode::Collapsed && !store.snapshot().collapsed {
+                store.update(|state| state.collapsed = true);
             }
+            apply_docked(&window, &infos, logical, center);
         }
     }
     Ok(())
@@ -648,19 +789,21 @@ pub fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(), Strin
     }
     let window = widget_window(&app)?;
     let store = widget_store(&app)?;
+    let _layout = store.lock_layout();
     if store.mode() == WidgetMode::Expanded {
         return Ok(());
     }
-    store.dragging.store(true, Ordering::Relaxed);
+    store.mark_dragging();
     let Some(rect) = window_rect(&window) else {
         return Ok(());
     };
-    let areas = areas_of(&monitor_infos(&window));
+    let infos = monitor_infos(&window);
+    let areas = areas_of(&infos);
     let Some(index) = pick_index(rect, &areas) else {
         return Ok(());
     };
     let area = areas[index];
-    let scale = monitor_infos(&window)[index].scale;
+    let scale = infos[index].scale;
     let size = (rect.width as u32, rect.height as u32);
     let current = store
         .snapshot()
@@ -683,7 +826,7 @@ pub fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(), Strin
 #[tauri::command]
 pub fn widget_dock_end(app: tauri::AppHandle) -> Result<(), String> {
     let store = widget_store(&app)?;
-    store.dragging.store(false, Ordering::Relaxed);
+    store.clear_dragging();
     if store.mode() != WidgetMode::Expanded {
         store.persist();
     }
@@ -698,6 +841,11 @@ pub fn widget_mode(app: tauri::AppHandle) -> WidgetMode {
 // Move the widget to the same relative spot on `target`, the work area under
 // the cursor.
 fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo], target: usize) {
+    let _layout = store.lock_layout();
+    // Re-check under the lock: a layout change or drag may have started.
+    if store.is_dragging() {
+        return;
+    }
     let areas = areas_of(infos);
     let Some(rect) = window_rect(window) else {
         return;
@@ -749,6 +897,13 @@ fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo],
         };
         let point = map_relative(current, size, from.area, to.area, new_size);
         let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
+        // The OS may adjust the spot; store what the window actually got.
+        let point = window_rect(window)
+            .map(|r| Point {
+                x: to_i32(r.x),
+                y: to_i32(r.y),
+            })
+            .unwrap_or(point);
         #[cfg(target_os = "macos")]
         let scale = Some(to.scale);
         #[cfg(not(target_os = "macos"))]
@@ -769,6 +924,9 @@ fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo],
         let new_center = clamp_center(new_center, dock_size, to.area);
         let point = docked_position(new_center, dock_size, to.area);
         let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
+        let new_center = window_rect(window)
+            .map(|r| to_i32(r.y + r.height / 2))
+            .unwrap_or(new_center);
         let position = state.position.map(|p| map_stored(p, state.position_scale));
         store.update(|s| {
             s.dock_center_y = Some(new_center);
@@ -787,8 +945,10 @@ fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo],
 fn poll_cursor(app: &tauri::AppHandle) {
     let mut inside = false;
     let mut candidate: Option<(Area, Instant)> = None;
+    let mut cache: Option<(Vec<MonitorInfo>, Instant)> = None;
+    let mut interval = POLL_INTERVAL;
     loop {
-        std::thread::sleep(POLL_INTERVAL);
+        std::thread::sleep(interval);
         let Some(window) = app.get_webview_window("widget") else {
             break;
         };
@@ -798,8 +958,10 @@ fn poll_cursor(app: &tauri::AppHandle) {
         if !window.is_visible().unwrap_or(false) {
             inside = false;
             candidate = None;
+            interval = HIDDEN_POLL_INTERVAL;
             continue;
         }
+        interval = POLL_INTERVAL;
         let (Ok(cursor), Some(rect)) = (app.cursor_position(), window_rect(&window)) else {
             continue;
         };
@@ -809,30 +971,44 @@ fn poll_cursor(app: &tauri::AppHandle) {
             inside = false;
         } else if over_widget != inside {
             inside = over_widget;
-            let _ = window.emit("widget-hover", serde_json::json!({ "inside": inside }));
+            let _ = app.emit_to(
+                "widget",
+                "widget-hover",
+                serde_json::json!({ "inside": inside }),
+            );
         }
-        if !FOLLOW_ACTIVE_SCREEN.load(Ordering::Relaxed)
-            || store.dragging.load(Ordering::Relaxed)
-            || over_widget
-        {
+        if !FOLLOW_ACTIVE_SCREEN.load(Ordering::Relaxed) || store.is_dragging() || over_widget {
             candidate = None;
             continue;
         }
-        let infos = monitor_infos(&window);
-        let areas = areas_of(&infos);
-        let Some(target) = infos
-            .iter()
-            .position(|info| info.bounds.contains(cursor.x, cursor.y))
-        else {
+        // Enumerating monitors is costly: reuse the list for a while.
+        if cache
+            .as_ref()
+            .is_none_or(|(_, at)| at.elapsed() >= MONITOR_CACHE_TTL)
+        {
+            cache = Some((monitor_infos(&window), Instant::now()));
+        }
+        let Some((infos, _)) = cache.as_ref() else {
             continue;
         };
-        if pick_area(rect, &areas) == Some(infos[target].area) {
+        let areas = areas_of(infos);
+        let current = pick_index(rect, &areas);
+        // Cursor still on the widget's own monitor: nothing to follow.
+        if current.is_some_and(|i| infos[i].bounds.contains(cursor.x, cursor.y)) {
+            candidate = None;
+            continue;
+        }
+        let Some(target) = pick_monitor_at(infos, cursor.x, cursor.y) else {
+            continue;
+        };
+        if current == Some(target) {
             candidate = None;
             continue;
         }
         match candidate {
             Some((area, since)) if area == infos[target].area => {
                 if since.elapsed() >= FOLLOW_DEBOUNCE {
+                    let infos = infos.clone();
                     follow_to(&window, &store, &infos, target);
                     candidate = None;
                 }
@@ -913,19 +1089,24 @@ pub fn initialize(
         let Some(window) = saver.get_webview_window("widget") else {
             break;
         };
-        if window.is_visible().unwrap_or(false) {
-            ensure_placed(&window);
-            if let Some(store) = saver.try_state::<StoredState>() {
-                if store.mode() == WidgetMode::Expanded {
-                    if let Some((position, scale)) = widget_position(&window) {
-                        store.update(|state| {
-                            if state.visible {
-                                state.position = Some(position);
-                                state.position_scale = scale;
-                            }
-                        });
+        let Some(store) = saver.try_state::<StoredState>() else {
+            continue;
+        };
+        // One tick under the layout lock: the mode cannot change between the
+        // placement and the position save.
+        let _layout = store.lock_layout();
+        if !window.is_visible().unwrap_or(false) {
+            continue;
+        }
+        place_locked(&window, Some(&store));
+        if store.mode() == WidgetMode::Expanded {
+            if let Some((position, scale)) = widget_position(&window) {
+                store.update(|state| {
+                    if state.visible {
+                        state.position = Some(position);
+                        state.position_scale = scale;
                     }
-                }
+                });
             }
         }
     });
@@ -1056,7 +1237,7 @@ mod tests {
             Some(Point { x: 1000, y: 350 })
         );
         assert_eq!(
-            restore_position(expanded, (194, 100), 5000, &areas),
+            restore_position(expanded, (194, 100), 1000, &areas),
             Some(Point { x: 1000, y: 775 })
         );
         assert_eq!(restore_position(expanded, (194, 100), 400, &[]), None);
@@ -1092,5 +1273,169 @@ mod tests {
         let clamped = map_relative(Point { x: -50, y: 9000 }, (200, 100), from, to, (400, 200));
         assert_eq!(clamped, Point { x: 1000, y: 1000 });
         assert_eq!(map_center(300, from, to), 100 + 550);
+    }
+
+    #[test]
+    fn physical_rounds_and_has_minimum_one() {
+        assert_eq!(physical((30.0, 100.0), 1.5), (45, 150));
+        assert_eq!(physical((10.4, 10.5), 1.0), (10, 11));
+        assert_eq!(physical((0.0, 0.1), 1.0), (1, 1));
+    }
+
+    #[test]
+    fn fraction_handles_empty_span_and_clamps() {
+        assert_eq!(fraction(50, 0, 0), 0.0);
+        assert_eq!(fraction(50, 0, -10), 0.0);
+        assert_eq!(fraction(-5, 0, 100), 0.0);
+        assert_eq!(fraction(500, 0, 100), 1.0);
+        assert_eq!(fraction(25, 0, 100), 0.25);
+    }
+
+    #[test]
+    fn clamp_center_taller_than_area_and_odd_heights() {
+        let small = area(0, 10, 100, 50);
+        // Window taller than the area: low bound wins, no panic.
+        assert_eq!(clamp_center(0, (30, 200), small), 110);
+        assert_eq!(clamp_center(9999, (30, 200), small), 110);
+        // Odd height: centre = top + height / 2 (integer division).
+        let a = area(0, 0, 100, 200);
+        assert_eq!(clamp_center(0, (30, 51), a), 25);
+        assert_eq!(clamp_center(9999, (30, 51), a), 174);
+    }
+
+    #[test]
+    fn maps_center_between_areas() {
+        let from = area(0, 100, 1000, 800);
+        let to = area(-1920, 0, 1920, 1000);
+        assert_eq!(map_center(100, from, to), 0);
+        assert_eq!(map_center(900, from, to), 1000);
+        assert_eq!(map_center(500, from, to), 500);
+        // Out of range clamps to the edges.
+        assert_eq!(map_center(-500, from, to), 0);
+        assert_eq!(map_center(5000, from, to), 1000);
+        // Degenerate source span maps to the top.
+        assert_eq!(map_center(300, area(0, 0, 10, 0), to), 0);
+    }
+
+    #[test]
+    fn pick_index_zero_overlap_ties_are_deterministic() {
+        let areas = [area(0, 0, 100, 100), area(300, 0, 100, 100)];
+        // Equidistant (100 px from each): the last one wins.
+        assert_eq!(pick_index(area(200, 0, 0, 100), &areas), Some(1));
+        // Strictly nearer wins.
+        assert_eq!(pick_index(area(150, 0, 10, 100), &areas), Some(0));
+        // Empty areas are ignored.
+        assert_eq!(pick_index(area(0, 0, 10, 10), &[area(0, 0, 0, 0)]), None);
+    }
+
+    #[test]
+    fn restore_position_with_mixed_scale_areas() {
+        // Retina (physical 2x) left, 1x right.
+        let areas = [area(0, 0, 2880, 1800), area(2880, 0, 1920, 1080)];
+        let expanded = Point { x: 3000, y: 100 };
+        // 1x size on the 1x monitor, centre near the bottom stays inside it.
+        assert_eq!(
+            restore_position(expanded, (194, 100), 1000, &areas),
+            Some(Point { x: 3000, y: 950 })
+        );
+        // 2x size at the same spot stays on the 1x monitor (largest overlap).
+        assert_eq!(
+            restore_position(expanded, (388, 200), 200, &areas),
+            Some(Point { x: 3000, y: 100 })
+        );
+    }
+
+    #[test]
+    fn update_memory_changes_state_without_writing() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("widget-state.json");
+        let store = StoredState::new(path.clone(), WidgetState::default());
+        store.update_memory(|state| state.dock_center_y = Some(42));
+        assert_eq!(store.snapshot().dock_center_y, Some(42));
+        assert!(!path.exists());
+        store.persist();
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn failed_write_keeps_memory_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let blocker = directory.path().join("file");
+        std::fs::write(&blocker, b"x").unwrap();
+        // Parent is a file, so the write fails.
+        let store = StoredState::new(blocker.join("state.json"), WidgetState::default());
+        store.update(|state| state.visible = true);
+        assert!(store.snapshot().visible);
+    }
+
+    #[test]
+    fn legacy_collapsed_state_without_dock_center() {
+        let restored: WidgetState =
+            serde_json::from_str(r#"{"visible":true,"collapsed":true,"position":{"x":10,"y":20}}"#)
+                .unwrap();
+        assert!(restored.collapsed);
+        assert_eq!(restored.dock_center_y, None);
+        let store = StoredState::new(PathBuf::new(), restored);
+        assert_eq!(store.mode(), WidgetMode::Collapsed);
+        assert_eq!(store.snapshot().dock_center_y, None);
+    }
+
+    #[test]
+    fn area_contains_edges() {
+        let a = area(10, 20, 100, 50);
+        assert!(a.contains(10.0, 20.0));
+        assert!(a.contains(109.9, 69.9));
+        assert!(!a.contains(110.0, 30.0));
+        assert!(!a.contains(50.0, 70.0));
+        assert!(!a.contains(9.9, 30.0));
+        assert!(!a.contains(50.0, 19.9));
+    }
+
+    fn info(bounds: Area) -> MonitorInfo {
+        MonitorInfo {
+            area: bounds,
+            bounds,
+            scale: 1.0,
+        }
+    }
+
+    #[test]
+    fn monitor_pick_breaks_overlap_by_nearest_centre() {
+        // Mixed-DPI: physical bounds overlap on x 1500..2000.
+        let infos = [
+            info(area(0, 0, 2000, 1000)),
+            info(area(1500, 0, 1000, 1000)),
+        ];
+        assert_eq!(pick_monitor_at(&infos, 1200.0, 500.0), Some(0));
+        assert_eq!(pick_monitor_at(&infos, 1900.0, 500.0), Some(1));
+        assert_eq!(pick_monitor_at(&infos, 100.0, 500.0), Some(0));
+        assert_eq!(pick_monitor_at(&infos, 2400.0, 500.0), Some(1));
+        assert_eq!(pick_monitor_at(&infos, 9000.0, 500.0), None);
+    }
+
+    #[test]
+    fn transitions_cover_collapse_peek_expand_restore() {
+        use WidgetMode::*;
+        assert_eq!(transition(Expanded, Expanded), Transition::Resize);
+        assert_eq!(transition(Expanded, Collapsed), Transition::Collapse);
+        assert_eq!(transition(Expanded, Peek), Transition::Ignore);
+        assert_eq!(transition(Collapsed, Peek), Transition::Redock);
+        assert_eq!(transition(Peek, Collapsed), Transition::Redock);
+        assert_eq!(transition(Collapsed, Collapsed), Transition::Redock);
+        assert_eq!(transition(Collapsed, Expanded), Transition::Restore);
+        assert_eq!(transition(Peek, Expanded), Transition::Restore);
+    }
+
+    #[test]
+    fn drag_flag_goes_stale() {
+        let store = StoredState::new(PathBuf::new(), WidgetState::default());
+        assert!(!store.is_dragging());
+        store.mark_dragging();
+        assert!(store.is_dragging());
+        store.clear_dragging();
+        assert!(!store.is_dragging());
+        *store.drag_at.lock().unwrap() =
+            Some(Instant::now() - DRAG_STALE - Duration::from_millis(1));
+        assert!(!store.is_dragging());
     }
 }

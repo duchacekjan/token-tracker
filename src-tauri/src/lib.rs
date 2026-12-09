@@ -105,13 +105,7 @@ fn setup_tray(app: &tauri::AppHandle, background: bool) -> tauri::Result<()> {
         background,
         None::<&str>,
     )?;
-    let settings = MenuItem::with_id(
-        app,
-        "open-settings",
-        "Settings…",
-        true,
-        None::<&str>,
-    )?;
+    let settings = MenuItem::with_id(app, "open-settings", "Settings…", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &widget, &settings, &separator, &quit])?;
@@ -176,6 +170,7 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
                     if window.show().is_ok() {
                         widget_state::set_visible(app, true);
                         let _ = window.emit("widget-shown", ());
+                        widget_state::emit_mode(app);
                     }
                 }
             }
