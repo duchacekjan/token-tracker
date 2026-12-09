@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.0
+
+### Added
+
+- Add token chip artwork for the app and tray icons.
+- Show harness brand icons in the widget, session details, and grouped Settings navigation.
+
+### Changed
+
+- Let users select widget Bar and Donut visualizations with joined preview buttons.
+- Keep existing quota values visible while the widget refreshes after startup.
+
 ## 0.11.0
 
 ### Added
