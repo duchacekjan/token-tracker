@@ -639,10 +639,20 @@ fn apply_docked(window: &WebviewWindow, infos: &[MonitorInfo], logical: (f64, f6
         return;
     };
     let info = infos[index];
-    let size = physical(logical, info.scale);
-    let _ = window.set_size(PhysicalSize::new(size.0, size.1));
+    let requested = physical(logical, info.scale);
+    let _ = window.set_size(PhysicalSize::new(requested.0, requested.1));
+    // The OS may refuse the size: dock with the size the window really has.
+    let size = actual_size(requested, window.outer_size().ok());
     let point = docked_position(clamp_center(center, size, info.area), size, info.area);
     let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
+}
+
+// Size to dock with: what the window reports, else what was requested.
+fn actual_size(requested: (u32, u32), reported: Option<PhysicalSize<u32>>) -> (u32, u32) {
+    match reported {
+        Some(size) if size.width > 0 && size.height > 0 => (size.width, size.height),
+        _ => requested,
+    }
 }
 
 // What a layout request does, given the current and requested mode.
@@ -693,8 +703,11 @@ pub fn widget_layout(
         if let Ok(mut size) = store.expanded_size.lock() {
             *size = logical;
         }
-    } else if let Ok(mut size) = store.collapsed_size.lock() {
-        *size = logical;
+    } else if mode == WidgetMode::Collapsed {
+        // Peek is wider than the tab: it must not overwrite the tab size.
+        if let Ok(mut size) = store.collapsed_size.lock() {
+            *size = logical;
+        }
     }
     match transition(previous, mode) {
         Transition::Ignore => {}
@@ -1280,6 +1293,21 @@ mod tests {
         assert_eq!(physical((30.0, 100.0), 1.5), (45, 150));
         assert_eq!(physical((10.4, 10.5), 1.0), (10, 11));
         assert_eq!(physical((0.0, 0.1), 1.0), (1, 1));
+    }
+
+    #[test]
+    fn docks_tab_flush_right_on_retina() {
+        // 30x62 logical tab at scale 2 on a 2880 px wide work area.
+        let size = physical((30.0, 62.0), 2.0);
+        assert_eq!(size, (60, 124));
+        let a = area(0, 50, 2880, 1700);
+        assert_eq!(docked_position(900, size, a), Point { x: 2820, y: 838 });
+        // A window wider than requested still ends at the right edge.
+        let wide = actual_size(size, Some(PhysicalSize::new(388, 124)));
+        assert_eq!(wide, (388, 124));
+        assert_eq!(docked_position(900, wide, a).x, 2880 - 388);
+        assert_eq!(actual_size(size, None), size);
+        assert_eq!(actual_size(size, Some(PhysicalSize::new(0, 0))), size);
     }
 
     #[test]
