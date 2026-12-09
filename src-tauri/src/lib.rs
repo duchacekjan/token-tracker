@@ -202,7 +202,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             app.manage(quota::AntigravityQuotaState::default());
             app.manage(NavigationRequested(AtomicU8::new(0)));
@@ -285,6 +284,7 @@ pub fn run() {
             take_navigation_request,
             commands::save_settings,
             commands::refresh_pricing,
+            commands::relaunch_after_update,
             commands::get_db_warning,
             quota::get_quota_windows,
             quota::refresh_antigravity_quota,

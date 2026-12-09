@@ -50,7 +50,7 @@ async function mockUpdater(page: Page) {
           });
         }
         if (command === "plugin:updater|install" && w.__installShouldFail) throw "Install error";
-        if (command === "plugin:process|restart" && w.__restartShouldFail) throw "Restart error";
+        if (command === "relaunch_after_update" && w.__restartShouldFail) throw "Restart error";
         if (command === "list_sessions") return [];
         if (command === "get_db_warning") return null;
         if (command === "take_navigation_request") {
@@ -213,7 +213,7 @@ test("download progress disables the update button and deferring restart keeps t
   await expect(prompt).toBeVisible();
   await prompt.getByRole("button", { name: "Restart and install" }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__calls)).toContain("plugin:updater|install");
-  await expect.poll(() => page.evaluate(() => (window as any).__calls)).toContain("plugin:process|restart");
+  await expect.poll(() => page.evaluate(() => (window as any).__calls)).toContain("relaunch_after_update");
   expect((await page.evaluate(() => (window as any).__calls as string[])).filter(c => c === "plugin:updater|download")).toHaveLength(1);
 });
 
@@ -241,7 +241,7 @@ test("installation failure is visible and the downloaded update remains retryabl
   await page.getByRole("dialog", { name: "Update ready" }).getByRole("button", { name: "Restart and install" }).click();
   await expect(page.getByText(/Could not install.*Install error/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Restart and install update 0.7.0" })).toBeEnabled();
-  expect(await page.evaluate(() => (window as any).__calls)).not.toContain("plugin:process|restart");
+  expect(await page.evaluate(() => (window as any).__calls)).not.toContain("relaunch_after_update");
 });
 
 test("restart failure retries relaunch without reinstalling or redownloading", async ({ page }) => {
@@ -256,7 +256,7 @@ test("restart failure retries relaunch without reinstalling or redownloading", a
   await expect(restart).toBeEnabled();
   await page.evaluate(() => { (window as any).__restartShouldFail = false; });
   await restart.click();
-  await expect.poll(() => page.evaluate(() => ((window as any).__calls as string[]).filter(c => c === "plugin:process|restart").length)).toBe(2);
+  await expect.poll(() => page.evaluate(() => ((window as any).__calls as string[]).filter(c => c === "relaunch_after_update").length)).toBe(2);
   const calls = await page.evaluate(() => (window as any).__calls as string[]);
   expect(calls.filter(c => c === "plugin:updater|download")).toHaveLength(1);
   expect(calls.filter(c => c === "plugin:updater|install")).toHaveLength(1);

@@ -10,7 +10,6 @@
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-set-size",
-    "updater:default",
-    "process:allow-restart"
+    "updater:default"
   ]
 }

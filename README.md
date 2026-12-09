@@ -92,6 +92,8 @@ The tray's **Open Dashboard** command opens the Dashboard session list, even if 
 
 The tray's **Settings…** command opens Settings directly. The app menu's **Settings…** command does too. The app menu (not the tray) also has **Check for Updates…**, which opens the dashboard and checks for an update right away.
 
+After an in-app update, the restart command exits the app and then reopens it from a detached helper, so macOS shows a single Dock icon instead of a ghost second one. Other platforms use the standard Tauri restart.
+
 When a harness has both session and weekly quotas, the widget shows them as two halves of one ring with a visible gap between them. A single quota uses a complete ring.
 
 **Collapsed widget**

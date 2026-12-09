@@ -74,3 +74,7 @@ export async function saveCsv(defaultName: string, contents: string): Promise<st
   setTimeout(() => URL.revokeObjectURL(url), 0);
   return defaultName;
 }
+
+/** Tauri: restart the app as a single instance after an update (avoids a ghost Dock tile on macOS). */
+export const relaunchAfterUpdate = (): Promise<void> =>
+  inTauri ? invoke<void>("relaunch_after_update") : Promise.resolve();
