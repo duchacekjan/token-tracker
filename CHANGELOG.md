@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+### Fixed
+
+- Restore Windows builds by making window geometry imports available on all platforms.
+
 ## 1.1.0
 
 ### Added
