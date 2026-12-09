@@ -26,7 +26,5 @@
     pointer-events: none;
   }
   .codex { filter: invert(1); }
-  @media (prefers-color-scheme: dark) {
-    .codex { filter: none; }
-  }
+  :global(:root[data-theme="dark"]) .codex { filter: none; }
 </style>

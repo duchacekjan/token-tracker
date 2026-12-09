@@ -43,7 +43,7 @@ const DARK_PALETTE = [
 const query = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 export function isDark(): boolean {
-  return query().matches;
+  return document.documentElement.dataset.theme === "dark";
 }
 
 export function readTheme(): Theme {
@@ -81,5 +81,6 @@ export function onThemeChange(cb: () => void): () => void {
   const mq = query();
   const handler = () => cb();
   mq.addEventListener("change", handler);
-  return () => mq.removeEventListener("change", handler);
+  window.addEventListener("theme-change", handler);
+  return () => { mq.removeEventListener("change", handler); window.removeEventListener("theme-change", handler); };
 }
