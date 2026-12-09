@@ -385,6 +385,9 @@ fn bundle_path_from_exe(exe: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+#[cfg(any(target_os = "macos", all(test, unix)))]
+const UPDATE_RELAUNCH_SCRIPT: &str = r#"i=0; while /bin/kill -0 "$0" 2>/dev/null; do [ "$i" -lt 600 ] || exit 1; /bin/sleep 0.1; i=$((i+1)); done; /usr/bin/open "$1""#;
+
 /// Relaunch after an in-app update. Tauri's own restart runs `open -n` while the old
 /// process is still alive, which leaves a ghost second Dock tile on macOS. Instead a
 /// detached helper waits for this PID to exit, then opens the bundle as a single instance.
@@ -399,11 +402,10 @@ pub async fn relaunch_after_update(app: tauri::AppHandle) -> Result<(), String> 
             .and_then(|exe| bundle_path_from_exe(&exe));
         if let Some(bundle) = bundle {
             // pid and path are positional args, never interpolated into the script.
-            // Loop is capped at ~10 s (100 x 0.1 s), then opens anyway.
-            let script = r#"i=0; while /bin/kill -0 "$0" 2>/dev/null && [ "$i" -lt 100 ]; do /bin/sleep 0.1; i=$((i+1)); done; /usr/bin/open "$1""#;
+            // Stop after ~60 s if the original process has not exited.
             Command::new("/bin/sh")
                 .arg("-c")
-                .arg(script)
+                .arg(UPDATE_RELAUNCH_SCRIPT)
                 .arg(std::process::id().to_string())
                 .arg(&bundle)
                 .stdin(Stdio::null())
@@ -423,6 +425,33 @@ pub async fn relaunch_after_update(app: tauri::AppHandle) -> Result<(), String> 
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    #[cfg(unix)]
+    #[test]
+    fn update_relaunch_waits_for_process_exit() {
+        use std::process::Command;
+
+        // Exercise the real guard without waiting or opening an app.
+        let script = UPDATE_RELAUNCH_SCRIPT
+            .replace("-lt 600", "-lt 0")
+            .replace("/usr/bin/open \"$1\"", "printf opened");
+        let run = |pid: String| {
+            Command::new("/bin/sh")
+                .arg("-c")
+                .arg(&script)
+                .arg(pid)
+                .output()
+                .unwrap()
+        };
+
+        let alive = run(std::process::id().to_string());
+        assert!(!alive.status.success());
+        assert!(alive.stdout.is_empty());
+
+        let exited = run("999999999".to_string());
+        assert!(exited.status.success());
+        assert_eq!(exited.stdout, b"opened");
+    }
 
     #[test]
     fn bundle_path_inside_app() {

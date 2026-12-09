@@ -92,7 +92,7 @@ The tray's **Open Dashboard** command opens the Dashboard session list, even if 
 
 The tray's **Settings…** command opens Settings directly. The app menu's **Settings…** command does too. The app menu (not the tray) also has **Check for Updates…**, which opens the dashboard and checks for an update right away.
 
-After an in-app update, the restart command exits the app and then reopens it from a detached helper, so macOS shows a single Dock icon instead of a ghost second one. Other platforms use the standard Tauri restart.
+After an in-app update on macOS, a detached helper waits for the old app process to exit before opening the updated app bundle, preventing a second Dock icon. It waits up to 60 seconds and skips the automatic relaunch if the old process is still running. Other platforms use the standard Tauri restart.
 
 When a harness has both session and weekly quotas, the widget shows them as two halves of one ring with a visible gap between them. A single quota uses a complete ring.
 
@@ -281,6 +281,8 @@ The app follows Semantic Versioning. Increment the major version for incompatibl
 Before opening a pull request, the contributor should recommend a version bump with its reason and proposed version, then ask the user to choose that bump or skip it. Wait for the choice. If approved, update all app version locations and applicable lockfile entries, then commit the version change before opening the pull request. If the user explicitly skips the bump, continue with the current version.
 
 The GitHub Actions Release workflow runs on pushes to `main` and manual dispatch. It uses the Tauri app version for the `v<version>` tag. Normal runs build only when no GitHub release exists for that tag. Published and draft releases both count, so an existing release skips the build. Releases triggered by a push to `main` are published. Manual runs retain the **Create the GitHub release as a draft** option, enabled by default for new releases. The manual **Force** option bypasses the existing-release check and builds for that version. When the workflow finds an existing release, it uploads the build assets to that release.
+
+After a new release is published, a `prune` job keeps the 3 newest published, non-prerelease releases and deletes older ones. The release marked as latest is never deleted, even when it falls outside the 3 newest, because the updater reads its `latest.json`. Git tags are kept, and drafts and prereleases are neither counted nor deleted. Builds skipped by the version guard do not prune.
 
 ## CSV export
 

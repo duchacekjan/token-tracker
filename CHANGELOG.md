@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2
+
+### Fixed
+
+- Wait for the previous macOS app process to exit before relaunching after an update, and skip relaunch after 60 seconds if it remains running.
+
 ## 1.1.1
 
 ### Fixed
