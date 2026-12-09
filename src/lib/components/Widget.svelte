@@ -488,7 +488,8 @@
   :global(html.widget-host), :global(html.widget-host body) { background: transparent; overflow: hidden; }
   .host { display: inline-block; position: relative; }
   .host.expanded { padding-left: 10px; }
-  .tab-box { display: inline-block; }
+  /* Tab hugs the right edge even if the window is wider than the tab. */
+  .tab-box { display: flex; justify-content: flex-end; align-items: flex-start; width: 100vw; }
   .widget { position: relative; width: 194px; padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
   .widget.peek { border-radius: 12px 0 0 12px; cursor: pointer; }
   .collapse-pill { position: absolute; z-index: 1; left: 2px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 16px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--surface), white 12%); color: var(--muted); cursor: pointer; transition: width 120ms ease, height 120ms ease, left 120ms ease, color 120ms ease; }
