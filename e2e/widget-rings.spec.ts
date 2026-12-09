@@ -132,7 +132,8 @@ for (const style of ["donut", "progress_bar"] as const) {
           invoke: async (command: string, args: any) => {
             if (command === "get_settings") return { settings: { widgetChartStyle: chartStyle, widgetShowRemaining: false, widgetHarnesses: ["antigravity"] } };
             if (command === "get_quota_windows") return new Promise((resolve) => {
-              w.resolveQuota = () => resolve({ windows: [{ harness: "antigravity", label: "Weekly", usedPercent: 40, resetsAt: null }], authRequired: [], antigravityCliAvailable: true });
+              w.resolveQuota = (usedPercent = 40) => resolve({ windows: [{ harness: "antigravity", label: "Weekly", usedPercent, resetsAt: null }], authRequired: [], antigravityCliAvailable: true });
+              w.quotaRequestCount = (w.quotaRequestCount ?? 0) + 1;
             });
             if (command === "plugin:window|is_visible") return true;
             if (command === "plugin:event|listen") {
@@ -166,15 +167,22 @@ for (const style of ["donut", "progress_bar"] as const) {
       const quota = page.getByRole("progressbar", { name: "Antigravity Weekly used" });
       await expect(quota).toHaveAttribute("aria-valuenow", "40");
       await expect(animated).toHaveCount(0);
+      const fill = style === "donut"
+        ? page.locator("section.antigravity circle.ring-fill")
+        : page.locator("section.antigravity .track .fill");
+      if (style === "donut") await expect(fill).toHaveAttribute("stroke-dasharray", "40 100");
+      else await expect(fill).toHaveCSS("width", "16px");
       await page.evaluate(() => { void (window as any).showWidget(); });
-      await expect(animated).toBeVisible();
-      await expect(quota).toHaveAttribute("aria-valuenow", "40");
-      const refreshing = await sampleMotion();
-      expect(refreshing.count).toBe(1);
-      expect(refreshing.middle).not.toBe(refreshing.start);
-      await page.evaluate(() => (window as any).resolveQuota());
+      await expect.poll(() => page.evaluate(() => (window as any).quotaRequestCount)).toBe(2);
       await expect(animated).toHaveCount(0);
       await expect(quota).toHaveAttribute("aria-valuenow", "40");
+      if (style === "donut") await expect(fill).toHaveAttribute("stroke-dasharray", "40 100");
+      else await expect(fill).toHaveCSS("width", "16px");
+      await page.evaluate(() => (window as any).resolveQuota(75));
+      await expect(animated).toHaveCount(0);
+      await expect(quota).toHaveAttribute("aria-valuenow", "75");
+      if (style === "donut") await expect(fill).toHaveAttribute("stroke-dasharray", "75 100");
+      else await expect(fill).toHaveCSS("width", "30px");
     });
   }
 }
