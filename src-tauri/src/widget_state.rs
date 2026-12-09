@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 #[cfg(target_os = "macos")]
-use tauri::LogicalPosition;
+use tauri::{LogicalPosition, LogicalSize};
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -638,13 +638,26 @@ fn apply_docked(window: &WebviewWindow, infos: &[MonitorInfo], logical: (f64, f6
     let Some(index) = index else {
         return;
     };
-    let info = infos[index];
+    dock_on(window, infos[index], logical, center);
+}
+
+// Size the window logically (the OS applies the scale of the monitor it is on,
+// so a physical size would be scaled by the wrong factor when the window still
+// sits on another monitor), then dock flush right with the size it really has.
+fn dock_on(window: &WebviewWindow, info: MonitorInfo, logical: (f64, f64), center: i32) {
     let requested = physical(logical, info.scale);
-    let _ = window.set_size(PhysicalSize::new(requested.0, requested.1));
-    // The OS may refuse the size: dock with the size the window really has.
+    let _ = window.set_size(LogicalSize::new(logical.0, logical.1));
+    let place = |size: (u32, u32)| {
+        let point = docked_position(clamp_center(center, size, info.area), size, info.area);
+        let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
+    };
     let size = actual_size(requested, window.outer_size().ok());
-    let point = docked_position(clamp_center(center, size, info.area), size, info.area);
-    let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
+    place(size);
+    // Moving may change the window's monitor and so its size: dock again.
+    let moved = actual_size(requested, window.outer_size().ok());
+    if moved != size {
+        place(moved);
+    }
 }
 
 // Size to dock with: what the window reports, else what was requested.
@@ -908,6 +921,14 @@ fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo],
             x: to_i32(rect.x),
             y: to_i32(rect.y),
         };
+        // Size with the target scale first, then map using the actual size.
+        let _ = window.set_size(LogicalSize::new(expanded_size.0, expanded_size.1));
+        let new_size = window
+            .outer_size()
+            .ok()
+            .filter(|s| s.width > 0 && s.height > 0)
+            .map(|s| (i64::from(s.width), i64::from(s.height)))
+            .unwrap_or(new_size);
         let point = map_relative(current, size, from.area, to.area, new_size);
         let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
         // The OS may adjust the spot; store what the window actually got.
@@ -930,13 +951,21 @@ fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo],
             .dock_center_y
             .unwrap_or_else(|| to_i32(rect.y + rect.height / 2));
         let new_center = map_center(center, from.area, to.area);
-        let dock_size = (
-            u32::try_from(new_size.0).unwrap_or(1),
-            u32::try_from(new_size.1).unwrap_or(1),
-        );
-        let new_center = clamp_center(new_center, dock_size, to.area);
-        let point = docked_position(new_center, dock_size, to.area);
-        let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
+        // Size with the target scale, then dock with the size actually applied.
+        let logical = if mode == WidgetMode::Collapsed {
+            store
+                .collapsed_size
+                .lock()
+                .map(|s| *s)
+                .unwrap_or(PLACEHOLDER_COLLAPSED)
+        } else {
+            // Peek: keep the current logical size.
+            (
+                rect.width as f64 / from.scale,
+                rect.height as f64 / from.scale,
+            )
+        };
+        dock_on(window, to, logical, new_center);
         let new_center = window_rect(window)
             .map(|r| to_i32(r.y + r.height / 2))
             .unwrap_or(new_center);
@@ -1065,10 +1094,7 @@ pub fn initialize(
             .or(if areas.is_empty() { None } else { Some(0) });
         if let (Some(index), Some(center)) = (index, state.dock_center_y) {
             let info = infos[index];
-            let size = physical(PLACEHOLDER_COLLAPSED, info.scale);
-            let _ = window.set_size(PhysicalSize::new(size.0, size.1));
-            let point = docked_position(clamp_center(center, size, info.area), size, info.area);
-            let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
+            dock_on(window, info, PLACEHOLDER_COLLAPSED, center);
         }
     } else if let Some(position) = state.position {
         #[cfg(target_os = "macos")]
