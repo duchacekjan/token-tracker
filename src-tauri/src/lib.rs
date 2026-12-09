@@ -183,7 +183,7 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
                     widget_state::ensure_placed(&window);
                     if window.show().is_ok() {
                         widget_state::set_visible(app, true);
-                        let _ = window.emit("widget-shown", ());
+                        let _ = app.emit_to("widget", "widget-shown", ());
                         widget_state::emit_mode(app);
                     }
                 }

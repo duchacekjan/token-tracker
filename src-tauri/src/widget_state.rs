@@ -612,7 +612,7 @@ pub fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> tauri::Re
     {
         ensure_placed(&window);
         window.show()?;
-        let _ = window.emit("widget-shown", ());
+        let _ = app.emit_to("widget", "widget-shown", ());
         emit_mode(app);
     }
     Ok(())
@@ -1081,7 +1081,7 @@ pub fn initialize(
     if background && state.visible {
         ensure_placed(window);
         window.show()?;
-        let _ = window.emit("widget-shown", ());
+        let _ = app.emit_to("widget", "widget-shown", ());
     }
     let saver = app.clone();
     std::thread::spawn(move || loop {
