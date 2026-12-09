@@ -17,6 +17,7 @@
   let saving = $state(false);
   let refreshing = $state(false);
   let pickingDirectory = $state(false);
+  let harnessFoldersExpanded = $state(true);
   let newClaude = $state("");
   let newCodex = $state("");
   let newGemini = $state("");
@@ -171,14 +172,15 @@
         Widget
       </a>
       <div class="harness-group">
-        <div class="harness-group-label" id="harness-folders-label">
+        <button class="harness-group-label" id="harness-folders-label" type="button" aria-expanded={harnessFoldersExpanded} aria-controls="harness-folder-links" onclick={() => (harnessFoldersExpanded = !harnessFoldersExpanded)}>
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
             <path d="M3 7.5h7l2 2H21v8.8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 18.3z" />
             <path d="M3 10h18" />
           </svg>
-          Harnesses folders
-        </div>
-        <ul class="harness-links" aria-labelledby="harness-folders-label">
+          <span>Harnesses folders</span>
+          <span class="disclosure" aria-hidden="true">{harnessFoldersExpanded ? "▾" : "▸"}</span>
+        </button>
+        <ul class="harness-links" id="harness-folder-links" aria-labelledby="harness-folders-label" hidden={!harnessFoldersExpanded}>
           {#each harnesses as harness (harness.id)}
             <li>
               <a href="#settings-{harness.id}-directories">
@@ -319,8 +321,10 @@
   .settings-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 12px; }
   .settings-nav a { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
   .nav-icon { flex: none; width: 16px; height: 16px; }
-  .harness-group-label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; color: var(--muted); }
-  .harness-links { list-style: none; margin: 0; padding: 0 0 0 24px; }
+  .harness-group-label { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; background: transparent; color: var(--muted); text-align: left; }
+  .harness-group-label:hover, .harness-group-label:focus-visible { color: var(--text); background: var(--surface-2); }
+  .disclosure { margin-left: auto; }
+  .harness-links { list-style: none; margin: 0; padding: 0 0 0 12px; }
   .harness-links a { width: 100%; }
   .harness-icon { display: flex; align-items: center; justify-content: center; }
   .harness-icon :global(img) { width: 100%; height: 100%; margin: 0; }
