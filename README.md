@@ -10,7 +10,7 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 - **Dashboard.** Shows charts and a monthly harness summary for its independent date range. Its billing cycle presets filter each harness by its own cycle. See [Charts](#charts).
 - **CSV export.** Writes the filtered sessions, transcripts or turns to a CSV file. See [CSV export](#csv-export).
 - **Session detail.** Shows the token usage of one session, broken down by transcript.
-- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity, and sets an optional billing cycle start date per harness. See **Billing cycle** under [Where logs are read from](#where-logs-are-read-from).
+- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity, and sets an optional billing cycle start date per harness with a calendar date input. See **Billing cycle** under [Where logs are read from](#where-logs-are-read-from).
 - **Pricing refresh.** Downloads current model prices and adds changes to the price history. See [Pricing](#pricing).
 
 ## Harness icons
