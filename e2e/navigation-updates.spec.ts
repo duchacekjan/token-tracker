@@ -137,7 +137,13 @@ test("settings billing cycle start persists and clears", async ({ page }) => {
   await mockUpdater(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
-  await expect(page.getByRole("heading", { name: "Billing cycles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Claude", exact: true })).toBeVisible();
+  const panel = page.locator("#settings-claude + div.section.harness-panel");
+  const cycleHeading = panel.getByRole("heading", { name: "Billing cycle", exact: true });
+  const directoriesHeading = panel.getByRole("heading", { name: "Directories", exact: true });
+  await expect(cycleHeading).toBeVisible();
+  await expect(directoriesHeading).toBeVisible();
+  expect((await cycleHeading.boundingBox())!.y).toBeLessThan((await directoriesHeading.boundingBox())!.y);
   const input = page.getByLabel("Claude billing cycle start");
   const clear = input.locator("..").getByRole("button", { name: "Clear" });
   await expect(input).toHaveValue("");
