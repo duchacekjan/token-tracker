@@ -267,11 +267,11 @@ pub fn run() {
             app.manage(NavigationRequested(AtomicU8::new(0)));
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
             start_update_schedule(app, settings.update_check_interval);
-            apply_background_mode(app.handle(), false)?;
+            #[cfg(target_os = "macos")]
+            apply_background_mode(app.handle(), true)?;
+            #[cfg(not(target_os = "macos"))]
             if let Some(window) = app.get_webview_window("main") {
                 window.set_title(&format!("Token Tracker v{}", app.package_info().version))?;
-                #[cfg(target_os = "macos")]
-                dashboard_placement::restore(&window);
                 window.show()?;
             }
             let cache_dir = app.path().app_cache_dir()?;
@@ -316,6 +316,17 @@ pub fn run() {
                     native_window.collectionBehavior(),
                     supported,
                 ));
+            }
+            #[cfg(target_os = "macos")]
+            {
+                // A widget created as an accessory can follow the active display
+                // into fullscreen Spaces after the dashboard is shown.
+                apply_background_mode(app.handle(), false)?;
+                if let Some(window) = app.get_webview_window("main") {
+                    window.set_title(&format!("Token Tracker v{}", app.package_info().version))?;
+                    dashboard_placement::restore(&window);
+                    window.show()?;
+                }
             }
             widget_state::initialize(app.handle(), &widget, settings.background_mode)?;
             setup_app_menu(app.handle())?;
