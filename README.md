@@ -63,7 +63,7 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 - If `CLAUDE_CONFIG_DIR` is set and not empty, it can hold several comma-separated directories. For each one, the app reads `<dir>/projects`.
 - Otherwise, the app reads `~/.config/claude/projects` and `~/.claude/projects`. On Windows these are `%USERPROFILE%\.config\claude\projects` and `%USERPROFILE%\.claude\projects`.
-- Token data comes from Claude Code session files. A Claude Desktop-only install has no such folder until Claude Code is run. Quota uses a separate credential lookup, described under **Claude sign-in** in the widget section.
+- Token data comes from Claude Code session files, so token usage logs need Claude Code on every OS. A Claude Desktop-only install has no such folder until Claude Code is run. Quota uses a separate credential lookup, described under **Claude sign-in** in the widget section.
 
 **Codex CLI**
 
@@ -84,7 +84,7 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 **Widget visibility**
 
-When **Keep running app in background** is on, a selected harness (Claude or Codex) appears in the floating widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup.
+When **Keep running app in background** is on, a selected harness (Claude or Codex) appears in the floating widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup. In Claude Desktop-only mode (see **Claude sign-in**), it shows **Sign in to Claude Desktop** instead.
 
 On startup, the widget shows a moving bar or ring segment matching its visualization setting until quota data loads. During refresh, it keeps showing the previous usage values and visuals until new data arrives. The startup loading animation continues even when reduced motion is enabled.
 
@@ -123,11 +123,15 @@ The app looks up Claude's OAuth token in this order and uses the first one it fi
 1. The `CLAUDE_CODE_OAUTH_TOKEN` environment variable.
 2. On macOS, the Keychain item `Claude Code-credentials`.
 3. `~/.claude/.credentials.json` (`%USERPROFILE%\.claude\.credentials.json` on Windows), field `claudeAiOauth.accessToken`.
-4. On Windows only, as a last resort, Claude Desktop's token. The app reads the keys `oauth:tokenCacheV2` and then `oauth:tokenCache` from `%APPDATA%\Claude\config.json`. It decrypts them with the key in `%APPDATA%\Claude\Local State` (`os_crypt.encrypted_key`, DPAPI for the current user, AES-256-GCM) and takes the first `accessToken` or `access_token` in the result. Claude Desktop's format is undocumented and may change with a Desktop update. If it does, this fallback finds nothing and Claude quota is not shown. This step runs only when no earlier step supplied a token. It reads only `%APPDATA%\Claude`, so Microsoft Store or MSIX installs of Claude Desktop (data under `%LOCALAPPDATA%\Packages\...`) are not covered.
+4. On macOS and Windows, as a last resort, Claude Desktop's token. The app reads the keys `oauth:tokenCacheV2` and then `oauth:tokenCache` from the Desktop `config.json`: `~/Library/Application Support/Claude/config.json` on macOS, or `%APPDATA%\Claude\config.json` on Windows. On macOS, it decrypts them with the Keychain item `Claude Safe Storage`. The first time, macOS asks you to allow Token Tracker to access that item. On Windows, it decrypts them with the key in `%APPDATA%\Claude\Local State` (`os_crypt.encrypted_key`, DPAPI for the current user, AES-256-GCM). Either way, it takes the first `accessToken` or `access_token` in the result. Claude Desktop's format is undocumented and may change with a Desktop update. If it does, this fallback finds nothing and Claude quota is not shown. This step runs only when no earlier step supplied a token. On Windows, it reads only `%APPDATA%\Claude`, so Microsoft Store or MSIX installs of Claude Desktop (data under `%LOCALAPPDATA%\Packages\...`) are not covered.
 
-On Windows, a Desktop-only install can show Claude quota through step 4. Token usage from session logs still needs Claude Code (see [Where logs are read from](#where-logs-are-read-from)).
+On macOS and Windows, a Desktop-only install can show Claude quota through step 4. Token usage from session logs still needs Claude Code (see [Where logs are read from](#where-logs-are-read-from)).
 
 When Claude's OAuth token needs authentication, the widget shows a **Refresh** button under Claude. It opens a terminal to run `claude auth login` (Terminal on macOS, Command Prompt on Windows). If Claude quota is unavailable for another reason, **Refresh** retries the quota lookup instead. The Desktop token (step 4) comes from Claude Desktop's own cache, and `claude auth login` does not update that cache. If it has expired, open Claude Desktop or sign in with Claude Code to refresh it.
+
+**Claude Desktop only.** The app uses this mode when Claude Desktop is installed but the `claude` CLI cannot be run from a terminal. Claude Desktop is detected from `/Applications/Claude.app`, `~/Applications/Claude.app` or `~/Library/Application Support/Claude/config.json` on macOS, and from `%LOCALAPPDATA%\AnthropicClaude` or `%APPDATA%\Claude\config.json` on Windows. Linux does not detect Claude Desktop, so this mode does not apply there. The CLI is looked up on the `PATH` and common install paths: on macOS and Linux, `~/.local/bin/claude`, `~/.claude/local/claude`, `/opt/homebrew/bin/claude`, `/usr/local/bin/claude`, `~/.npm-global/bin/claude`, and a login shell's `command -v claude`. On Windows, `%USERPROFILE%\.local\bin\claude.exe` and `%APPDATA%\npm\claude.cmd`. The result is cached for about 5 minutes.
+
+In this mode, the widget hides the **Refresh** button, because it runs `claude auth login`, which needs the CLI. It shows **Sign in to Claude Desktop** instead. Settings shows a note: Claude Desktop only, Claude Code CLI not found; quotas use the Claude Desktop sign-in; usage logs need Claude Code.
 
 **Optional Antigravity quota widget**
 
