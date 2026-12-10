@@ -143,10 +143,6 @@ fn show_dashboard(app: &tauri::AppHandle) {
         }
         let _ = window.show();
         let _ = window.unminimize();
-        #[cfg(target_os = "macos")]
-        if restore_placement {
-            dashboard_placement::restore(&window);
-        }
         let _ = window.set_focus();
     }
 }
@@ -231,8 +227,6 @@ pub fn run() {
                 #[cfg(target_os = "macos")]
                 dashboard_placement::restore(&window);
                 window.show()?;
-                #[cfg(target_os = "macos")]
-                dashboard_placement::restore(&window);
             }
             let cache_dir = app.path().app_cache_dir()?;
             let db_path = app.path().app_data_dir()?.join("token-tracker.sqlite");
