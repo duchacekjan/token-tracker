@@ -305,6 +305,20 @@ pub fn find_files(dirs: &[PathBuf], exts: &[&str]) -> Vec<PathBuf> {
     files
 }
 
+/// Exactly `YYYY-MM-DD` (10 bytes, ASCII digits, dashes at 4 and 7) and a valid calendar date.
+fn is_strict_cycle_date(d: &str) -> bool {
+    let b = d.as_bytes();
+    b.len() == 10
+        && b.iter().enumerate().all(|(i, c)| {
+            if i == 4 || i == 7 {
+                *c == b'-'
+            } else {
+                c.is_ascii_digit()
+            }
+        })
+        && NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()
+}
+
 pub fn load_settings(config_dir: &Path) -> Settings {
     std::fs::read_to_string(config_dir.join("settings.json"))
         .ok()
@@ -351,9 +365,7 @@ pub fn load_settings(config_dir: &Path) -> Settings {
                     match raw.as_object_mut() {
                         Some(starts) => starts.retain(|key, v| {
                             ["claude", "codex", "gemini", "antigravity"].contains(&key.as_str())
-                                && v.as_str().is_some_and(|d| {
-                                    NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()
-                                })
+                                && v.as_str().is_some_and(is_strict_cycle_date)
                         }),
                         None => {
                             settings.remove("billingCycleStarts");
@@ -777,6 +789,22 @@ mod tests {
         );
         assert!(s.background_mode);
         assert_eq!(s.extra_claude_dirs, vec!["/a".to_string()]);
+    }
+
+    #[test]
+    fn billing_cycle_starts_requires_strict_shape() {
+        let t = tempdir().unwrap();
+        fs::write(
+            t.path().join("settings.json"),
+            r#"{"extraClaudeDirs":[],"extraCodexDirs":[],"billingCycleStarts":{"claude":"2026-3-5","codex":"2026-03-05"}}"#,
+        )
+        .unwrap();
+        let s = load_settings(t.path());
+        assert_eq!(s.billing_cycle_starts.claude, None);
+        assert_eq!(
+            s.billing_cycle_starts.codex,
+            NaiveDate::from_ymd_opt(2026, 3, 5)
+        );
     }
 
     #[test]

@@ -93,6 +93,7 @@
 
   function setCycleStart(id: Source, value: string) {
     if (!view) return;
+    if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
     const next = { ...$state.snapshot(view.settings.billingCycleStarts ?? {}) };
     if (value) next[id] = value;
     else delete next[id];
@@ -347,7 +348,7 @@
           <div class="preference">
             <span class="cycle-label"><span class="nav-icon harness-icon"><HarnessIcon source={harness.id} /></span>{harness.name}</span>
             <span class="cycle-controls">
-              <input type="date" aria-label="{harness.name} billing cycle start" disabled={saving} value={view.settings.billingCycleStarts?.[harness.id] ?? ""} onchange={(e) => setCycleStart(harness.id, e.currentTarget.value)} />
+              <input type="date" min="1970-01-01" max="9999-12-31" aria-label="{harness.name} billing cycle start" disabled={saving} value={view.settings.billingCycleStarts?.[harness.id] ?? ""} onchange={(e) => setCycleStart(harness.id, e.currentTarget.value)} />
               <button type="button" disabled={saving || !view.settings.billingCycleStarts?.[harness.id]} onclick={() => setCycleStart(harness.id, "")}>Clear</button>
             </span>
           </div>
