@@ -428,7 +428,7 @@ struct ClaudeCred {
 }
 
 /// Cheap token sources in priority order (env, macOS Keychain CLI creds, `.credentials.json`).
-/// Claude Desktop is added only when none exists; otherwise it is read lazily after a 401.
+/// Claude Desktop is never read here (Keychain prompt); `claude_usage` reads it lazily, cached.
 fn claude_tokens() -> Vec<ClaudeCred> {
     let mut creds = Vec::new();
     if let Ok(token) = std::env::var("CLAUDE_CODE_OAUTH_TOKEN") {
@@ -476,28 +476,16 @@ fn claude_tokens() -> Vec<ClaudeCred> {
             token,
         });
     }
-    if creds.is_empty() {
-        if let Some(cred) = desktop_cred() {
-            creds.push(cred);
-        }
-    }
     let sources: Vec<&str> = creds.iter().map(|c| c.source).collect();
     crate::desktop_token::diag(&format!("token sources={sources:?}"));
     creds
 }
 
 fn desktop_cred() -> Option<ClaudeCred> {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
-    {
-        crate::desktop_token::claude_desktop_token().map(|token| ClaudeCred {
-            source: "desktop",
-            token,
-        })
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    {
-        None
-    }
+    crate::desktop_token::cached_desktop_token().map(|token| ClaudeCred {
+        source: "desktop",
+        token,
+    })
 }
 
 fn claude_windows(value: &Value) -> Vec<QuotaWindow> {
@@ -614,9 +602,12 @@ where
             continue;
         }
         tried.push(cred.token.clone());
-        match call(cred.token).await {
+        match call(cred.token.clone()).await {
             Ok(windows) => return Ok(windows),
             Err(QuotaFailure::AuthRequired) => {
+                if cred.source == "desktop" {
+                    crate::desktop_token::reject_desktop_token(&cred.token);
+                }
                 crate::desktop_token::diag(&format!("usage: source={} status=401", cred.source));
             }
             Err(QuotaFailure::Unavailable) => {
@@ -987,7 +978,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         .map(|p| discovery::load_settings(&p))
         .unwrap_or_default();
     let (_, dirs, _, _) = discovery::effective_dirs(&settings);
-    let Ok(((mut codex, needs_live), creds, antigravity, codex_credentials)) =
+    let Ok(((mut codex, needs_live), creds, antigravity, codex_credentials, desktop_present)) =
         tokio::task::spawn_blocking(move || {
             let antigravity = dirs::home_dir()
                 .map(|home| {
@@ -1006,6 +997,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
                 claude_tokens(),
                 antigravity,
                 codex_credentials,
+                crate::desktop_token::desktop_config_present(),
             )
         })
         .await
@@ -1023,7 +1015,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         manual_antigravity
     };
     let credentials_found: Vec<Source> = [
-        (Source::Claude, !creds.is_empty()),
+        (Source::Claude, !creds.is_empty() || desktop_present),
         (Source::Codex, codex_credentials),
     ]
     .into_iter()

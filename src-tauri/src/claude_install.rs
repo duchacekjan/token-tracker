@@ -1,11 +1,12 @@
 //! Detect how Claude is installed: `claude` CLI callable from a terminal, Claude Desktop app, or both.
 //! "Desktop only" means `claude auth login` is impossible, so the UI must not offer it.
 
+#[cfg(unix)]
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -35,15 +36,18 @@ impl ClaudeInstall {
 static CACHE: Mutex<Option<(Instant, ClaudeInstall)>> = Mutex::new(None);
 
 /// Cached (5 min) detection. Blocking: may spawn a login shell.
+/// The lock is not held while detecting (may spawn a login shell); concurrent misses may detect twice.
 pub fn detect_cached() -> ClaudeInstall {
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, install)) = *cache {
-        if at.elapsed() < CACHE_TTL {
-            return install;
+    {
+        let cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, install)) = *cache {
+            if at.elapsed() < CACHE_TTL {
+                return install;
+            }
         }
     }
     let install = detect();
-    *cache = Some((Instant::now(), install));
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), install));
     install
 }
 
@@ -171,7 +175,10 @@ pub(crate) fn desktop_markers(
             let mut markers = vec![PathBuf::from("/Applications/Claude.app")];
             if let Some(home) = home {
                 markers.push(home.join("Applications/Claude.app"));
-                markers.push(home.join("Library/Application Support/Claude/config.json"));
+                markers.push(
+                    home.join(crate::desktop_token::MAC_CLAUDE_DIR)
+                        .join("config.json"),
+                );
             }
             markers
         }
@@ -262,7 +269,17 @@ fn lookup_via_shell(_os: Os) -> Option<PathBuf> {
     let mut command = Command::new("where");
     command.arg("claude").creation_flags(CREATE_NO_WINDOW);
     let stdout = run_with_timeout(command, Duration::from_secs(3))?;
-    path_from_lookup_output(&stdout, is_executable)
+    // `where` also searches the current directory; a stray claude.exe there is not an install.
+    let cwd = std::env::current_dir().ok();
+    path_from_lookup_output(&stdout, |path| {
+        is_executable(path) && !is_in_dir(path, cwd.as_deref())
+    })
+}
+
+/// True when `path` sits directly inside `dir`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_in_dir(path: &Path, dir: Option<&Path>) -> bool {
+    matches!((path.parent(), dir), (Some(parent), Some(dir)) if parent == dir)
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -270,40 +287,94 @@ fn lookup_via_shell(_os: Os) -> Option<PathBuf> {
     None
 }
 
-/// Run a command, return stdout of a successful exit, kill it on timeout. stdin/stderr are dropped.
+/// Run a command, return stdout (lossy UTF-8) of a successful exit. See `run_capture`.
 #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
-fn run_with_timeout(mut command: Command, timeout: Duration) -> Option<String> {
-    let mut child = command
+fn run_with_timeout(command: Command, timeout: Duration) -> Option<String> {
+    run_capture(command, timeout).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// After the child exits, how long to keep draining stdout if something else still holds the pipe.
+const DRAIN_GRACE: Duration = Duration::from_millis(200);
+
+/// Run a command, return raw stdout of a successful exit. stdin/stderr are dropped.
+/// Always bounded by `timeout`: on timeout the child (on unix its whole process group, so daemons a
+/// shell rc file started die too) is killed and reaped. A daemon holding the pipe cannot hang us.
+#[cfg_attr(not(any(unix, windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn run_capture(mut command: Command, timeout: Duration) -> Option<Vec<u8>> {
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut out = String::new();
-        let mut bytes = Vec::new();
-        let _ = stdout.read_to_end(&mut bytes);
-        out.push_str(&String::from_utf8_lossy(&bytes));
-        out
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    let mut child = command.spawn().ok()?;
+    let Some(mut stdout) = child.stdout.take() else {
+        kill_tree(&mut child);
+        return None;
+    };
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = stdout.read(&mut buf) {
+            if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
     });
     let deadline = Instant::now() + timeout;
+    let mut out = Vec::new();
+    let mut status = None;
+    let mut limit = deadline;
+    let mut eof = false;
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let out = reader.join().ok()?;
-                return status.success().then_some(out);
+        if status.is_none() {
+            match child.try_wait() {
+                Ok(Some(s)) => {
+                    status = Some(s);
+                    limit = limit.min(Instant::now() + DRAIN_GRACE);
+                }
+                Ok(None) => {}
+                Err(_) => break,
             }
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
+        }
+        let now = Instant::now();
+        if now >= limit || (eof && status.is_some()) {
+            break;
+        }
+        let step = (limit - now).min(Duration::from_millis(25));
+        if eof {
+            std::thread::sleep(step);
+            continue;
+        }
+        match rx.recv_timeout(step) {
+            Ok(chunk) => out.extend_from_slice(&chunk),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => eof = true,
+        }
+    }
+    let ok = status.is_some_and(|s| s.success());
+    if status.is_none() || !eof {
+        kill_tree(&mut child);
+    }
+    ok.then_some(out)
+}
+
+/// Kill the child (and on unix its process group) and reap it.
+fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    {
+        if let Ok(pgid) = i32::try_from(child.id()) {
+            // SAFETY: plain signal syscall; the child was spawned as leader of its own group.
+            unsafe {
+                libc::kill(-pgid, libc::SIGKILL);
             }
         }
     }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[cfg(test)]
@@ -462,5 +533,39 @@ mod tests {
         let started = Instant::now();
         assert_eq!(run_with_timeout(slow, Duration::from_millis(200)), None);
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_not_hung_by_daemon_holding_stdout() {
+        // Shell exits at once but a background child keeps stdout open for 30s.
+        let mut daemon = Command::new("/bin/sh");
+        daemon.args(["-c", "sleep 30 & echo hi"]);
+        let started = Instant::now();
+        let out = run_with_timeout(daemon, Duration::from_secs(5));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert_eq!(out.as_deref(), Some("hi\n"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_kills_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("alive");
+        let script = format!("(sleep 1; touch {}) & sleep 30", marker.display());
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", &script]);
+        assert_eq!(run_with_timeout(cmd, Duration::from_millis(200)), None);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!marker.exists(), "grandchild survived the group kill");
+    }
+
+    #[test]
+    fn ignores_lookup_hits_in_cwd() {
+        let dir = p("/work");
+        assert!(is_in_dir(&p("/work/claude.exe"), Some(&dir)));
+        assert!(!is_in_dir(&p("/work/sub/claude.exe"), Some(&dir)));
+        assert!(!is_in_dir(&p("/bin/claude.exe"), Some(&dir)));
+        assert!(!is_in_dir(&p("/work/claude.exe"), None));
     }
 }

@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 use zeroize::Zeroizing;
 
 const V10: &[u8] = b"v10";
@@ -330,6 +331,148 @@ pub(crate) fn windows_claude_dirs() -> Vec<PathBuf> {
     claude_data_dirs(appdata.as_deref(), local.as_deref(), &packages)
 }
 
+/// `Application Support` subpath of the Claude Desktop data dir, relative to the home dir (macOS).
+pub(crate) const MAC_CLAUDE_DIR: &str = "Library/Application Support/Claude";
+
+/// Result of one platform read of the Desktop token.
+enum Read {
+    Done(Option<String>),
+    /// Another read (a pending Keychain dialog) is in flight; nothing learned, do not cache.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Busy,
+}
+
+/// Candidate Claude Desktop `config.json` files for this platform.
+fn config_paths() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        windows_claude_dirs()
+            .into_iter()
+            .map(|d| d.join("config.json"))
+            .collect()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        dirs::home_dir()
+            .map(|h| vec![h.join(MAC_CLAUDE_DIR).join("config.json")])
+            .unwrap_or_default()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Vec::new()
+    }
+}
+
+/// Cheap check (no decrypt, no Keychain) that Claude Desktop left a `config.json`.
+pub(crate) fn desktop_config_present() -> bool {
+    config_paths().iter().any(|p| p.exists())
+}
+
+/// Candidate config files with their mtimes; Desktop rewrites `config.json` when it refreshes the token.
+pub(crate) type Fingerprint = Vec<(PathBuf, Option<SystemTime>)>;
+
+fn config_fingerprint() -> Fingerprint {
+    config_paths()
+        .into_iter()
+        .map(|p| {
+            let mtime = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
+            (p, mtime)
+        })
+        .collect()
+}
+
+/// How long a failed read (Keychain denied, no token) is not retried while the files are unchanged.
+const NEGATIVE_TTL: Duration = Duration::from_secs(10 * 60);
+
+struct CacheEntry {
+    fingerprint: Fingerprint,
+    at: Instant,
+    token: Option<String>,
+    rejected: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Cached {
+    Miss,
+    Hit(Option<String>),
+}
+
+/// Memo of the last Desktop token read. Pure: clock and file stamps are injected.
+pub(crate) struct TokenCache {
+    entry: Option<CacheEntry>,
+}
+
+impl TokenCache {
+    pub(crate) const fn new() -> Self {
+        Self { entry: None }
+    }
+
+    /// Positive token: valid until the fingerprint changes. Rejected token: none until it changes.
+    /// Negative result: none until the fingerprint changes or `NEGATIVE_TTL` passes.
+    pub(crate) fn lookup(&self, fingerprint: &Fingerprint, now: Instant) -> Cached {
+        let Some(entry) = self
+            .entry
+            .as_ref()
+            .filter(|e| &e.fingerprint == fingerprint)
+        else {
+            return Cached::Miss;
+        };
+        match (&entry.token, entry.rejected) {
+            (Some(_), true) => Cached::Hit(None),
+            (Some(token), false) => Cached::Hit(Some(token.clone())),
+            (None, _) if now.saturating_duration_since(entry.at) < NEGATIVE_TTL => {
+                Cached::Hit(None)
+            }
+            (None, _) => Cached::Miss,
+        }
+    }
+
+    pub(crate) fn store(&mut self, fingerprint: Fingerprint, now: Instant, token: Option<String>) {
+        self.entry = Some(CacheEntry {
+            fingerprint,
+            at: now,
+            token,
+            rejected: false,
+        });
+    }
+
+    /// The API refused this token (401): stop reusing it until the fingerprint changes.
+    pub(crate) fn reject(&mut self, token: &str) {
+        if let Some(entry) = self.entry.as_mut() {
+            if entry.token.as_deref() == Some(token) {
+                entry.rejected = true;
+            }
+        }
+    }
+}
+
+static TOKEN_CACHE: Mutex<TokenCache> = Mutex::new(TokenCache::new());
+
+fn token_cache() -> std::sync::MutexGuard<'static, TokenCache> {
+    TOKEN_CACHE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Claude Desktop token, memoized per `config.json` mtime so the Keychain / DPAPI is not hit every poll.
+/// The lock is not held during the (possibly slow) read.
+pub(crate) fn cached_desktop_token() -> Option<String> {
+    let fingerprint = config_fingerprint();
+    if let Cached::Hit(token) = token_cache().lookup(&fingerprint, Instant::now()) {
+        return token;
+    }
+    match read_desktop_token() {
+        Read::Busy => None,
+        Read::Done(token) => {
+            token_cache().store(fingerprint, Instant::now(), token.clone());
+            token
+        }
+    }
+}
+
+/// Mark the cached Desktop token as refused by the API.
+pub(crate) fn reject_desktop_token(token: &str) {
+    token_cache().reject(token);
+}
+
 const LOG_CAP_BYTES: u64 = 256 * 1024;
 const LOG_DIR_ID: &str = "com.duchacekjan.tokentracker";
 
@@ -450,12 +593,12 @@ fn dpapi_unprotect(data: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn claude_desktop_token() -> Option<String> {
+fn read_desktop_token() -> Read {
     let dirs = windows_claude_dirs();
     if dirs.is_empty() {
         diag("desktop: no candidate data dirs (APPDATA unset)");
     }
-    dirs.iter().find_map(|dir| token_from_dir(dir))
+    Read::Done(dirs.iter().find_map(|dir| token_from_dir(dir)))
 }
 
 #[cfg(target_os = "windows")]
@@ -484,34 +627,92 @@ fn token_from_dir(dir: &Path) -> Option<String> {
     scan.token
 }
 
+/// Longest wait for the user to answer the macOS Keychain dialog.
 #[cfg(target_os = "macos")]
-pub(crate) fn claude_desktop_token() -> Option<String> {
-    let Some(config) = dirs::home_dir().and_then(|h| {
-        std::fs::read_to_string(h.join("Library/Application Support/Claude/config.json")).ok()
-    }) else {
-        diag("desktop: config=missing");
-        return None;
+const KEYCHAIN_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Single in-flight guard: a pending Keychain dialog must not get a second one from a concurrent poll.
+#[cfg(target_os = "macos")]
+static KEYCHAIN_READING: Mutex<()> = Mutex::new(());
+
+#[cfg(target_os = "macos")]
+fn read_desktop_token() -> Read {
+    let _guard = match KEYCHAIN_READING.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            diag("desktop: keychain read already in flight, skipped");
+            return Read::Busy;
+        }
     };
-    let Some(output) = std::process::Command::new("security")
-        .args(["find-generic-password", "-s", "Claude Safe Storage", "-w"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
+    let Some(config) = dirs::home_dir()
+        .and_then(|h| std::fs::read_to_string(h.join(MAC_CLAUDE_DIR).join("config.json")).ok())
     else {
-        diag("desktop: keychain Claude Safe Storage unavailable");
-        return None;
+        diag("desktop: config=missing");
+        return Read::Done(None);
     };
-    let password = Zeroizing::new(output.stdout);
+    let mut command = std::process::Command::new("security");
+    command.args(["find-generic-password", "-s", "Claude Safe Storage", "-w"]);
+    let Some(stdout) = crate::claude_install::run_capture(command, KEYCHAIN_TIMEOUT) else {
+        diag("desktop: keychain Claude Safe Storage unavailable");
+        return Read::Done(None);
+    };
+    let password = Zeroizing::new(stdout);
     let key = Zeroizing::new(mac_key_from_password(password.trim_ascii()));
     let scan = scan_config(&config, |blob| decrypt_v10_cbc(&*key, blob));
     diag_notes("desktop", &scan.notes);
-    scan.token
+    Read::Done(scan.token)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn read_desktop_token() -> Read {
+    Read::Done(None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn cache_logic() {
+        let t0 = Instant::now();
+        let fp = |m: u64| -> Fingerprint {
+            vec![(
+                PathBuf::from("/c/config.json"),
+                Some(SystemTime::UNIX_EPOCH + Duration::from_secs(m)),
+            )]
+        };
+        let mut cache = TokenCache::new();
+        assert_eq!(cache.lookup(&fp(1), t0), Cached::Miss);
+
+        // Negative result (Keychain denied): no retry until TTL or mtime change.
+        cache.store(fp(1), t0, None);
+        assert_eq!(
+            cache.lookup(&fp(1), t0 + Duration::from_secs(599)),
+            Cached::Hit(None)
+        );
+        assert_eq!(cache.lookup(&fp(1), t0 + NEGATIVE_TTL), Cached::Miss);
+        assert_eq!(cache.lookup(&fp(2), t0), Cached::Miss);
+
+        // Positive token: kept regardless of age until mtime changes.
+        cache.store(fp(1), t0, Some("tok".into()));
+        let late = t0 + Duration::from_secs(86_400);
+        assert_eq!(cache.lookup(&fp(1), late), Cached::Hit(Some("tok".into())));
+        assert_eq!(cache.lookup(&fp(2), late), Cached::Miss);
+
+        // Rejected (401): not reused until mtime changes; other tokens do not match.
+        cache.reject("other");
+        assert_eq!(cache.lookup(&fp(1), t0), Cached::Hit(Some("tok".into())));
+        cache.reject("tok");
+        assert_eq!(cache.lookup(&fp(1), late), Cached::Hit(None));
+        assert_eq!(cache.lookup(&fp(2), late), Cached::Miss);
+
+        // Missing file stamp is a stable fingerprint too.
+        let none: Fingerprint = vec![(PathBuf::from("/c/config.json"), None)];
+        cache.store(none.clone(), t0, None);
+        assert_eq!(cache.lookup(&none, t0), Cached::Hit(None));
+    }
 
     const KEY: [u8; 32] = [7; 32];
 
