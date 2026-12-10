@@ -422,10 +422,21 @@ fn credential_json(path: &Path) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
-fn claude_token() -> Option<String> {
+struct ClaudeCred {
+    source: &'static str,
+    token: String,
+}
+
+/// Cheap token sources in priority order (env, macOS Keychain CLI creds, `.credentials.json`).
+/// Claude Desktop is added only when none exists; otherwise it is read lazily after a 401.
+fn claude_tokens() -> Vec<ClaudeCred> {
+    let mut creds = Vec::new();
     if let Ok(token) = std::env::var("CLAUDE_CODE_OAUTH_TOKEN") {
         if !token.is_empty() {
-            return Some(token);
+            creds.push(ClaudeCred {
+                source: "env",
+                token,
+            });
         }
     }
     #[cfg(target_os = "macos")]
@@ -441,8 +452,14 @@ fn claude_token() -> Option<String> {
             .ok();
         if let Some(output) = output.filter(|o| o.status.success()) {
             if let Ok(value) = serde_json::from_slice::<Value>(&output.stdout) {
-                if let Some(token) = value["claudeAiOauth"]["accessToken"].as_str() {
-                    return Some(token.to_string());
+                if let Some(token) = value["claudeAiOauth"]["accessToken"]
+                    .as_str()
+                    .filter(|t| !t.is_empty())
+                {
+                    creds.push(ClaudeCred {
+                        source: "keychain",
+                        token: token.to_string(),
+                    });
                 }
             }
         }
@@ -450,13 +467,37 @@ fn claude_token() -> Option<String> {
     let from_file = dirs::home_dir().and_then(|home| {
         credential_json(&home.join(".claude/.credentials.json"))?["claudeAiOauth"]["accessToken"]
             .as_str()
+            .filter(|t| !t.is_empty())
             .map(str::to_string)
     });
+    if let Some(token) = from_file {
+        creds.push(ClaudeCred {
+            source: "credentials_file",
+            token,
+        });
+    }
+    if creds.is_empty() {
+        if let Some(cred) = desktop_cred() {
+            creds.push(cred);
+        }
+    }
+    let sources: Vec<&str> = creds.iter().map(|c| c.source).collect();
+    crate::desktop_token::diag(&format!("token sources={sources:?}"));
+    creds
+}
+
+fn desktop_cred() -> Option<ClaudeCred> {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
-    let token = from_file.or_else(crate::desktop_token::claude_desktop_token);
+    {
+        crate::desktop_token::claude_desktop_token().map(|token| ClaudeCred {
+            source: "desktop",
+            token,
+        })
+    }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let token = from_file;
-    token
+    {
+        None
+    }
 }
 
 fn claude_windows(value: &Value) -> Vec<QuotaWindow> {
@@ -534,11 +575,66 @@ fn claude_windows(value: &Value) -> Vec<QuotaWindow> {
 
 async fn claude_usage(
     client: &reqwest::Client,
-    token: Option<String>,
+    creds: Vec<ClaudeCred>,
 ) -> Result<Vec<QuotaWindow>, QuotaFailure> {
-    let token = token
-        .filter(|token| !token.is_empty())
-        .ok_or(QuotaFailure::AuthRequired)?;
+    let desktop = async {
+        tokio::task::spawn_blocking(desktop_cred)
+            .await
+            .ok()
+            .flatten()
+    };
+    first_authorized(creds, desktop, |token| claude_usage_call(client, token)).await
+}
+
+/// Try each credential until one is not rejected with 401. Claude Desktop (`desktop`, lazy) is tried
+/// last unless already in `creds`. Only reports `AuthRequired` when every source got a 401 or none exist.
+async fn first_authorized<Fut>(
+    mut creds: Vec<ClaudeCred>,
+    desktop: impl std::future::Future<Output = Option<ClaudeCred>>,
+    mut call: impl FnMut(String) -> Fut,
+) -> Result<Vec<QuotaWindow>, QuotaFailure>
+where
+    Fut: std::future::Future<Output = Result<Vec<QuotaWindow>, QuotaFailure>>,
+{
+    let mut tried: Vec<String> = Vec::new();
+    let mut desktop = Some(desktop);
+    loop {
+        let cred = if creds.is_empty() {
+            match desktop.take() {
+                Some(fetch) => match fetch.await {
+                    Some(cred) => cred,
+                    None => break,
+                },
+                None => break,
+            }
+        } else {
+            creds.remove(0)
+        };
+        if cred.token.is_empty() || tried.contains(&cred.token) {
+            continue;
+        }
+        tried.push(cred.token.clone());
+        match call(cred.token).await {
+            Ok(windows) => return Ok(windows),
+            Err(QuotaFailure::AuthRequired) => {
+                crate::desktop_token::diag(&format!("usage: source={} status=401", cred.source));
+            }
+            Err(QuotaFailure::Unavailable) => {
+                crate::desktop_token::diag(&format!(
+                    "usage: source={} status=unavailable",
+                    cred.source
+                ));
+                return Err(QuotaFailure::Unavailable);
+            }
+        }
+    }
+    Err(QuotaFailure::AuthRequired)
+}
+
+async fn claude_usage_call(
+    client: &reqwest::Client,
+    token: String,
+) -> Result<Vec<QuotaWindow>, QuotaFailure> {
     let response = client
         .get("https://api.anthropic.com/api/oauth/usage")
         .bearer_auth(token)
@@ -891,7 +987,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         .map(|p| discovery::load_settings(&p))
         .unwrap_or_default();
     let (_, dirs, _, _) = discovery::effective_dirs(&settings);
-    let Ok(((mut codex, needs_live), token, antigravity, codex_credentials)) =
+    let Ok(((mut codex, needs_live), creds, antigravity, codex_credentials)) =
         tokio::task::spawn_blocking(move || {
             let antigravity = dirs::home_dir()
                 .map(|home| {
@@ -907,7 +1003,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
             });
             (
                 local_codex(&dirs),
-                claude_token(),
+                claude_tokens(),
                 antigravity,
                 codex_credentials,
             )
@@ -927,10 +1023,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         manual_antigravity
     };
     let credentials_found: Vec<Source> = [
-        (
-            Source::Claude,
-            token.as_deref().is_some_and(|t| !t.is_empty()),
-        ),
+        (Source::Claude, !creds.is_empty()),
         (Source::Codex, codex_credentials),
     ]
     .into_iter()
@@ -951,7 +1044,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         response.credentials_found = credentials_found;
         return response;
     };
-    let claude = claude_usage(&client, token).await;
+    let claude = claude_usage(&client, creds).await;
     let mut codex_error = None;
     if needs_live {
         match codex_usage(&client).await {
@@ -1295,5 +1388,76 @@ mod tests {
             run_agy(&executable, &["-p", "/usage", "--output-format", "json"]).unwrap(),
             b"-p\n/usage\n--output-format\njson\n"
         );
+    }
+
+    fn cred(source: &'static str, token: &str) -> ClaudeCred {
+        ClaudeCred {
+            source,
+            token: token.to_string(),
+        }
+    }
+
+    fn run_sources(
+        creds: Vec<ClaudeCred>,
+        desktop: Option<ClaudeCred>,
+        ok_token: &str,
+    ) -> (Result<Vec<QuotaWindow>, QuotaFailure>, Vec<String>) {
+        let calls = std::cell::RefCell::new(Vec::new());
+        let result = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(first_authorized(creds, async { desktop }, |token| {
+                calls.borrow_mut().push(token.clone());
+                let ok = token == ok_token;
+                async move {
+                    if ok {
+                        Ok(Vec::new())
+                    } else if token == "net" {
+                        Err(QuotaFailure::Unavailable)
+                    } else {
+                        Err(QuotaFailure::AuthRequired)
+                    }
+                }
+            }));
+        (result, calls.into_inner())
+    }
+
+    #[test]
+    fn first_token_works_no_fallback() {
+        let (r, calls) = run_sources(vec![cred("env", "a")], Some(cred("desktop", "d")), "a");
+        assert!(r.is_ok());
+        assert_eq!(calls, ["a"]);
+    }
+
+    #[test]
+    fn falls_back_on_401_to_next_then_desktop() {
+        let (r, calls) = run_sources(
+            vec![cred("env", "a"), cred("file", "b")],
+            Some(cred("desktop", "d")),
+            "d",
+        );
+        assert!(r.is_ok());
+        assert_eq!(calls, ["a", "b", "d"]);
+    }
+
+    #[test]
+    fn all_401_is_auth_required_and_dupes_skipped() {
+        let (r, calls) = run_sources(
+            vec![cred("env", "a"), cred("file", "a")],
+            Some(cred("desktop", "a")),
+            "zzz",
+        );
+        assert!(matches!(r, Err(QuotaFailure::AuthRequired)));
+        assert_eq!(calls, ["a"]);
+        let (r, calls) = run_sources(Vec::new(), None, "x");
+        assert!(matches!(r, Err(QuotaFailure::AuthRequired)));
+        assert!(calls.is_empty());
+    }
+
+    #[test]
+    fn network_error_stops_fallback() {
+        let (r, calls) = run_sources(vec![cred("env", "net")], Some(cred("desktop", "d")), "d");
+        assert!(matches!(r, Err(QuotaFailure::Unavailable)));
+        assert_eq!(calls, ["net"]);
     }
 }

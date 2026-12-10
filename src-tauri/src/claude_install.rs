@@ -163,8 +163,8 @@ pub(crate) fn path_from_lookup_output(
 pub(crate) fn desktop_markers(
     os: Os,
     home: Option<&Path>,
-    appdata: Option<&Path>,
     localappdata: Option<&Path>,
+    windows_data_dirs: &[PathBuf],
 ) -> Vec<PathBuf> {
     match os {
         Os::Mac => {
@@ -180,9 +180,7 @@ pub(crate) fn desktop_markers(
             if let Some(local) = localappdata {
                 markers.push(local.join("AnthropicClaude"));
             }
-            if let Some(appdata) = appdata {
-                markers.push(appdata.join("Claude/config.json"));
-            }
+            markers.extend(windows_data_dirs.iter().map(|d| d.join("config.json")));
             markers
         }
         Os::Other => Vec::new(),
@@ -216,16 +214,15 @@ fn env_path(name: &str) -> Option<PathBuf> {
 fn desktop_installed() -> bool {
     let os = Os::current();
     let home = dirs::home_dir();
-    let appdata = env_path("APPDATA");
     let localappdata = env_path("LOCALAPPDATA");
-    desktop_markers(
-        os,
-        home.as_deref(),
-        appdata.as_deref(),
-        localappdata.as_deref(),
-    )
-    .iter()
-    .any(|path| path.exists())
+    let data_dirs = if os == Os::Windows {
+        crate::desktop_token::windows_claude_dirs()
+    } else {
+        Vec::new()
+    };
+    desktop_markers(os, home.as_deref(), localappdata.as_deref(), &data_dirs)
+        .iter()
+        .any(|path| path.exists())
 }
 
 fn cli_available() -> bool {
@@ -415,7 +412,7 @@ mod tests {
     #[test]
     fn desktop_markers_per_os() {
         assert_eq!(
-            desktop_markers(Os::Mac, Some(&p("/h")), None, None),
+            desktop_markers(Os::Mac, Some(&p("/h")), None, &[]),
             vec![
                 p("/Applications/Claude.app"),
                 p("/h/Applications/Claude.app"),
@@ -423,10 +420,22 @@ mod tests {
             ]
         );
         assert_eq!(
-            desktop_markers(Os::Windows, None, Some(&p("/r")), Some(&p("/l"))),
-            vec![p("/l/AnthropicClaude"), p("/r/Claude/config.json")]
+            desktop_markers(
+                Os::Windows,
+                None,
+                Some(&p("/l")),
+                &[
+                    p("/r/Claude"),
+                    p("/l/Packages/Claude_x/LocalCache/Roaming/Claude")
+                ]
+            ),
+            vec![
+                p("/l/AnthropicClaude"),
+                p("/r/Claude/config.json"),
+                p("/l/Packages/Claude_x/LocalCache/Roaming/Claude/config.json"),
+            ]
         );
-        assert!(desktop_markers(Os::Other, Some(&p("/h")), None, None).is_empty());
+        assert!(desktop_markers(Os::Other, Some(&p("/h")), None, &[]).is_empty());
     }
 
     #[cfg(unix)]
