@@ -93,27 +93,62 @@ test("monthly overview formats token units and treats unpriced costs as zero", a
   }
 });
 
-test("dashboard shows cumulative tokens and cost with dashed forecasts", async ({ page }) => {
-  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
-  await page.goto("/");
+async function cumulativeOption(page: Page) {
   await expect(page.getByRole("heading", { name: /over time/i })).toBeVisible();
   const chart = page.locator(".chart").first();
   await expect(chart.locator("canvas")).toBeVisible();
-  const option = await chart.evaluate(async (element) => {
+  return chart.evaluate(async (element) => {
     const { echarts } = await import("../src/lib/charts/echarts");
     const value = echarts.getInstanceByDom(element as HTMLDivElement)!.getOption() as any;
     return {
       series: value.series.map((series: any) => ({ name: series.name, type: series.type, lineStyle: series.lineStyle.type, data: series.data })),
-      dates: value.xAxis[0].data,
+      dates: value.xAxis[0].data as string[],
     };
   });
+}
+
+test("dashboard shows cumulative tokens and cost with dashed forecasts", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Date range" }).click();
+  await page.getByRole("dialog", { name: "Choose date range" }).getByRole("button", { name: "This month", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Date range" })).toContainText("This month");
+  await expect.poll(async () => (await cumulativeOption(page)).dates.at(-1)).toBe("2026-12-31");
+  const option = await cumulativeOption(page);
   expect(option.series.map((series: any) => [series.name, series.type, series.lineStyle])).toEqual([
     ["Tokens", "line", "solid"], ["Tokens", "line", "dashed"],
     ["Cost (USD)", "line", "solid"], ["Cost (USD)", "line", "dashed"],
   ]);
-  expect(option.dates.at(-1)).toBe("2026-12-31");
   expect(option.series[1].data.at(-1)).toBeGreaterThan(0);
   expect(option.series[3].data.at(-1)).toBeGreaterThan(0);
+});
+
+test("dashboard defaults to this billing cycle with a Day axis and no bucket selector", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Date range" })).toContainText("This billing cycle");
+  await expect(page.getByLabel("Bucket")).toHaveCount(0);
+  const option = await cumulativeOption(page);
+  expect(option.dates[0]).toBe("Day 1");
+  expect(option.dates.every((label) => /^Day \d+$/.test(label))).toBe(true);
+});
+
+test("settings billing cycle start persists and clears", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Billing cycles" })).toBeVisible();
+  const input = page.getByLabel("Claude billing cycle start");
+  const clear = input.locator("..").getByRole("button", { name: "Clear" });
+  await expect(input).toHaveValue("");
+  await expect(clear).toBeDisabled();
+  await input.fill("2026-12-15");
+  await expect.poll(() => page.evaluate(() => (window as any).__settings.billingCycleStarts)).toEqual({ claude: "2026-12-15" });
+  await expect(input).toHaveValue("2026-12-15");
+  await expect(clear).toBeEnabled();
+  await clear.click();
+  await expect(input).toHaveValue("");
+  await expect.poll(() => page.evaluate(() => (window as any).__settings.billingCycleStarts)).toEqual({});
 });
 
 test("pie chart displays shares and token-slice costs", async ({ page }) => {
