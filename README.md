@@ -10,12 +10,12 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 - **Dashboard.** Shows charts and a monthly harness summary for its independent date range. Its billing cycle presets filter each harness by its own cycle. See [Charts](#charts).
 - **CSV export.** Writes the filtered sessions, transcripts or turns to a CSV file. See [CSV export](#csv-export).
 - **Session detail.** Shows the token usage of one session, broken down by transcript.
-- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity, and sets an optional billing cycle start date per harness. See **Billing cycles** under [Where logs are read from](#where-logs-are-read-from).
+- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity, and sets an optional billing cycle start date per harness. See **Billing cycle** under [Where logs are read from](#where-logs-are-read-from).
 - **Pricing refresh.** Downloads current model prices and adds changes to the price history. See [Pricing](#pricing).
 
 ## Harness icons
 
-Settings has a collapsible “Harnesses folders” group with Claude, Codex, Gemini and Antigravity icons. Bundled marks also appear in session detail and floating widget headings. Session-list badges, including expanded transcript rows, keep text labels only. Claude uses Anthropic's Clay Claude Spark from its [press kit](https://www.anthropic.com/press-kit). Codex uses a filled version of OpenAI's [Codex terminal-cloud mark](https://github.com/openai/mcp-extensions/blob/main/plugins/bits-and-bolts/assets/keycap-legends/codex.svg). Gemini CLI uses its [official brand-kit icon](https://geminicli.com/brand-kit/), and Antigravity uses its [official press-kit icon](https://antigravity.google/press/).
+Settings has a collapsible “Harness” group in its navigation with Claude, Codex, Gemini and Antigravity icons. Bundled marks also appear in session detail and floating widget headings. Session-list badges, including expanded transcript rows, keep text labels only. Claude uses Anthropic's Clay Claude Spark from its [press kit](https://www.anthropic.com/press-kit). Codex uses a filled version of OpenAI's [Codex terminal-cloud mark](https://github.com/openai/mcp-extensions/blob/main/plugins/bits-and-bolts/assets/keycap-legends/codex.svg). Gemini CLI uses its [official brand-kit icon](https://geminicli.com/brand-kit/), and Antigravity uses its [official press-kit icon](https://antigravity.google/press/).
 
 ## Prerequisites
 
@@ -166,7 +166,7 @@ Only directories that exist are used. Each one is scanned recursively for files 
 
 **Extra directories**
 
-Settings lets you add more directories for Claude Code, Codex CLI, Gemini CLI or Antigravity. Extra directories are added to the default directories above. Each one is scanned as given, recursively. The app does not append `projects`, `sessions` or `chats`, so add the directory that contains the `.jsonl` files itself, for example:
+Each harness has its own section in Settings, titled with the harness name. Under its **Directories** part, Settings lets you add more directories for Claude Code, Codex CLI, Gemini CLI or Antigravity. Extra directories are added to the default directories above. Each one is scanned as given, recursively. The app does not append `projects`, `sessions` or `chats`, so add the directory that contains the `.jsonl` files itself, for example:
 
 - Claude Code: `/path/to/.claude/projects`
 - Codex CLI: `/path/to/.codex/sessions`
@@ -190,9 +190,9 @@ Extra directories are stored in `settings.json` in the app config directory:
 
 If `settings.json` is missing or invalid, the app uses no extra directories.
 
-**Billing cycles**
+**Billing cycle**
 
-Settings has a **Billing cycles** section with an optional start date for each harness: Claude, Codex, Gemini and Antigravity. The cycle repeats monthly on that day of the month, forwards and backwards. A day past the end of a month becomes the last day of that month. An anchor of 31 gives 30 November, and 28 or 29 February. Unset means the calendar month.
+Each harness section in Settings starts with a **Billing cycle** part, above a divider and the **Directories** part. It has an optional start date for that harness. The cycle repeats monthly on that day of the month, forwards and backwards. A day past the end of a month becomes the last day of that month. An anchor of 31 gives 30 November, and 28 or 29 February. Unset means the calendar month.
 
 A cycle is named after the month its start date falls in. With an anchor of the 9th, 9 October to 8 November is October, and 9 November starts November. The start day opens the new cycle.
 
@@ -206,7 +206,7 @@ The dates are stored in `settings.json` as `billingCycleStarts`, using `YYYY-MM-
 
 In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and choose **Bar** or **Donut** from the joined visualization buttons with previews. You can also set the collapsed tab's style, orientation, value and **Follow active screen** (see [Collapsed widget](#collapsed-widget)). Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command. Enabling it shows the widget. Use the dashboard button in the widget or its hover view to open the dashboard.
 
-In Settings, choose a light, dark, or system theme and check for updates manually. The dashboard opens when the app starts. In-page links jump to Updates, Widget, or a provider's directories.
+In Settings, choose a light, dark, or system theme and check for updates manually. The dashboard opens when the app starts. In-page links jump to Updates, Widget, or a harness section.
 
 **Reload and local database**
 
@@ -282,7 +282,7 @@ The Data page has search, harness and date filters, plus reload and CSV export c
 - **Source.** All sources, or only Claude, Codex, Gemini or Antigravity.
 - **Search.** Matches the project, session ID, model, and the label, agent ID and agent type of worker transcripts. See [Sessions and worker transcripts](#sessions-and-worker-transcripts).
 - **Date range.** Open the date-range input to show a preset sidebar and two month calendars. Choose a preset to apply it immediately. Choose **Custom** to enable the calendars, select a start and end date, then click **Apply**. **Cancel** leaves the previous range unchanged. **All dates** clears the range. Weeks run Monday through Sunday. Dates use local time and both ends are inclusive. A session is kept when its start time falls on a day within the range; sessions without a start time are excluded when a range is active. The selection is remembered when the app is reopened, and relative ranges move with the calendar.
-- **Billing cycle presets.** The Dashboard also offers **This billing cycle** and **Last billing cycle**. Each harness is filtered by its own cycle (see **Billing cycles** under [Where logs are read from](#where-logs-are-read-from)). The picker highlights the span from the earliest start to the latest end across harnesses. The Dashboard defaults to **This billing cycle** when no range is stored, and does not use the Data page range. The Data page offers calendar presets only.
+- **Billing cycle presets.** The Dashboard also offers **This billing cycle** and **Last billing cycle**. Each harness is filtered by its own cycle (see **Billing cycle** under [Where logs are read from](#where-logs-are-read-from)). The picker highlights the span from the earliest start to the latest end across harnesses. The Dashboard defaults to **This billing cycle** when no range is stored, and does not use the Data page range. The Data page offers calendar presets only.
 
 On Data, the count next to the **Reload** and **Export CSV** icon buttons shows how many sessions match, out of the total. Reload runs the scan again. Export CSV opens the export dialog. See [CSV export](#csv-export).
 
