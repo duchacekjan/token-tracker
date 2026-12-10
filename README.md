@@ -7,10 +7,10 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 ## What it does
 
 - **Data.** Lists sessions found in the log directories, with token totals and estimated cost. Claude Code worker transcripts are grouped under their parent session. Search, harness and date filters, reload and CSV export are available on this page.
-- **Dashboard.** Shows charts and a monthly harness summary for its independent date range. See [Charts](#charts).
+- **Dashboard.** Shows charts and a monthly harness summary for its independent date range. Its billing cycle presets filter each harness by its own cycle. See [Charts](#charts).
 - **CSV export.** Writes the filtered sessions, transcripts or turns to a CSV file. See [CSV export](#csv-export).
 - **Session detail.** Shows the token usage of one session, broken down by transcript.
-- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity.
+- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity, and sets an optional billing cycle start date per harness. See **Billing cycles** under [Where logs are read from](#where-logs-are-read-from).
 - **Pricing refresh.** Downloads current model prices and adds changes to the price history. See [Pricing](#pricing).
 
 ## Harness icons
@@ -190,6 +190,20 @@ Extra directories are stored in `settings.json` in the app config directory:
 
 If `settings.json` is missing or invalid, the app uses no extra directories.
 
+**Billing cycles**
+
+Settings has a **Billing cycles** section with an optional start date for each harness: Claude, Codex, Gemini and Antigravity. The cycle repeats monthly on that day of the month, forwards and backwards. A day past the end of a month becomes the last day of that month. An anchor of 31 gives 30 November, and 28 or 29 February. Unset means the calendar month.
+
+A cycle is named after the month its start date falls in. With an anchor of the 9th, 9 October to 8 November is October, and 9 November starts November. The start day opens the new cycle.
+
+The dates are stored in `settings.json` as `billingCycleStarts`, using `YYYY-MM-DD` strings. Invalid entries are dropped when the file is loaded:
+
+```json
+{
+  "billingCycleStarts": { "claude": "2026-03-09", "codex": "2026-01-31" }
+}
+```
+
 In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and choose **Bar** or **Donut** from the joined visualization buttons with previews. You can also set the collapsed tab's style, orientation, value and **Follow active screen** (see [Collapsed widget](#collapsed-widget)). Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command. Enabling it shows the widget. Use the dashboard button in the widget or its hover view to open the dashboard.
 
 In Settings, choose a light, dark, or system theme and check for updates manually. The dashboard opens when the app starts. In-page links jump to Updates, Widget, or a provider's directories.
@@ -268,27 +282,28 @@ The Data page has search, harness and date filters, plus reload and CSV export c
 - **Source.** All sources, or only Claude, Codex, Gemini or Antigravity.
 - **Search.** Matches the project, session ID, model, and the label, agent ID and agent type of worker transcripts. See [Sessions and worker transcripts](#sessions-and-worker-transcripts).
 - **Date range.** Open the date-range input to show a preset sidebar and two month calendars. Choose a preset to apply it immediately. Choose **Custom** to enable the calendars, select a start and end date, then click **Apply**. **Cancel** leaves the previous range unchanged. **All dates** clears the range. Weeks run Monday through Sunday. Dates use local time and both ends are inclusive. A session is kept when its start time falls on a day within the range; sessions without a start time are excluded when a range is active. The selection is remembered when the app is reopened, and relative ranges move with the calendar.
+- **Billing cycle presets.** The Dashboard also offers **This billing cycle** and **Last billing cycle**. Each harness is filtered by its own cycle (see **Billing cycles** under [Where logs are read from](#where-logs-are-read-from)). The picker highlights the span from the earliest start to the latest end across harnesses. The Dashboard defaults to **This billing cycle** when no range is stored, and does not use the Data page range. The Data page offers calendar presets only.
 
 On Data, the count next to the **Reload** and **Export CSV** icon buttons shows how many sessions match, out of the total. Reload runs the scan again. Export CSV opens the export dialog. See [CSV export](#csv-export).
 
 ## Charts
 
-The Dashboard draws sessions within its selected date range. Sessions with no start time are not drawn, and the controls note how many were skipped.
+The Dashboard draws sessions within its selected date range. With a billing cycle preset, each harness is filtered by its own cycle. Sessions with no start time are not drawn, and the controls note how many were skipped.
 
 The controls are:
 
-- **Bucket.** Day, week or month. Weeks start on Monday. The chart keeps a point at the actual-to-forecast split, even when it falls inside a week or month.
+- **Bucket.** Day, week or month. Weeks start on Monday. The chart keeps a point at the actual-to-forecast split, even when it falls inside a week or month. The month bucket groups by billing cycle month when cycles are set, and by calendar month otherwise. The control is hidden for billing cycle presets, which always show daily points.
 - **Metric.** Tokens or USD. Tokens is input + output + cache creation + cache read. Reasoning is not added, because Codex reports it inside output tokens. USD is the estimated cost from [Pricing](#pricing). Sessions without a price count as zero.
 - **Pie by.** Harness, model or project.
-- **Main chart.** Shows cumulative tokens and estimated USD across harnesses. Solid lines show actuals, and dashed lines show forecasts.
+- **Main chart.** Shows cumulative tokens and estimated USD across harnesses. Solid lines show actuals, and dashed lines show forecasts. With a billing cycle preset, the x-axis is **Day 1** to **Day N**, where N is the longest cycle among harnesses that have sessions.
 
 The chart grid places the main timeline across both columns. The breakdown pie and monthly summary appear side by side below it. The grid uses one column on screens narrower than 900px.
 
 The cards are:
 
-- **Cumulative usage.** The chart starts at the selected range's first day. **All dates** starts at the earliest logged session and runs through today, or the latest future-dated session. Selected date ranges include both endpoints. The chart plots two running totals across harnesses: tokens and estimated USD, on separate axes. Solid lines show actual totals. Dashed lines show forecasts. Forecasts average up to four previous matching weekdays, using earlier predictions as samples for later estimates. When no matching weekdays are available, they use available daily history from the prior 28 days. Choose day, week or month to control displayed points.
+- **Cumulative usage.** The chart starts at the selected range's first day. **All dates** starts at the earliest logged session and runs through today, or the latest future-dated session. Selected date ranges include both endpoints. The chart plots two running totals across harnesses: tokens and estimated USD, on separate axes. Solid lines show actual totals. Dashed lines show forecasts. Forecasts average up to four previous matching weekdays, using earlier predictions as samples for later estimates. When no matching weekdays are available, they use available daily history from the prior 28 days. Choose day, week or month to control displayed points. With **This billing cycle** or **Last billing cycle**, each harness accumulates from the start of its own cycle, and its forecast runs to the end of that cycle, using the same rule per harness. Shorter cycles keep their last value. Points stay actual until a harness's day is after today, and these presets always show daily points.
 - **Breakdown.** A donut of the selected metric, split by the chosen dimension. Legend entries show each slice's percentage share. When showing tokens, a slice tooltip also includes its known USD cost. When showing USD, the slice value is already the cost. The donut card stays at its natural height instead of stretching to match the monthly table.
-- **Monthly harness summary.** Shows total and expandable per-harness actual tokens and cost for the current calendar month and previous five months, newest first. It uses all loaded sessions regardless of the Dashboard date range. Compact token values have a space before `Tok`, `KTok`, `MTok` or `BTok`, for example `709 MTok`. Unpriced cost counts as zero. Months with no sessions show `—` placeholders.
+- **Monthly harness summary.** Shows total and expandable per-harness actual tokens and cost for the current calendar month and previous five months, newest first. It uses all loaded sessions regardless of the Dashboard date range. Each session is placed in its harness's billing cycle month, which is the calendar month when no cycle is set. The newest row can be empty for a harness whose current cycle began in the previous calendar month. Compact token values have a space before `Tok`, `KTok`, `MTok` or `BTok`, for example `709 MTok`. Unpriced cost counts as zero. Months with no sessions show `—` placeholders.
 
 Breakdowns by model need the turns of each session. When selected, the app loads the turns of shown sessions in batches of 100. The card shows `Loading turns…` until this finishes, or the error if it fails.
 
