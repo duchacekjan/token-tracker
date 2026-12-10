@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionDetail, SessionSummary, TokenUsage } from "../types";
-import { applyFilter, keyOf } from "../filters";
+import { keyOf } from "../filters";
 import { breakdown, bucketKey, bucketRange, cumulativeForecast, monthlyHarnessSummary, stackedBy, timeSeries, tokenTypeSeries } from "./data";
 
 const local = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).toISOString();
@@ -145,30 +145,28 @@ describe("cumulativeForecast", () => {
 });
 
 describe("monthlyHarnessSummary", () => {
-  it("sums selected sessions per month and harness while retaining unpriced costs", () => {
+  it("returns six months across a year boundary with totals and placeholders", () => {
     const rows = monthlyHarnessSummary([
-      sess("a", local(2026, 12, 1), { usage: usage({ input: 20, cacheRead: 5 }), costUsd: 4 }),
-      sess("b", local(2026, 12, 2), { usage: usage({ output: 7 }), costUsd: null }),
-      sess("c", local(2026, 11, 30), { source: "codex", costUsd: null }),
+      sess("a", local(2027, 1, 1), { usage: usage({ input: 20, cacheRead: 5 }), costUsd: 4 }),
+      sess("b", local(2027, 1, 2), { usage: usage({ output: 7 }), costUsd: null }),
+      sess("c", local(2026, 12, 30), { source: "codex", costUsd: null }),
+      sess("before-window", local(2026, 7, 31), { costUsd: 999 }),
+      sess("future", local(2027, 2, 1), { costUsd: 999 }),
       sess("undated", null),
-    ]);
+    ], new Date(2027, 0, 15, 12));
     expect(rows).toEqual([
-      { month: "2026-12", harness: "Claude", tokens: 32, cost: 4, priced: true, unpriced: true },
-      { month: "2026-11", harness: "Codex", tokens: 10, cost: 0, priced: false, unpriced: true },
+      { month: "2027-01", harness: "Claude", tokens: 32, cost: 4, priced: true, unpriced: true },
+      { month: "2026-12", harness: "Codex", tokens: 10, cost: 0, priced: false, unpriced: true },
+      ...["2026-11", "2026-10", "2026-09", "2026-08"].map((month) => ({
+        month, harness: null, tokens: null, cost: 0, priced: false, unpriced: false,
+      })),
     ]);
   });
 
-  it("only totals sessions inside a partial-month selection", () => {
-    const sessions = [
-      sess("before", local(2026, 12, 1), { usage: usage({ input: 100 }) }),
-      sess("inside", local(2026, 12, 2), { usage: usage({ input: 20 }), costUsd: 2 }),
-      sess("end", local(2026, 12, 3, 23), { usage: usage({ input: 5 }), costUsd: 1 }),
-      sess("after", local(2026, 12, 4), { usage: usage({ input: 100 }) }),
-    ];
-    const selected = applyFilter(sessions, { source: "all", search: "", from: "2026-12-02", to: "2026-12-03" });
-    expect(monthlyHarnessSummary(selected)).toEqual([
-      { month: "2026-12", harness: "Claude", tokens: 25, cost: 3, priced: true, unpriced: false },
-    ]);
+  it("returns one empty row for each of the last six months with no data", () => {
+    const rows = monthlyHarnessSummary([], new Date(2027, 0, 15, 12));
+    expect(rows.map((row) => row.month)).toEqual(["2027-01", "2026-12", "2026-11", "2026-10", "2026-09", "2026-08"]);
+    expect(rows.every((row) => row.harness === null && row.tokens === null && !row.priced && !row.unpriced)).toBe(true);
   });
 });
 

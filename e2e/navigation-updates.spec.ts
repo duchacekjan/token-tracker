@@ -29,6 +29,32 @@ test("sidebar switches between dashboard, data and settings", async ({ page }) =
   await expect(page.getByRole("button", { name: "Date range" })).toContainText("Yesterday");
 });
 
+test("monthly overview stays unchanged when the dashboard date range changes", async ({ page }) => {
+  await page.clock.install({ time: new Date(2027, 0, 4, 12) });
+  await page.goto("/");
+  const table = page.getByRole("heading", { name: "Monthly harness summary" }).locator("..").getByRole("table");
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(7);
+  const initial = await rows.allTextContents();
+  expect(initial.map((row) => row.slice(0, 7))).toEqual([
+    "2027-01", "2027-01", "2026-12", "2026-11", "2026-10", "2026-09", "2026-08",
+  ]);
+  await page.getByRole("button", { name: "Date range" }).click();
+  await page.getByRole("dialog", { name: "Choose date range" }).getByRole("button", { name: "Last month", exact: true }).click();
+  await expect.poll(() => rows.allTextContents()).toEqual(initial);
+});
+
+test("monthly overview shows six empty months without sessions", async ({ page }) => {
+  await page.clock.install({ time: new Date(2027, 0, 4, 12) });
+  await mockUpdater(page);
+  await page.goto("/");
+  const rows = page.getByRole("heading", { name: "Monthly harness summary" }).locator("..").locator("tbody tr");
+  await expect(rows).toHaveCount(6);
+  expect(await rows.allTextContents()).toEqual([
+    "2027-01———", "2026-12———", "2026-11———", "2026-10———", "2026-09———", "2026-08———",
+  ]);
+});
+
 test("dashboard shows cumulative tokens and cost with dashed forecasts", async ({ page }) => {
   await page.clock.install({ time: new Date(2026, 11, 4, 12) });
   await page.goto("/");
