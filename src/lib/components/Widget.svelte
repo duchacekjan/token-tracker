@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import HarnessIcon from "./HarnessIcon.svelte";
-  import trayIcon from "../assets/tray-template.png";
+  const trayIcon = new URL("../assets/tray-template.png", import.meta.url).href;
   import CollapsedTab from "./CollapsedTab.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
