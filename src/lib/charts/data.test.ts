@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { SessionDetail, SessionSummary, TokenUsage } from "../types";
+import type { BillingCycleStarts, SessionDetail, SessionSummary, TokenUsage } from "../types";
 import { keyOf } from "../filters";
-import { breakdown, breakdownCosts, bucketKey, bucketRange, cumulativeForecast, monthlyHarnessSummary, stackedBy, timeSeries, tokenTypeSeries } from "./data";
+import { breakdown, breakdownCosts, bucketKey, bucketRange, cumulativeCycleForecast, cumulativeForecast, monthlyHarnessSummary, stackedBy, timeSeries, tokenTypeSeries } from "./data";
 
 const local = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).toISOString();
 const usage = (o: Partial<TokenUsage> = {}): TokenUsage => ({
@@ -239,5 +239,84 @@ describe("breakdown", () => {
   it("antigravity label", () => {
     const r = breakdown([sess("a", null, { source: "antigravity" })], "source", "tokens");
     expect(r.map((x) => x.name)).toEqual(["Antigravity"]);
+  });
+});
+
+describe("billing cycle grouping", () => {
+  const cycles: BillingCycleStarts = { claude: "2026-10-09" };
+  const edge = [
+    sess("a", local(2026, 11, 8), { usage: usage({ input: 5 }) }),
+    sess("b", local(2026, 11, 9), { usage: usage({ input: 7 }) }),
+    sess("c", local(2026, 11, 8), { source: "codex", usage: usage({ input: 11 }) }),
+  ];
+
+  it("bucketKey month uses cycle only with source and cycles", () => {
+    expect(bucketKey(local(2026, 11, 8), "month", "claude", cycles)).toBe("2026-10");
+    expect(bucketKey(local(2026, 11, 8), "month", "codex", cycles)).toBe("2026-11");
+    expect(bucketKey(local(2026, 11, 8), "month")).toBe("2026-11");
+    expect(bucketKey(local(2026, 11, 8), "day", "claude", cycles)).toBe("2026-11-08");
+  });
+
+  it("monthly summary buckets by cycle and keeps placeholders", () => {
+    const rows = monthlyHarnessSummary(edge, new Date(2026, 10, 15, 12), cycles);
+    expect(rows.map((r) => r.month)).toEqual(["2026-11", "2026-10", "2026-09", "2026-08", "2026-07", "2026-06"]);
+    expect(rows[0]).toMatchObject({ tokens: 18, harnesses: [{ harness: "Claude", tokens: 7 }, { harness: "Codex", tokens: 11 }] });
+    expect(rows[1]).toMatchObject({ tokens: 5, harnesses: [{ harness: "Claude", tokens: 5 }] });
+    expect(rows[2]).toEqual({ month: "2026-09", tokens: null, cost: null, harnesses: [] });
+  });
+
+  it("timeSeries and stackedBy use cycle month keys", () => {
+    const ts = timeSeries(edge, "month", cycles);
+    expect(ts.buckets).toEqual(["2026-10", "2026-11"]);
+    expect(ts.tokens).toEqual([5, 18]);
+    const st = stackedBy(edge, "month", "source", "tokens", undefined, cycles);
+    expect(st.buckets).toEqual(["2026-10", "2026-11"]);
+    expect(st.series.find((x) => x.name === "Claude")!.data).toEqual([5, 7]);
+    expect(tokenTypeSeries(edge, "month", cycles).series[0].data).toEqual([5, 18]);
+  });
+});
+
+describe("cumulativeCycleForecast", () => {
+  const now = new Date(2026, 11, 10, 12);
+  // claude cycle 2026-12-09..2027-01-08 (31 days), codex cycle 2026-11-11..2026-12-10 (30 days)
+  const cycles: BillingCycleStarts = { claude: "2026-01-09", codex: "2026-01-11" };
+  const history = [
+    sess("c1", local(2026, 12, 9), { usage: usage({ input: 10 }), costUsd: 1 }),
+    sess("c2", local(2026, 12, 10), { usage: usage({ input: 20 }), costUsd: 2 }),
+    sess("x1", local(2026, 11, 11), { source: "codex", usage: usage({ input: 1 }), costUsd: 0.1 }),
+    sess("x2", local(2026, 11, 20), { source: "codex", usage: usage({ input: 2 }), costUsd: 0.2 }),
+  ];
+
+  it("shares a Day axis sized by the longest cycle and carries shorter ones", () => {
+    const r = cumulativeCycleForecast(history, cycles, 0, now);
+    expect(r.buckets).toHaveLength(31);
+    expect(r.buckets[0]).toBe("Day 1");
+    expect(r.buckets[30]).toBe("Day 31");
+    expect(r.tokensActual.slice(0, 3)).toEqual([11, 31, null]);
+    expect(r.tokensForecast.slice(0, 4)).toEqual([null, 31, 41, 51]);
+    expect(r.tokensForecast[8]).toBe(101);
+    expect(r.tokensForecast[9]).toBe(113);
+    expect(r.tokensForecast[29]).toBe(30 + 10 * 28 + 3);
+    expect(r.tokensForecast[30]).toBe(30 + 10 * 29 + 3);
+    expect(r.costActual.slice(0, 2)).toEqual([1.1, 3.1]);
+  });
+
+  it("previous cycle is all actual", () => {
+    const prev = [
+      sess("p1", local(2026, 11, 15), { usage: usage({ input: 4 }) }),
+      sess("p2", local(2026, 10, 20), { source: "codex", usage: usage({ input: 1 }) }),
+    ];
+    const r = cumulativeCycleForecast([...history, ...prev], cycles, -1, now);
+    expect(r.buckets).toHaveLength(31);
+    expect(r.tokensActual.every((v) => v !== null)).toBe(true);
+    expect(r.tokensForecast.every((v) => v === null)).toBe(true);
+    expect(r.tokensActual[0]).toBe(0);
+    expect(r.tokensActual[30]).toBe(5);
+  });
+
+  it("ignores harnesses without sessions and returns empty for no history", () => {
+    const r = cumulativeCycleForecast(history.slice(0, 2), { claude: "2026-01-11", codex: "2026-01-09" }, 0, now);
+    expect(r.buckets).toHaveLength(30);
+    expect(cumulativeCycleForecast([], cycles, 0, now).buckets).toEqual([]);
   });
 });
