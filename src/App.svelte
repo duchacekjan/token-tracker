@@ -10,6 +10,7 @@
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { check, type Update } from "@tauri-apps/plugin-updater";
   import FilterBar from "./lib/components/FilterBar.svelte";
+  import DateRangePicker from "./lib/components/DateRange.svelte";
   import ExportModal from "./lib/components/ExportModal.svelte";
   import SessionList from "./lib/components/SessionList.svelte";
   import SessionDetail from "./lib/components/SessionDetail.svelte";
@@ -21,7 +22,7 @@
   let sessions = $state<SessionSummary[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
-  let view = $state<"list" | "detail" | "settings">("list");
+  let view = $state<"dashboard" | "data" | "detail" | "settings">("dashboard");
   let selected = $state<SessionSummary | null>(null);
   let update = $state.raw<Update | null>(null);
   let updateToast = $state<string | null>(null);
@@ -145,7 +146,7 @@
     const openRequestedView = () => {
       navigationQueue = navigationQueue.then(async () => {
         const requested = await invoke<"dashboard" | "settings" | null>("take_navigation_request");
-        if (requested === "dashboard") view = "list";
+        if (requested === "dashboard") view = "dashboard";
         else if (requested === "settings") view = "settings";
       }).catch(() => {});
     };
@@ -182,6 +183,16 @@
   const initialRange = loadDateRange();
   let range = $state<DateRange>(initialRange);
   let filter = $state<SessionFilter>({ ...defaultFilter(), from: initialRange.from, to: initialRange.to });
+  const dashboardDateStorageKey = "token-tracker.dashboard-date-range";
+  let dashboardRange = $state<DateRange>(initialRange);
+  try {
+    const stored = localStorage.getItem(dashboardDateStorageKey);
+    if (stored) dashboardRange = parseDateRange(stored);
+  } catch { /* Storage may be unavailable. */ }
+  function setDashboardRange(next: DateRange) {
+    dashboardRange = next;
+    try { localStorage.setItem(dashboardDateStorageKey, JSON.stringify(next)); } catch { /* Storage may be unavailable. */ }
+  }
   function setRange(next: DateRange) {
     range = next;
     filter.from = next.from;
@@ -189,15 +200,18 @@
     try { localStorage.setItem(dateStorageKey, JSON.stringify(next)); } catch { /* Storage may be unavailable. */ }
   }
   onMount(() => {
-    const refresh = () => setRange(resolveDateRange(range));
+    const refresh = () => {
+      setRange(resolveDateRange(range));
+      setDashboardRange(resolveDateRange(dashboardRange));
+    };
     const timer = setInterval(refresh, 60_000);
     const onVisibility = () => { if (!document.hidden) refresh(); };
     document.addEventListener("visibilitychange", onVisibility);
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisibility); };
   });
-  let tab = $state<"table" | "charts">("table");
   let exportOpen = $state(false);
   const filtered = $derived(applyFilter(sessions, filter));
+  const dashboardSessions = $derived(applyFilter(sessions, { ...defaultFilter(), from: dashboardRange.from, to: dashboardRange.to }));
 
   async function load() {
     loading = true;
@@ -234,13 +248,23 @@
   <nav class="sidebar" aria-label="Main navigation">
     <button
       class="nav-button"
-      class:active={view !== "settings"}
+      class:active={view === "dashboard"}
       title="Dashboard"
       aria-label="Dashboard"
-      aria-current={view !== "settings" ? "page" : undefined}
-      onclick={() => (view = "list")}
+      aria-current={view === "dashboard" ? "page" : undefined}
+      onclick={() => (view = "dashboard")}
     >
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+    </button>
+    <button
+      class="nav-button"
+      class:active={view === "data" || view === "detail"}
+      title="Data"
+      aria-label="Data"
+      aria-current={view === "data" || view === "detail" ? "page" : undefined}
+      onclick={() => (view = "data")}
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/></svg>
     </button>
     <div class="sidebar-bottom">
       {#if update}
@@ -284,12 +308,12 @@
       >
     </div>
   {/if}
-  <main class="content" class:table-view={view === "list" && tab === "table"}>
+  <main class="content" class:table-view={view === "data"}>
     {#if view === "settings"}
       <SettingsPanel {version} onpricing={load} oncheckupdates={() => void checkForUpdates(true)} {checkingUpdate} />
     {:else if view === "detail" && selected}
-      <SessionDetail session={selected} onback={() => (view = "list")} />
-    {:else}
+      <SessionDetail session={selected} onback={() => (view = "data")} />
+    {:else if view === "data"}
       <FilterBar
         bind:filter
         {range}
@@ -300,41 +324,30 @@
         onreload={load}
         onexport={() => (exportOpen = true)}
       />
-      <div class="tabs" role="tablist" aria-label="View">
-        <button
-          role="tab"
-          id="tab-table"
-          aria-selected={tab === "table"}
-          aria-controls="panel-main"
-          class:active={tab === "table"}
-          onclick={() => (tab = "table")}>Table</button
-        >
-        <button
-          role="tab"
-          id="tab-charts"
-          aria-selected={tab === "charts"}
-          aria-controls="panel-main"
-          class:active={tab === "charts"}
-          onclick={() => (tab = "charts")}>Charts</button
-        >
+      <div class="table-panel">
+        <SessionList
+          sessions={filtered}
+          totalCount={sessions.length}
+          {loading}
+          {error}
+          onopen={open}
+        />
       </div>
-      <div class:table-panel={tab === "table"} role="tabpanel" id="panel-main" aria-labelledby={tab === "table" ? "tab-table" : "tab-charts"}>
-        {#if tab === "table"}
-          <SessionList
-            sessions={filtered}
-            totalCount={sessions.length}
-            {loading}
-            {error}
-            onopen={open}
-          />
-        {:else}
-          {#await import("./lib/components/ChartsView.svelte") then m}
-            <m.default sessions={filtered} />
-          {:catch e}
-            <div class="state error">Failed to load charts: {String(e)}</div>
-          {/await}
-        {/if}
+    {:else}
+      <div class="toolbar dashboard-toolbar">
+        <DateRangePicker range={dashboardRange} onchange={setDashboardRange} />
       </div>
+      {#if loading}
+        <div class="state">Loading sessions…</div>
+      {:else if error}
+        <div class="state error">Failed to load sessions: {error}</div>
+      {:else}
+        {#await import("./lib/components/ChartsView.svelte") then m}
+          <m.default sessions={dashboardSessions} dateRange={dashboardRange} />
+        {:catch e}
+          <div class="state error">Failed to load charts: {String(e)}</div>
+        {/await}
+      {/if}
     {/if}
   </main>
   </div>
@@ -365,24 +378,6 @@
 <style>
   .table-view { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 16px; }
   .table-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .tabs {
-    display: flex;
-    gap: 4px;
-    margin-bottom: 10px;
-    border-bottom: 1px solid var(--border);
-  }
-  .tabs button {
-    background: transparent;
-    border: 0;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    color: var(--muted);
-    padding: 6px 12px;
-  }
-  .tabs button.active {
-    color: var(--text);
-    border-bottom-color: var(--accent);
-  }
   .db-warning {
     display: flex;
     align-items: flex-start;
