@@ -798,8 +798,10 @@ pub async fn refresh_antigravity_quota(app: tauri::AppHandle) -> Result<Vec<Quot
     Ok(windows)
 }
 
-const CLAUDE_LOGIN_SCRIPT: &str =
-    "tell application \"Terminal\"\ndo script \"claude auth login\"\nactivate\nend tell";
+const CLAUDE_LOGIN_SCRIPT: &str = "#!/bin/sh\n\
+    /bin/rm -f -- \"$0\"\n\
+    /bin/rmdir -- \"${0%/*}\"\n\
+    exec \"${SHELL:-/bin/zsh}\" -ilc 'claude auth login'\n";
 
 fn auth_launch_script(harness: Source) -> Result<&'static str, String> {
     match harness {
@@ -814,16 +816,32 @@ pub async fn refresh_quota_auth(harness: Source) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         tokio::task::spawn_blocking(move || {
-            let status = std::process::Command::new("/usr/bin/osascript")
-                .arg("-e")
-                .arg(script)
-                .status()
-                .map_err(|_| "Could not open Terminal for Claude sign-in".to_string())?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err("Could not open Terminal for Claude sign-in".to_string())
+            use std::os::unix::fs::PermissionsExt;
+
+            let directory = tempfile::Builder::new()
+                .prefix("token-tracker-claude-")
+                .tempdir()
+                .map_err(|error| format!("Could not prepare Claude sign-in: {error}"))?;
+            let path = directory.path().join("Claude sign-in.command");
+            std::fs::write(&path, script)
+                .and_then(|_| {
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
+                })
+                .map_err(|error| format!("Could not prepare Claude sign-in: {error}"))?;
+            let output = std::process::Command::new("/usr/bin/open")
+                .args(["-a", "Terminal"])
+                .arg(&path)
+                .output()
+                .map_err(|error| format!("Could not open Terminal for Claude sign-in: {error}"))?;
+            if !output.status.success() {
+                return Err(format!(
+                    "Could not open Terminal for Claude sign-in: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ));
             }
+            // Terminal removes the private directory once it starts the command.
+            let _ = directory.keep();
+            Ok(())
         })
         .await
         .map_err(|_| "Could not open Terminal for Claude sign-in".to_string())?
@@ -1079,11 +1097,31 @@ mod tests {
     fn authentication_handoff_is_fixed_and_claude_only() {
         assert_eq!(
             auth_launch_script(Source::Claude).unwrap(),
-            "tell application \"Terminal\"\ndo script \"claude auth login\"\nactivate\nend tell"
+            "#!/bin/sh\n/bin/rm -f -- \"$0\"\n/bin/rmdir -- \"${0%/*}\"\nexec \"${SHELL:-/bin/zsh}\" -ilc 'claude auth login'\n"
         );
         assert!(auth_launch_script(Source::Codex).is_err());
         assert!(auth_launch_script(Source::Gemini).is_err());
         assert!(auth_launch_script(Source::Antigravity).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn claude_login_script_cleans_up_and_uses_interactive_login_shell() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let parent = tempfile::tempdir().unwrap();
+        let directory = parent.path().join("launch directory");
+        std::fs::create_dir(&directory).unwrap();
+        let script = directory.join("Claude sign-in.command");
+        std::fs::write(&script, CLAUDE_LOGIN_SCRIPT).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let output = std::process::Command::new(&script)
+            .env("SHELL", "/bin/echo")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"-ilc claude auth login\n");
+        assert!(!directory.exists());
     }
 
     #[test]

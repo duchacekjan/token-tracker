@@ -94,6 +94,8 @@ The tray's **Settings…** command opens Settings directly. The app menu's **Set
 
 After an in-app update on macOS, a detached helper waits for the old app process to exit before opening the updated app bundle, preventing a second Dock icon. It waits up to 60 seconds and skips the automatic relaunch if the old process is still running. Other platforms use the standard Tauri restart.
 
+On macOS, the dashboard's display and position are saved while it is visible. They are restored after an in-app update and when reopening the dashboard from the widget or tray. If the saved display is unavailable, the system's current window placement is used.
+
 When a harness has both session and weekly quotas, the widget shows them as two halves of one ring with a visible gap between them. A single quota uses a complete ring.
 
 **Collapsed widget**
@@ -112,6 +114,8 @@ The collapsed state and the tab position are remembered across restarts. The tra
 
 **Follow active screen** is on by default. When it is on, the widget, expanded or collapsed, moves to the screen under the mouse pointer at the same relative spot. Turn it off in Settings to keep the widget on its current screen.
 
+On macOS, the widget joins regular Spaces. On macOS 13 and later, it can also join other apps' fullscreen Spaces when eligible. On earlier macOS versions, it can accompany Token Tracker's own fullscreen window, but does not join other apps' fullscreen Spaces. The collapsed tab, peek and expanded widget share one window.
+
 **Claude sign-in (macOS and Windows)**
 
 The app looks up Claude's OAuth token in this order and uses the first one it finds:
@@ -123,7 +127,7 @@ The app looks up Claude's OAuth token in this order and uses the first one it fi
 
 On Windows, a Desktop-only install can show Claude quota through step 4. Token usage from session logs still needs Claude Code (see [Where logs are read from](#where-logs-are-read-from)).
 
-When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude. It opens a terminal that runs `claude auth login`. The Desktop token (step 4) comes from Claude Desktop's own cache, and `claude auth login` does not update that cache. If it has expired, open Claude Desktop or sign in with Claude Code to refresh it.
+When Claude's OAuth token needs authentication, the widget shows a **Refresh** button under Claude. It opens a terminal to run `claude auth login` (Terminal on macOS, Command Prompt on Windows). If Claude quota is unavailable for another reason, **Refresh** retries the quota lookup instead. The Desktop token (step 4) comes from Claude Desktop's own cache, and `claude auth login` does not update that cache. If it has expired, open Claude Desktop or sign in with Claude Code to refresh it.
 
 **Optional Antigravity quota widget**
 

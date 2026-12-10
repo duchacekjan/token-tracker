@@ -1,6 +1,8 @@
 pub mod aggregate;
 pub mod commands;
 pub mod db;
+#[cfg(target_os = "macos")]
+mod dashboard_placement;
 mod desktop_token;
 pub mod discovery;
 pub mod model;
@@ -132,7 +134,13 @@ fn setup_tray(app: &tauri::AppHandle, background: bool) -> tauri::Result<()> {
 
 fn show_dashboard(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        #[cfg(target_os = "macos")]
+        let restore_placement = !window.is_visible().unwrap_or(false);
         let _ = apply_background_mode(app, false);
+        #[cfg(target_os = "macos")]
+        if restore_placement {
+            dashboard_placement::restore(&window);
+        }
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -203,6 +211,52 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn widget_collection_behavior(
+    current: objc2_app_kit::NSWindowCollectionBehavior,
+    joins_all_applications: bool,
+) -> objc2_app_kit::NSWindowCollectionBehavior {
+    use objc2_app_kit::NSWindowCollectionBehavior as Behavior;
+
+    let mut behavior = current
+        & !(Behavior::MoveToActiveSpace
+            | Behavior::FullScreenPrimary
+            | Behavior::FullScreenNone
+            | Behavior::Primary
+            | Behavior::Auxiliary
+            | Behavior::CanJoinAllApplications);
+    behavior |= Behavior::CanJoinAllSpaces | Behavior::FullScreenAuxiliary;
+    if joins_all_applications {
+        behavior |= Behavior::CanJoinAllApplications;
+    }
+    behavior
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod widget_window_tests {
+    use super::widget_collection_behavior;
+    use objc2_app_kit::NSWindowCollectionBehavior as Behavior;
+
+    #[test]
+    fn collection_behavior_supports_old_and_new_macos() {
+        let current = Behavior::MoveToActiveSpace
+            | Behavior::FullScreenPrimary
+            | Behavior::FullScreenNone
+            | Behavior::Primary
+            | Behavior::Auxiliary
+            | Behavior::IgnoresCycle;
+        let expected = Behavior::CanJoinAllSpaces
+            | Behavior::FullScreenAuxiliary
+            | Behavior::IgnoresCycle;
+
+        assert_eq!(widget_collection_behavior(current, false), expected);
+        assert_eq!(
+            widget_collection_behavior(current, true),
+            expected | Behavior::CanJoinAllApplications
+        );
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -213,7 +267,9 @@ pub fn run() {
             app.manage(NavigationRequested(AtomicU8::new(0)));
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
             start_update_schedule(app, settings.update_check_interval);
-            apply_background_mode(app.handle(), false)?;
+            #[cfg(target_os = "macos")]
+            apply_background_mode(app.handle(), true)?;
+            #[cfg(not(target_os = "macos"))]
             if let Some(window) = app.get_webview_window("main") {
                 window.set_title(&format!("Token Tracker v{}", app.package_info().version))?;
                 window.show()?;
@@ -242,6 +298,36 @@ pub fn run() {
             #[cfg(windows)]
             let widget = widget.shadow(false);
             let widget = widget.build()?;
+            #[cfg(target_os = "macos")]
+            {
+                use objc2_app_kit::NSWindow;
+                use objc2_foundation::{NSOperatingSystemVersion, NSProcessInfo};
+
+                // setup runs on the main thread and the window owns this NSWindow.
+                let native_window = unsafe { &*widget.ns_window()?.cast::<NSWindow>() };
+                let supported = NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(
+                    NSOperatingSystemVersion {
+                        majorVersion: 13,
+                        minorVersion: 0,
+                        patchVersion: 0,
+                    },
+                );
+                native_window.setCollectionBehavior(widget_collection_behavior(
+                    native_window.collectionBehavior(),
+                    supported,
+                ));
+            }
+            #[cfg(target_os = "macos")]
+            {
+                // A widget created as an accessory can follow the active display
+                // into fullscreen Spaces after the dashboard is shown.
+                apply_background_mode(app.handle(), false)?;
+                if let Some(window) = app.get_webview_window("main") {
+                    window.set_title(&format!("Token Tracker v{}", app.package_info().version))?;
+                    dashboard_placement::restore(&window);
+                    window.show()?;
+                }
+            }
             widget_state::initialize(app.handle(), &widget, settings.background_mode)?;
             setup_app_menu(app.handle())?;
             setup_tray(app.handle(), settings.background_mode)?;
@@ -260,6 +346,8 @@ pub fn run() {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let app = window.app_handle();
+                    #[cfg(target_os = "macos")]
+                    dashboard_placement::capture(app);
                     let background = app
                         .path()
                         .app_config_dir()
@@ -303,6 +391,8 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             if matches!(_event, tauri::RunEvent::ExitRequested { .. }) {
+                #[cfg(target_os = "macos")]
+                dashboard_placement::capture(_app);
                 widget_state::capture(_app);
             }
             #[cfg(target_os = "macos")]

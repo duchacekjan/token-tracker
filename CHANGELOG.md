@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1
+
+### Fixed
+
+- Show the collapsed widget over fullscreen apps on macOS.
+- Open Terminal for Claude sign-in when authentication needs refreshing on macOS.
+- Restore the dashboard to its previous display after an update or when reopened from the widget or tray on macOS.
+
 ## 1.3.0
 
 ### Added
