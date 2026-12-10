@@ -1,4 +1,5 @@
-//! Claude Desktop OAuth token (Electron/Chromium os_crypt). Windows-only last-resort source.
+//! Claude Desktop OAuth token (Electron/Chromium os_crypt). Windows (DPAPI + AES-GCM) and macOS
+//! (Keychain safeStorage + AES-128-CBC) last-resort source.
 //! Crypto and parsing are platform-independent so they can be unit-tested anywhere.
 
 use aes_gcm::aead::Aead;
@@ -23,6 +24,30 @@ pub(crate) fn decrypt_v10(key: &[u8], blob_b64: &str) -> Option<Vec<u8>> {
     let (nonce, ciphertext) = rest.split_at(NONCE_LEN);
     let cipher = Aes256Gcm::new_from_slice(key).ok()?;
     cipher.decrypt(Nonce::from_slice(nonce), ciphertext).ok()
+}
+
+/// macOS Chromium safeStorage key: PBKDF2-HMAC-SHA1(password, "saltysalt", 1003 rounds) -> 16 bytes.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn mac_key_from_password(password: &[u8]) -> [u8; 16] {
+    let mut key = [0u8; 16];
+    pbkdf2::pbkdf2_hmac::<sha1::Sha1>(password, b"saltysalt", 1003, &mut key);
+    key
+}
+
+/// Decrypt a macOS os_crypt `v10` blob (base64): `v10` + AES-128-CBC (IV = 16 spaces, PKCS7).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn decrypt_v10_cbc(key: &[u8], blob_b64: &str) -> Option<Vec<u8>> {
+    use cbc::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+
+    let blob = STANDARD.decode(blob_b64.trim()).ok()?;
+    let ciphertext = blob.strip_prefix(V10)?;
+    if ciphertext.is_empty() || ciphertext.len() % 16 != 0 {
+        return None;
+    }
+    cbc::Decryptor::<aes::Aes128>::new_from_slices(key, &[0x20; 16])
+        .ok()?
+        .decrypt_padded_vec_mut::<Pkcs7>(ciphertext)
+        .ok()
 }
 
 /// `claudeAiOauth.accessToken` if non-empty, else first non-empty `accessToken`/`access_token`, searched recursively.
@@ -57,12 +82,21 @@ fn find_access_token_any(value: &Value) -> Option<String> {
 /// Token from Claude Desktop `config.json` text: `oauth:tokenCacheV2`, then `oauth:tokenCache`.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn token_from_config(config_json: &str, key: &[u8]) -> Option<String> {
+    token_from_config_with(config_json, |blob| decrypt_v10(key, blob))
+}
+
+/// Same as `token_from_config` with a platform-specific blob decryptor.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn token_from_config_with(
+    config_json: &str,
+    decrypt: impl Fn(&str) -> Option<Vec<u8>>,
+) -> Option<String> {
     let config: Value = serde_json::from_str(config_json).ok()?;
     ["oauth:tokenCacheV2", "oauth:tokenCache"]
         .into_iter()
         .find_map(|name| {
             let blob = config.get(name)?.as_str()?;
-            let plain = decrypt_v10(key, blob)?;
+            let plain = Zeroizing::new(decrypt(blob)?);
             find_access_token(&serde_json::from_slice::<Value>(&plain).ok()?)
         })
 }
@@ -137,6 +171,22 @@ pub(crate) fn claude_desktop_token() -> Option<String> {
     let key = Zeroizing::new(key_from_local_state(&local_state, dpapi_unprotect)?);
     let config = std::fs::read_to_string(dir.join("config.json")).ok()?;
     token_from_config(&config, &key)
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn claude_desktop_token() -> Option<String> {
+    let config = std::fs::read_to_string(
+        dirs::home_dir()?.join("Library/Application Support/Claude/config.json"),
+    )
+    .ok()?;
+    let output = std::process::Command::new("security")
+        .args(["find-generic-password", "-s", "Claude Safe Storage", "-w"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let password = Zeroizing::new(output.stdout);
+    let key = Zeroizing::new(mac_key_from_password(password.trim_ascii()));
+    token_from_config_with(&config, |blob| decrypt_v10_cbc(&*key, blob))
 }
 
 #[cfg(test)]
@@ -267,7 +317,10 @@ mod tests {
         let no_prefix = local_state(Some(&STANDARD.encode(b"blob")));
         assert_eq!(key_from_local_state(&no_prefix, ok), None);
         assert_eq!(key_from_local_state(&local_state(None), ok), None);
-        assert_eq!(key_from_local_state(&local_state(Some("!!bad!!")), ok), None);
+        assert_eq!(
+            key_from_local_state(&local_state(Some("!!bad!!")), ok),
+            None
+        );
         assert_eq!(key_from_local_state("nope", ok), None);
     }
 
@@ -291,7 +344,52 @@ mod tests {
     #[test]
     fn decrypt_empty_plaintext() {
         let blob = enc(&KEY, "");
-        assert_eq!(STANDARD.decode(&blob).unwrap().len(), 3 + NONCE_LEN + TAG_LEN);
+        assert_eq!(
+            STANDARD.decode(&blob).unwrap().len(),
+            3 + NONCE_LEN + TAG_LEN
+        );
         assert_eq!(decrypt_v10(&KEY, &blob), Some(Vec::new()));
+    }
+
+    fn enc_cbc(key: &[u8], plain: &str) -> String {
+        use cbc::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
+        let ct = cbc::Encryptor::<aes::Aes128>::new_from_slices(key, &[0x20; 16])
+            .unwrap()
+            .encrypt_padded_vec_mut::<Pkcs7>(plain.as_bytes());
+        let mut blob = V10.to_vec();
+        blob.extend_from_slice(&ct);
+        STANDARD.encode(blob)
+    }
+
+    #[test]
+    fn mac_cbc_roundtrip_with_pbkdf2_key() {
+        let key = mac_key_from_password(b"hunter2");
+        assert_eq!(key, mac_key_from_password(b"hunter2"));
+        assert_ne!(key, mac_key_from_password(b"other"));
+        let c = cfg(&[(
+            "oauth:tokenCacheV2",
+            enc_cbc(&key, r#"{"claudeAiOauth":{"accessToken":"mac-tok"}}"#),
+        )]);
+        let got = token_from_config_with(&c, |b| decrypt_v10_cbc(&key, b));
+        assert_eq!(got.as_deref(), Some("mac-tok"));
+    }
+
+    #[test]
+    fn mac_cbc_rejects_bad_input() {
+        let key = mac_key_from_password(b"pw");
+        let good = enc_cbc(&key, "{\"accessToken\":\"t\"}");
+        let wrong = mac_key_from_password(b"nope");
+        assert_ne!(
+            decrypt_v10_cbc(&wrong, &good).as_deref(),
+            Some(br#"{"accessToken":"t"}"#.as_slice())
+        );
+        assert_eq!(decrypt_v10_cbc(&key, &STANDARD.encode(b"v10")), None);
+        assert_eq!(decrypt_v10_cbc(&key, &STANDARD.encode(b"v10abc")), None);
+        assert_eq!(
+            decrypt_v10_cbc(&key, &STANDARD.encode(b"v11aaaaaaaaaaaaaaaa")),
+            None
+        );
+        assert_eq!(decrypt_v10_cbc(&key, "!!bad!!"), None);
+        assert_eq!(decrypt_v10_cbc(&[1; 5], &good), None);
     }
 }

@@ -29,6 +29,7 @@ pub struct QuotaResponse {
     refreshable_auth: Vec<Source>,
     credentials_found: Vec<Source>,
     antigravity_cli_available: bool,
+    claude_desktop_only: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -130,6 +131,7 @@ fn quota_response(
     mut codex: Vec<QuotaWindow>,
     codex_error: Option<QuotaFailure>,
     claude: Result<Vec<QuotaWindow>, QuotaFailure>,
+    claude_desktop_only: bool,
 ) -> QuotaResponse {
     let mut auth_required = Vec::new();
     if codex.is_empty() && codex_error == Some(QuotaFailure::AuthRequired) {
@@ -145,11 +147,17 @@ fn quota_response(
         auth_required,
         antigravity_cli_available: antigravity_executable().is_some(),
         credentials_found: Vec::new(),
-        refreshable_auth: if cfg!(any(target_os = "macos", windows)) {
-            vec![Source::Claude]
-        } else {
-            Vec::new()
-        },
+        refreshable_auth: refreshable_auth(claude_desktop_only),
+        claude_desktop_only,
+    }
+}
+
+/// Claude sign-in runs `claude auth login`, impossible with Claude Desktop only.
+fn refreshable_auth(claude_desktop_only: bool) -> Vec<Source> {
+    if cfg!(any(target_os = "macos", windows)) && !claude_desktop_only {
+        vec![Source::Claude]
+    } else {
+        Vec::new()
     }
 }
 
@@ -444,9 +452,9 @@ fn claude_token() -> Option<String> {
             .as_str()
             .map(str::to_string)
     });
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     let token = from_file.or_else(crate::desktop_token::claude_desktop_token);
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let token = from_file;
     token
 }
@@ -864,6 +872,9 @@ pub async fn refresh_quota_auth(harness: Source) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
+    let desktop_only = tokio::task::spawn_blocking(crate::claude_install::detect_cached)
+        .await
+        .is_ok_and(|install| install.desktop_only);
     let manual_antigravity = if antigravity_executable().is_some() {
         refresh_antigravity_quota(app.clone())
             .await
@@ -903,7 +914,12 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
         })
         .await
     else {
-        return quota_response(Vec::new(), None, Err(QuotaFailure::Unavailable));
+        return quota_response(
+            Vec::new(),
+            None,
+            Err(QuotaFailure::Unavailable),
+            desktop_only,
+        );
     };
     let antigravity = if manual_antigravity.is_empty() {
         antigravity
@@ -929,6 +945,7 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
             codex.into_values().flatten().collect(),
             None,
             Err(QuotaFailure::Unavailable),
+            desktop_only,
         );
         response.windows.extend(antigravity);
         response.credentials_found = credentials_found;
@@ -942,7 +959,12 @@ pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
             Err(error) => codex_error = Some(error),
         }
     }
-    let mut response = quota_response(codex.into_values().flatten().collect(), codex_error, claude);
+    let mut response = quota_response(
+        codex.into_values().flatten().collect(),
+        codex_error,
+        claude,
+        desktop_only,
+    );
     response.windows.extend(antigravity);
     response.credentials_found = credentials_found;
     response
@@ -1062,6 +1084,7 @@ mod tests {
             cached,
             Some(QuotaFailure::AuthRequired),
             Err(QuotaFailure::AuthRequired),
+            false,
         );
         assert_eq!(response.auth_required, vec![Source::Claude]);
         assert_eq!(response.windows.len(), 1);
@@ -1069,9 +1092,15 @@ mod tests {
             Vec::new(),
             Some(QuotaFailure::AuthRequired),
             Err(QuotaFailure::Unavailable),
+            false,
         );
         assert_eq!(response.auth_required, vec![Source::Codex]);
-        let response = quota_response(Vec::new(), Some(QuotaFailure::Unavailable), Ok(Vec::new()));
+        let response = quota_response(
+            Vec::new(),
+            Some(QuotaFailure::Unavailable),
+            Ok(Vec::new()),
+            false,
+        );
         assert!(response.auth_required.is_empty());
         let json = serde_json::to_value(response).unwrap();
         assert_eq!(json["authRequired"], json!([]));
@@ -1125,9 +1154,20 @@ mod tests {
     }
 
     #[test]
-    fn refreshable_auth_is_available_independently_of_quota_status() {
-        let response = quota_response(Vec::new(), None, Ok(Vec::new()));
+    fn desktop_only_removes_claude_from_refreshable_auth() {
+        let response = quota_response(Vec::new(), None, Err(QuotaFailure::AuthRequired), true);
+        assert!(response.refreshable_auth.is_empty());
+        assert_eq!(response.auth_required, vec![Source::Claude]);
         let json = serde_json::to_value(response).unwrap();
+        assert_eq!(json["claudeDesktopOnly"], json!(true));
+        assert_eq!(json["refreshableAuth"], json!([]));
+    }
+
+    #[test]
+    fn refreshable_auth_is_available_independently_of_quota_status() {
+        let response = quota_response(Vec::new(), None, Ok(Vec::new()), false);
+        let json = serde_json::to_value(response).unwrap();
+        assert_eq!(json["claudeDesktopOnly"], json!(false));
         let expected = if cfg!(any(target_os = "macos", windows)) {
             json!(["claude"])
         } else {
