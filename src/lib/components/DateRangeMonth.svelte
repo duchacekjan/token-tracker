@@ -4,10 +4,12 @@
     from: string | null;
     to: string | null;
     disabled: boolean;
+    min?: string;
+    max?: string;
     onselect: (date: string) => void;
   }
 
-  let { month, from, to, disabled, onselect }: Props = $props();
+  let { month, from, to, disabled, min, max, onselect }: Props = $props();
   const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
   function localDateString(date: Date): string {
@@ -46,7 +48,7 @@
           class:today={day.value === today}
           aria-label={day.label}
           aria-pressed={isStart || isEnd}
-          {disabled}
+          disabled={disabled || (min !== undefined && day.value < min) || (max !== undefined && day.value > max)}
           onclick={() => onselect(day.value)}
         >{day.day}</button>
       </span>

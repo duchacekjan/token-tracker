@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getClaudeInstall, getSettings, pickDirectory, refreshPricing, saveSettings } from "../api";
+  import DateInput from "./DateInput.svelte";
   import HarnessIcon from "./HarnessIcon.svelte";
   import { SOURCE_LABEL } from "../sourceLabels";
   import type { Settings, SettingsView, Source } from "../types";
@@ -349,7 +350,7 @@
           <h3>Billing cycle</h3>
           <div class="cycle-row">
             <span class="cycle-controls">
-              <input type="date" min="1970-01-01" max="9999-12-31" aria-label="{g.title} billing cycle start" disabled={saving} value={view.settings.billingCycleStarts?.[g.kind] ?? ""} onchange={(e) => setCycleStart(g.kind, e.currentTarget.value)} />
+              <DateInput min="1970-01-01" max="9999-12-31" label="{g.title} billing cycle start" placeholder="Not set" disabled={saving} value={view.settings.billingCycleStarts?.[g.kind] ?? ""} onchange={(value) => setCycleStart(g.kind, value)} />
               <button type="button" disabled={saving || !view.settings.billingCycleStarts?.[g.kind]} onclick={() => setCycleStart(g.kind, "")}>Clear</button>
             </span>
           </div>
