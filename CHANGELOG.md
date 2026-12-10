@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.5.0
+
+### Added
+
+- Show the app version to the left of the dashboard button in the expanded widget and the hover view.
+- Add a Data page with the session table, search, harness and date filters, reload and CSV export.
+- Add a Dashboard date filter. Selected ranges include both endpoints.
+- Add a monthly harness summary with its own date range. It shows six calendar months including the current one, newest first, from all loaded sessions regardless of the Dashboard filter, with dash placeholders for empty months. Month totals expand to per-harness actuals and known USD cost (unpriced cost counts as zero).
+- Show percent share in the donut legend and known USD cost in token-slice tooltips.
+- Forecast cumulative token and estimated USD lines across harnesses: solid actuals, dashed forecasts based on up to four previous matching weekdays, rolling estimates forward.
+- Add an optional per-harness billing cycle start date in Settings. It repeats monthly and clamps to the end of shorter months. When unset, the calendar month applies.
+- Group the Dashboard monthly summary and the month bucket by billing-cycle month, named after the month the cycle starts in.
+- Add Dashboard presets "This billing cycle" and "Last billing cycle". Each harness is filtered by its own cycle.
+- In cycle presets, show the cumulative chart on a Day 1..N axis with a per-harness forecast to each cycle end. The Bucket selector is hidden there.
+
+### Changed
+
+- The Dashboard now defaults to "This billing cycle".
+- Compact token values use a space before the unit (`Tok`, `KTok`, `MTok`, `BTok`).
+
+### Fixed
+
+- Handle future-dated sessions in charts.
+- Validate billing cycle dates strictly in Settings.
+
 ## 1.4.0
 
 ### Added
