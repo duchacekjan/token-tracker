@@ -112,6 +112,8 @@ The collapsed state and the tab position are remembered across restarts. The tra
 
 **Follow active screen** is on by default. When it is on, the widget, expanded or collapsed, moves to the screen under the mouse pointer at the same relative spot. Turn it off in Settings to keep the widget on its current screen.
 
+On macOS, the widget stays visible across Spaces, including fullscreen Spaces. The collapsed tab, peek and expanded widget share the same window, so expanding the tab keeps it in the fullscreen Space.
+
 **Claude sign-in (macOS and Windows)**
 
 The app looks up Claude's OAuth token in this order and uses the first one it finds:
@@ -123,7 +125,7 @@ The app looks up Claude's OAuth token in this order and uses the first one it fi
 
 On Windows, a Desktop-only install can show Claude quota through step 4. Token usage from session logs still needs Claude Code (see [Where logs are read from](#where-logs-are-read-from)).
 
-When Claude's OAuth token has expired, the widget shows a **Refresh** button under Claude. It opens a terminal that runs `claude auth login`. The Desktop token (step 4) comes from Claude Desktop's own cache, and `claude auth login` does not update that cache. If it has expired, open Claude Desktop or sign in with Claude Code to refresh it.
+When Claude's OAuth token needs authentication, the widget shows a **Refresh** button under Claude. It opens a terminal to run `claude auth login` (Terminal on macOS, Command Prompt on Windows). If Claude quota is unavailable for another reason, **Refresh** retries the quota lookup instead. The Desktop token (step 4) comes from Claude Desktop's own cache, and `claude auth login` does not update that cache. If it has expired, open Claude Desktop or sign in with Claude Code to refresh it.
 
 **Optional Antigravity quota widget**
 
