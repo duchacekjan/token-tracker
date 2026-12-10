@@ -139,6 +139,11 @@ fn show_dashboard(app: &tauri::AppHandle) {
     }
 }
 
+#[tauri::command]
+fn open_dashboard(app: tauri::AppHandle) {
+    handle_menu(&app, "open");
+}
+
 fn handle_menu(app: &tauri::AppHandle, id: &str) {
     match id {
         "open" => {
@@ -208,12 +213,10 @@ pub fn run() {
             app.manage(NavigationRequested(AtomicU8::new(0)));
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
             start_update_schedule(app, settings.update_check_interval);
-            apply_background_mode(app.handle(), settings.background_mode)?;
+            apply_background_mode(app.handle(), false)?;
             if let Some(window) = app.get_webview_window("main") {
                 window.set_title(&format!("Token Tracker v{}", app.package_info().version))?;
-                if !settings.background_mode {
-                    window.show()?;
-                }
+                window.show()?;
             }
             let cache_dir = app.path().app_cache_dir()?;
             let db_path = app.path().app_data_dir()?.join("token-tracker.sqlite");
@@ -290,6 +293,7 @@ pub fn run() {
             quota::get_quota_windows,
             quota::refresh_antigravity_quota,
             quota::refresh_quota_auth,
+            open_dashboard,
             widget_state::widget_layout,
             widget_state::widget_dock_drag,
             widget_state::widget_dock_end,

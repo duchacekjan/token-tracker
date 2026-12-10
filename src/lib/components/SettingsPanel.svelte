@@ -8,8 +8,17 @@
   interface Props {
     version: string;
     onpricing: () => void;
+    oncheckupdates: () => void;
+    checkingUpdate: boolean;
   }
-  let { version, onpricing }: Props = $props();
+  let { version, onpricing, oncheckupdates, checkingUpdate }: Props = $props();
+
+  let theme = $state(localStorage.getItem("theme") ?? "system");
+  function setTheme(value: string) {
+    theme = value;
+    localStorage.setItem("theme", value);
+    window.dispatchEvent(new Event("theme-preference-change"));
+  }
 
   let view = $state<SettingsView | null>(null);
   let loading = $state(true);
@@ -200,6 +209,8 @@
       </a>
     </nav>
     <div class="settings-content">
+      <h2>Appearance</h2>
+      <div class="section preferences"><label class="preference"><span>Theme</span><select value={theme} onchange={(e) => setTheme(e.currentTarget.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
       <h2 id="settings-updates">Updates</h2>
       <div class="section preferences">
         <label class="preference">
@@ -215,6 +226,7 @@
           </select>
         </label>
       </div>
+      <button type="button" disabled={checkingUpdate} onclick={oncheckupdates}>{checkingUpdate ? "Checking?" : "Check for updates"}</button>
       <h2 id="settings-widget">Widget</h2>
       <div class="section preferences">
         <label class="preference">

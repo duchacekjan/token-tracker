@@ -179,9 +179,9 @@ Extra directories are stored in `settings.json` in the app config directory:
 
 If `settings.json` is missing or invalid, the app uses no extra directories.
 
-In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and choose **Bar** or **Donut** from the joined visualization buttons with previews. You can also set the collapsed tab's style, orientation, value and **Follow active screen** (see [Collapsed widget](#collapsed-widget)). Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command while preserving the widget's selected visibility and position for when you enable it again.
+In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and choose **Bar** or **Donut** from the joined visualization buttons with previews. You can also set the collapsed tab's style, orientation, value and **Follow active screen** (see [Collapsed widget](#collapsed-widget)). Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command. Enabling it shows the widget. Use the dashboard button in the widget or its hover view to open the dashboard.
 
-In-page links in Settings jump to Updates, Widget, or a provider's directories.
+In Settings, choose a light, dark, or system theme and check for updates manually. The dashboard opens when the app starts. In-page links jump to Updates, Widget, or a provider's directories.
 
 **Reload and local database**
 

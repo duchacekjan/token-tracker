@@ -695,12 +695,8 @@ pub fn apply_background_mode(app: &tauri::AppHandle, enabled: bool) -> tauri::Re
             set_visible(app, true);
             window.hide()?;
         }
-    } else if app
-        .try_state::<StoredState>()
-        .and_then(|store| store.state.lock().ok().map(|state| state.visible))
-        .unwrap_or(false)
-        && !window.is_visible()?
-    {
+    } else if !window.is_visible()? {
+        set_visible(app, true);
         ensure_placed(&window);
         window.show()?;
         let _ = app.emit_to("widget", "widget-shown", ());
@@ -1220,7 +1216,8 @@ pub fn initialize(
         #[cfg(not(target_os = "macos"))]
         let _ = window.set_position(PhysicalPosition::new(position.x, position.y));
     }
-    if background && state.visible {
+    if background {
+        set_visible(app, true);
         ensure_placed(window);
         window.show()?;
         let _ = app.emit_to("widget", "widget-shown", ());

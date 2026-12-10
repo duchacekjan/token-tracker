@@ -286,7 +286,7 @@
   {/if}
   <main class="content" class:table-view={view === "list" && tab === "table"}>
     {#if view === "settings"}
-      <SettingsPanel {version} onpricing={load} />
+      <SettingsPanel {version} onpricing={load} oncheckupdates={() => void checkForUpdates(true)} {checkingUpdate} />
     {:else if view === "detail" && selected}
       <SessionDetail session={selected} onback={() => (view = "list")} />
     {:else}

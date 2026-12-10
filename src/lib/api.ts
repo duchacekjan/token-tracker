@@ -48,6 +48,9 @@ export const refreshPricing = (): Promise<PricingStatus> =>
 export const getSessionsDetail = (keys: SessionKey[]): Promise<SessionDetail[]> =>
   inTauri ? invoke<SessionDetail[]>("get_sessions_detail", { keys }) : mockApi.getSessionsDetail(keys);
 
+export const openDashboard = (): Promise<void> =>
+  inTauri ? invoke<void>("open_dashboard") : Promise.resolve();
+
 export const widgetLayout = (mode: WidgetMode, width: number, height: number): Promise<void> =>
   inTauri ? invoke<void>("widget_layout", { mode, width, height }) : Promise.resolve();
 

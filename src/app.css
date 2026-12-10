@@ -23,8 +23,7 @@
   color-scheme: light dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
     --bg: #12141a;
     --surface: #1a1d26;
     --surface-2: #232734;
@@ -46,7 +45,6 @@
     --danger: #fda29b;
     --danger-bg: #3d1a17;
     --row-hover: #222740;
-  }
 }
 
 * {

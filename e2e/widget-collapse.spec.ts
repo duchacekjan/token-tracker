@@ -285,3 +285,16 @@ for (const style of ["ring", "bar", "percentage"] as const) {
     }
   });
 }
+
+test("dashboard shortcut uses the tray icon in expanded and hover views", async ({ page }) => {
+  await openWidget(page, { mode: "expanded" });
+  const button = page.getByRole("button", { name: "Open dashboard" });
+  await expect(button.locator("img")).toHaveAttribute("src", /tray-template/);
+  await button.click();
+  await expect.poll(async () => (await calls(page, "open_dashboard")).length).toBe(1);
+  await page.getByRole("button", { name: "Collapse widget" }).click();
+  await page.evaluate(() => (window as any).__hover(true));
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect.poll(async () => (await calls(page, "open_dashboard")).length).toBe(2);
+});
