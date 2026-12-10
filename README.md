@@ -114,7 +114,7 @@ The collapsed state and the tab position are remembered across restarts. The tra
 
 **Follow active screen** is on by default. When it is on, the widget, expanded or collapsed, moves to the screen under the mouse pointer at the same relative spot. Turn it off in Settings to keep the widget on its current screen.
 
-On macOS, the widget stays visible across Spaces, including fullscreen Spaces. The collapsed tab, peek and expanded widget share the same window, so expanding the tab keeps it in the fullscreen Space.
+On macOS, the widget joins regular Spaces. On macOS 13 and later, it can also join other apps' fullscreen Spaces when eligible. On earlier macOS versions, it can accompany Token Tracker's own fullscreen window, but does not join other apps' fullscreen Spaces. The collapsed tab, peek and expanded widget share one window.
 
 **Claude sign-in (macOS and Windows)**
 
