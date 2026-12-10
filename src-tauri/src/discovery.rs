@@ -1,4 +1,5 @@
 use crate::model::Source;
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -80,6 +81,19 @@ impl WidgetThresholds {
     }
 }
 
+#[derive(Default, Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BillingCycleStarts {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claude: Option<NaiveDate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codex: Option<NaiveDate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gemini: Option<NaiveDate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub antigravity: Option<NaiveDate>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
@@ -109,6 +123,8 @@ pub struct Settings {
     pub widget_collapsed_value: WidgetCollapsedValue,
     #[serde(default = "default_widget_follow_active_screen")]
     pub widget_follow_active_screen: bool,
+    #[serde(default)]
+    pub billing_cycle_starts: BillingCycleStarts,
 }
 
 fn default_widget_harnesses() -> Vec<Source> {
@@ -141,6 +157,7 @@ impl Default for Settings {
             widget_collapsed_orientation: WidgetCollapsedOrientation::default(),
             widget_collapsed_value: WidgetCollapsedValue::default(),
             widget_follow_active_screen: true,
+            billing_cycle_starts: BillingCycleStarts::default(),
         }
     }
 }
@@ -329,6 +346,19 @@ pub fn load_settings(config_dir: &Path) -> Settings {
                     .is_some_and(|raw| !raw.is_boolean())
                 {
                     settings.remove("widgetFollowActiveScreen");
+                }
+                if let Some(raw) = settings.get_mut("billingCycleStarts") {
+                    match raw.as_object_mut() {
+                        Some(starts) => starts.retain(|key, v| {
+                            ["claude", "codex", "gemini", "antigravity"].contains(&key.as_str())
+                                && v.as_str().is_some_and(|d| {
+                                    NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()
+                                })
+                        }),
+                        None => {
+                            settings.remove("billingCycleStarts");
+                        }
+                    }
                 }
             }
             serde_json::from_value(value).ok()
@@ -697,5 +727,68 @@ mod tests {
         // defaults come first
         let defaults = default_claude_dirs();
         assert_eq!(&c[..defaults.len()], &defaults[..]);
+    }
+
+    #[test]
+    fn billing_cycle_starts_roundtrip() {
+        let t = tempdir().unwrap();
+        let mut s = Settings::default();
+        s.billing_cycle_starts.claude = NaiveDate::from_ymd_opt(2026, 3, 5);
+        s.billing_cycle_starts.codex = NaiveDate::from_ymd_opt(2026, 1, 31);
+        save_settings(t.path(), &s).unwrap();
+        let raw = fs::read_to_string(t.path().join("settings.json")).unwrap();
+        assert!(raw.contains("\"claude\": \"2026-03-05\""));
+        assert!(!raw.contains("\"gemini\":"));
+        assert_eq!(
+            load_settings(t.path()).billing_cycle_starts,
+            s.billing_cycle_starts
+        );
+    }
+
+    #[test]
+    fn billing_cycle_starts_missing_is_default() {
+        let t = tempdir().unwrap();
+        fs::write(
+            t.path().join("settings.json"),
+            r#"{"extraClaudeDirs":["/a"],"extraCodexDirs":[]}"#,
+        )
+        .unwrap();
+        let s = load_settings(t.path());
+        assert_eq!(s.billing_cycle_starts, BillingCycleStarts::default());
+        assert_eq!(s.extra_claude_dirs, vec!["/a".to_string()]);
+    }
+
+    #[test]
+    fn billing_cycle_starts_invalid_entries_dropped() {
+        let t = tempdir().unwrap();
+        fs::write(
+            t.path().join("settings.json"),
+            r#"{"extraClaudeDirs":["/a"],"extraCodexDirs":[],"backgroundMode":true,
+"billingCycleStarts":{"claude":"2026-02-30","codex":5,"gemini":"x","antigravity":"2026-04-01","bogus":"2026-04-01"}}"#,
+        )
+        .unwrap();
+        let s = load_settings(t.path());
+        assert_eq!(
+            s.billing_cycle_starts,
+            BillingCycleStarts {
+                antigravity: NaiveDate::from_ymd_opt(2026, 4, 1),
+                ..Default::default()
+            }
+        );
+        assert!(s.background_mode);
+        assert_eq!(s.extra_claude_dirs, vec!["/a".to_string()]);
+    }
+
+    #[test]
+    fn billing_cycle_starts_non_object_is_empty() {
+        let t = tempdir().unwrap();
+        fs::write(
+            t.path().join("settings.json"),
+            r#"{"extraClaudeDirs":["/a"],"extraCodexDirs":[],"billingCycleStarts":"2026-01-01"}"#,
+        )
+        .unwrap();
+        let s = load_settings(t.path());
+        assert_eq!(s.billing_cycle_starts, BillingCycleStarts::default());
+        assert_eq!(s.extra_claude_dirs, vec!["/a".to_string()]);
     }
 }
