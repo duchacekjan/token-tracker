@@ -434,7 +434,7 @@
   .harness-icon :global(img) { width: 100%; height: 100%; margin: 0; }
   .settings-nav a:hover, .settings-nav a:focus-visible { color: var(--text); background: var(--surface-2); }
   .settings-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .settings-content { min-width: 0; }
+  .settings-content { min-width: 0; width: 100%; max-width: var(--settings-content-max-width, 720px); }
   .addrow { flex-wrap: wrap; }
   .addrow input { min-width: 0; }
   .settings-content h2 { scroll-margin-top: 14px; }
