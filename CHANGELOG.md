@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0
+
+### Added
+
+- Choose a system, light, or dark theme and check for updates from Settings.
+- Open the dashboard from the widget and its hover view.
+
+### Changed
+
+- Show the dashboard on startup and show the widget when background mode is enabled.
+
 ## 1.2.0
 
 ### Added
