@@ -2,6 +2,7 @@ import type { SessionDetail, SessionSummary } from "../types";
 import { SOURCE_LABEL } from "../sourceLabels";
 import { keyOf } from "../filters";
 import { projectName, totalTokens } from "../format";
+import type { DateRange } from "../dateRange";
 
 export type Bucket = "day" | "week" | "month";
 export type Metric = "tokens" | "cost";
@@ -188,6 +189,79 @@ export function stackedBy(
     series = [...series.slice(0, TOP_N), { name: OTHER, data: other }];
   }
   return { buckets, series, skipped };
+}
+
+export function forecastByHarness(
+  sessions: SessionSummary[], b: Bucket, metric: Metric, range: DateRange, now = new Date(),
+): { buckets: string[]; series: { name: string; actual: number[]; estimate: number[] }[]; skipped: number } {
+  const actual = stackedBy(sessions, b, "source", metric);
+  const today = ymd(now);
+  if (!range.to || range.to <= today || actual.buckets.length === 0) {
+    return { buckets: actual.buckets, series: actual.series.map((s) => ({ name: s.name, actual: s.data, estimate: s.data.map(() => 0) })), skipped: actual.skipped };
+  }
+
+  const firstDay = sessions.reduce<string | null>((first, session) => {
+    const day = session.startedAt ? bucketKey(session.startedAt, "day") : null;
+    return day && (!first || day < first) ? day : first;
+  }, null);
+  const start = range.from ?? firstDay;
+  if (!start || start > today) {
+    return { buckets: actual.buckets, series: actual.series.map((s) => ({ name: s.name, actual: s.data, estimate: s.data.map(() => 0) })), skipped: actual.skipped };
+  }
+  const dayNumber = (day: string) => {
+    const [year, month, date] = day.split("-").map(Number);
+    return Date.UTC(year, month - 1, date) / 86_400_000;
+  };
+  const elapsedDays = Math.max(1, dayNumber(today) - dayNumber(start));
+  const includeToday = start === today;
+  const training = sessions.filter((session) => {
+    const day = session.startedAt ? bucketKey(session.startedAt, "day") : null;
+    return day !== null && day >= start && (day < today || (includeToday && day === today));
+  });
+  const totals = new Map<string, number>();
+  for (const session of training) {
+    const name = SOURCE_LABEL[session.source];
+    const value = metric === "tokens" ? totalTokens(session.usage) : (session.costUsd ?? 0);
+    totals.set(name, (totals.get(name) ?? 0) + value);
+  }
+  const endBucket = bucketKey(`${range.to}T12:00:00`, b)!;
+  const buckets = bucketRange(actual.buckets[0], endBucket, b);
+  const index = new Map(buckets.map((key, i) => [key, i]));
+  const series = actual.series.map((s) => ({
+    name: s.name,
+    actual: buckets.map((_, i) => s.data[i] ?? 0),
+    estimate: buckets.map(() => 0),
+  }));
+  const tomorrow = parseKey(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  for (let day = tomorrow; ymd(day) <= range.to; day.setDate(day.getDate() + 1)) {
+    const i = index.get(bucketKey(day.toISOString(), b)!)!;
+    for (const s of series) s.estimate[i] += (totals.get(s.name) ?? 0) / elapsedDays;
+  }
+  return { buckets, series, skipped: actual.skipped };
+}
+
+export function monthlyHarnessSummary(sessions: SessionSummary[]) {
+  const rows = new Map<string, { month: string; harness: string; tokens: number; cost: number; priced: boolean; unpriced: boolean }>();
+  for (const session of sessions) {
+    const month = session.startedAt ? bucketKey(session.startedAt, "month") : null;
+    if (!month) continue;
+    const harness = SOURCE_LABEL[session.source];
+    const key = `${month}:${session.source}`;
+    let row = rows.get(key);
+    if (!row) {
+      row = { month, harness, tokens: 0, cost: 0, priced: false, unpriced: false };
+      rows.set(key, row);
+    }
+    row.tokens += totalTokens(session.usage);
+    if (session.costUsd == null) row.unpriced = true;
+    else {
+      row.cost += session.costUsd;
+      row.priced = true;
+    }
+    if (session.unpricedModels?.length > 0) row.unpriced = true;
+  }
+  return [...rows.values()].sort((a, b) => b.month.localeCompare(a.month) || a.harness.localeCompare(b.harness));
 }
 
 export interface Slice {

@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { SessionDetail, SessionSummary } from "../types";
+  import type { DateRange } from "../dateRange";
   import { keyOf } from "../filters";
   import { getSessionsDetail } from "../api";
   import { fmtCompact, fmtInt, fmtUsd } from "../format";
   import {
     breakdown,
-    stackedBy,
+    forecastByHarness,
+    monthlyHarnessSummary,
     timeSeries,
     type Bucket,
     type Dim,
@@ -18,13 +20,13 @@
 
   interface Props {
     sessions: SessionSummary[];
+    dateRange: DateRange;
   }
-  let { sessions }: Props = $props();
+  let { sessions, dateRange }: Props = $props();
 
   let bucket = $state<Bucket>("day");
   let metric = $state<Metric>("tokens");
   let pieDim = $state<Dim>("source");
-  let stackDim = $state<"source" | "model">("source");
 
   let themeTick = $state(0);
   onMount(() => onThemeChange(() => themeTick++));
@@ -38,7 +40,7 @@
   let loading = $state(false);
   let loadError = $state<string | null>(null);
 
-  const needModels = $derived(pieDim === "model" || stackDim === "model");
+  const needModels = $derived(pieDim === "model");
 
   $effect(() => {
     if (!needModels) {
@@ -87,16 +89,14 @@
   const fmtAxis = (m: Metric) => (m === "cost" ? (v: number) => fmtUsd(v) : (v: number) => fmtCompact(v));
 
   // ---- data ----
-  const ts = $derived(timeSeries(sessions, bucket));
-  const stacked = $derived.by(() => {
-    cacheVer;
-    return stackedBy(sessions, bucket, stackDim, metric, cache);
-  });
+  const stacked = $derived(forecastByHarness(sessions, bucket, metric, dateRange));
+  const monthly = $derived(monthlyHarnessSummary(sessions));
+  const timeData = $derived(timeSeries(sessions, bucket));
   const pie = $derived.by(() => {
     cacheVer;
     return breakdown(sessions, pieDim, metric, cache);
   });
-  const skipped = $derived(ts.skipped);
+  const skipped = $derived(stacked.skipped);
 
   // ---- options ----
   function baseAxes(buckets: string[], th: ReturnType<typeof readTheme>) {
@@ -126,33 +126,39 @@
   const optA = $derived.by((): EChartsOption => {
     themeTick;
     const th = readTheme();
+    const hasForecast = stacked.series.some((s) => s.estimate.some((value) => value > 0));
     const other: Metric = metric === "tokens" ? "cost" : "tokens";
-    const label = (m: Metric) => (m === "tokens" ? "Tokens" : "Cost (USD)");
-    const vals = (m: Metric) => (m === "tokens" ? ts.tokens : ts.cost);
+    const otherValues = other === "tokens" ? timeData.tokens : timeData.cost;
+    const otherByBucket = new Map(timeData.buckets.map((key, i) => [key, otherValues[i]]));
     return {
-      ...baseAxes(ts.buckets, th),
-      color: [th.accent, th.palette[2]],
-      tooltip: { ...tooltipBase(th), trigger: "axis" },
-      yAxis: [
-        yAxis(th, metric),
-        yAxis(th, other, { splitLine: { show: false } }),
-      ],
-      series: [
-        {
-          name: label(metric),
-          type: "bar",
-          data: vals(metric),
-          tooltip: { valueFormatter: fmtVal(metric) },
-        },
-        {
-          name: label(other),
-          type: "line",
-          yAxisIndex: 1,
-          data: vals(other),
-          showSymbol: ts.buckets.length < 60,
-          tooltip: { valueFormatter: fmtVal(other) },
-        },
-      ],
+      ...baseAxes(stacked.buckets, th),
+      tooltip: { ...tooltipBase(th), trigger: "axis", valueFormatter: (v: any) => fmtVal(metric)(Number(v)) },
+      yAxis: [yAxis(th, metric), yAxis(th, other, { splitLine: { show: false } })],
+      series: [...stacked.series.flatMap((s, i) => {
+        const color = colorFor(th, s.name, i);
+        const actual = {
+          name: s.name,
+          type: "bar" as const,
+          stack: "usage",
+          data: s.actual,
+          itemStyle: { color },
+        };
+        if (!hasForecast) return [actual];
+        return [actual, {
+          name: `${s.name} estimate`,
+          type: "bar" as const,
+          stack: "usage",
+          data: s.estimate,
+          itemStyle: { color, opacity: 0.4, decal: { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [2, 4], rotation: -0.5 } },
+        }];
+      }), {
+        name: other === "tokens" ? "Tokens" : "Cost (USD)",
+        type: "line",
+        yAxisIndex: 1,
+        data: stacked.buckets.map((key) => otherByBucket.get(key) ?? null),
+        showSymbol: stacked.buckets.length < 60,
+        tooltip: { valueFormatter: fmtVal(other) },
+      }],
     };
   });
 
@@ -184,23 +190,6 @@
       ],
     };
   });
-
-  const optD = $derived.by((): EChartsOption => {
-    themeTick;
-    const th = readTheme();
-    return {
-      ...baseAxes(stacked.buckets, th),
-      tooltip: { ...tooltipBase(th), trigger: "axis", valueFormatter: (v: any) => fmtVal(metric)(Number(v)) },
-      yAxis: yAxis(th, metric),
-      series: stacked.series.map((s, i) => ({
-        name: s.name,
-        type: "bar",
-        stack: "s",
-        data: s.data,
-        itemStyle: { color: colorFor(th, s.name, i) },
-      })),
-    };
-  });
 </script>
 
 <div class="charts">
@@ -228,13 +217,6 @@
         <option value="project">Project</option>
       </select>
     </label>
-    <label>
-      Stacked by
-      <select bind:value={stackDim}>
-        <option value="source">Harness</option>
-        <option value="model">Model</option>
-      </select>
-    </label>
     {#if skipped > 0}
       <span class="note">{skipped} sessions without start time not shown</span>
     {/if}
@@ -257,12 +239,20 @@
         {/if}
       </section>
       <section class="card">
-        <h3>{metric === "tokens" ? "Tokens" : "Cost"} by {stackDim === "source" ? "harness" : "model"} over time</h3>
-        {#if stackDim === "model" && !modelsReady}
-          <div class="state">{loadError ? `Failed to load turns: ${loadError}` : "Loading turns…"}</div>
-        {:else}
-          <EChart option={optD} />
-        {/if}
+        <h3>Monthly harness summary</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Month</th><th>Harness</th><th>Tokens</th><th>Cost</th></tr></thead>
+            <tbody>
+              {#each monthly as row (`${row.month}:${row.harness}`)}
+                <tr>
+                  <td>{row.month}</td><td>{row.harness}</td><td>{fmtInt(row.tokens)}</td>
+                  <td>{row.priced ? fmtUsd(row.cost) : "—"}{row.unpriced && row.priced ? " + unpriced" : ""}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   {/if}
@@ -315,6 +305,10 @@
     font-size: 13px;
     font-weight: 600;
   }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; text-align: left; }
+  th, td { padding: 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
   .state {
     padding: 24px;
     text-align: center;
