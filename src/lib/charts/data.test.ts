@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionDetail, SessionSummary, TokenUsage } from "../types";
-import { keyOf } from "../filters";
-import { breakdown, bucketKey, bucketRange, stackedBy, timeSeries, tokenTypeSeries } from "./data";
+import { applyFilter, keyOf } from "../filters";
+import { breakdown, bucketKey, bucketRange, forecastByHarness, monthlyHarnessSummary, stackedBy, timeSeries, tokenTypeSeries } from "./data";
 
 const local = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).toISOString();
 const usage = (o: Partial<TokenUsage> = {}): TokenUsage => ({
@@ -81,6 +81,77 @@ describe("timeSeries", () => {
   });
   it("empty", () => {
     expect(timeSeries([], "day").buckets).toEqual([]);
+  });
+});
+
+describe("forecastByHarness", () => {
+  const sessions = [
+    sess("a", local(2026, 12, 1), { usage: usage({ input: 20 }), costUsd: 4 }),
+    sess("b", local(2026, 12, 3), { source: "codex", usage: usage({ input: 9 }), costUsd: 3 }),
+    sess("today", local(2026, 12, 4), { usage: usage({ input: 100 }), costUsd: 10 }),
+  ];
+  const now = new Date(2026, 11, 4, 12);
+  const range = { preset: "custom" as const, from: "2026-12-01", to: "2026-12-10" };
+
+  it("estimates future days through the inclusive end using completed days", () => {
+    const result = forecastByHarness(sessions, "day", "tokens", range, now);
+    expect(result.buckets.at(-1)).toBe("2026-12-10");
+    const claude = result.series.find((series) => series.name === "Claude")!;
+    expect(claude.actual.slice(0, 4)).toEqual([20, 0, 0, 100]);
+    expect(claude.estimate.slice(0, 4)).toEqual([0, 0, 0, 0]);
+    expect(claude.estimate.slice(4)).toEqual(Array(6).fill(20 / 3));
+    expect(result.series.find((series) => series.name === "Codex")!.estimate.slice(4)).toEqual(Array(6).fill(3));
+  });
+
+  it("groups only remaining days into week and month buckets", () => {
+    const weekly = forecastByHarness(sessions, "week", "cost", range, now);
+    expect(weekly.buckets).toEqual(["2026-11-30", "2026-12-07"]);
+    expect(weekly.series.find((series) => series.name === "Claude")!.estimate).toEqual([8 / 3, 16 / 3]);
+    const monthly = forecastByHarness(sessions, "month", "cost", range, now);
+    expect(monthly.buckets).toEqual(["2026-12"]);
+    expect(monthly.series.find((series) => series.name === "Claude")!.estimate[0]).toBeCloseTo(8);
+  });
+
+  it("does not estimate past ranges and uses today when it is the first day", () => {
+    const past = forecastByHarness(sessions.slice(0, 2), "day", "tokens", { ...range, to: "2026-12-03" }, now);
+    expect(past.series.every((series) => series.estimate.every((value) => value === 0))).toBe(true);
+    const today = forecastByHarness(sessions.slice(2), "day", "tokens", { ...range, from: "2026-12-04", to: "2026-12-05" }, now);
+    expect(today.series[0].estimate).toEqual([0, 100]);
+  });
+
+  it("keeps future-dated actual sessions aligned with their dates", () => {
+    const future = sess("future", local(2026, 12, 8), { usage: usage({ input: 30 }) });
+    const result = forecastByHarness([...sessions, future], "day", "tokens", range, now);
+    expect(result.series.find((series) => series.name === "Claude")!.actual[result.buckets.indexOf("2026-12-08")]).toBe(30);
+    expect(result.buckets.at(-1)).toBe("2026-12-10");
+  });
+});
+
+describe("monthlyHarnessSummary", () => {
+  it("sums selected sessions per month and harness while retaining unpriced costs", () => {
+    const rows = monthlyHarnessSummary([
+      sess("a", local(2026, 12, 1), { usage: usage({ input: 20, cacheRead: 5 }), costUsd: 4 }),
+      sess("b", local(2026, 12, 2), { usage: usage({ output: 7 }), costUsd: null }),
+      sess("c", local(2026, 11, 30), { source: "codex", costUsd: null }),
+      sess("undated", null),
+    ]);
+    expect(rows).toEqual([
+      { month: "2026-12", harness: "Claude", tokens: 32, cost: 4, priced: true, unpriced: true },
+      { month: "2026-11", harness: "Codex", tokens: 10, cost: 0, priced: false, unpriced: true },
+    ]);
+  });
+
+  it("only totals sessions inside a partial-month selection", () => {
+    const sessions = [
+      sess("before", local(2026, 12, 1), { usage: usage({ input: 100 }) }),
+      sess("inside", local(2026, 12, 2), { usage: usage({ input: 20 }), costUsd: 2 }),
+      sess("end", local(2026, 12, 3, 23), { usage: usage({ input: 5 }), costUsd: 1 }),
+      sess("after", local(2026, 12, 4), { usage: usage({ input: 100 }) }),
+    ];
+    const selected = applyFilter(sessions, { source: "all", search: "", from: "2026-12-02", to: "2026-12-03" });
+    expect(monthlyHarnessSummary(selected)).toEqual([
+      { month: "2026-12", harness: "Claude", tokens: 25, cost: 3, priced: true, unpriced: false },
+    ]);
   });
 });
 

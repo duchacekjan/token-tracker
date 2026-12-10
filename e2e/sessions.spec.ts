@@ -7,6 +7,7 @@ const { version } = JSON.parse(readFileSync(new URL("../package.json", import.me
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date(2026, 11, 4, 12) });
   await page.goto("/");
+  await page.getByRole("button", { name: "Data", exact: true }).click();
   await expect(page.getByTestId("session-row")).toHaveCount(6);
 });
 
@@ -52,6 +53,7 @@ test("paginates sessions and adapts to narrow screens", async ({ page }) => {
     };
   }, sessions);
   await page.reload();
+  await page.getByRole("button", { name: "Data", exact: true }).click();
 
   const pagination = page.getByRole("navigation", { name: "Session pages" });
   const first = pagination.getByRole("button", { name: "First page" });
@@ -108,12 +110,14 @@ test("restores relative and custom date selections across reloads", async ({ pag
   await expect(popup.getByRole("button", { name: "Next month" })).toBeDisabled();
   await popup.getByRole("button", { name: "Yesterday", exact: true }).click();
   await page.reload();
+  await page.getByRole("button", { name: "Data", exact: true }).click();
   await expect(trigger).toContainText("Yesterday");
   await trigger.click();
   await expect(popup.getByRole("button", { name: "Thursday, December 3, 2026" })).toHaveAttribute("aria-pressed", "true");
   await popup.getByRole("button", { name: "Cancel" }).click();
   await page.clock.fastForward("24:00:00");
   await page.reload();
+  await page.getByRole("button", { name: "Data", exact: true }).click();
   await expect(trigger).toContainText("Yesterday");
   await trigger.click();
   await expect(popup.getByRole("button", { name: "Friday, December 4, 2026" })).toHaveAttribute("aria-pressed", "true");
@@ -133,12 +137,14 @@ test("restores relative and custom date selections across reloads", async ({ pag
   await popup.getByRole("button", { name: "Thursday, December 3, 2026" }).click();
   await popup.getByRole("button", { name: "Apply" }).click();
   await page.reload();
+  await page.getByRole("button", { name: "Data", exact: true }).click();
   await expect(trigger).toContainText("Dec 1, 2026");
   await expect(trigger).toContainText("Dec 3, 2026");
   await expect(page.getByTestId("session-row")).toHaveCount(3);
   await trigger.click();
   await popup.getByRole("button", { name: "All dates", exact: true }).click();
   await page.reload();
+  await page.getByRole("button", { name: "Data", exact: true }).click();
   await expect(trigger).toContainText("All dates");
   await expect(page.getByTestId("session-row")).toHaveCount(6);
 });

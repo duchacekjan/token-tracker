@@ -1,17 +1,32 @@
 import { test, expect, type Page } from "@playwright/test";
 
-test("sidebar switches between dashboard and settings", async ({ page }) => {
+test("sidebar switches between dashboard, data and settings", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
   await page.goto("/");
   const dashboard = page.getByRole("button", { name: "Dashboard" });
+  const data = page.getByRole("button", { name: "Data", exact: true });
   const settings = page.getByRole("button", { name: "Settings" });
   await expect(dashboard).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "Date range" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Monthly harness summary" })).toBeVisible();
+  await expect(page.getByTestId("source-filter")).toHaveCount(0);
+  await expect(page.getByTestId("session-row")).toHaveCount(0);
+  await page.getByRole("button", { name: "Date range" }).click();
+  await page.getByRole("dialog", { name: "Choose date range" }).getByRole("button", { name: "Yesterday", exact: true }).click();
+  await data.click();
+  await expect(data).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("source-filter")).toBeVisible();
+  await expect(page.getByTestId("search-filter")).toBeVisible();
+  await expect(page.getByTestId("session-row")).toHaveCount(6);
+  await expect(page.getByRole("button", { name: "Date range" })).toContainText("This month");
   await settings.click();
   await expect(settings).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Widget" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
   await dashboard.click();
   await expect(dashboard).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("source-filter")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Date range" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Date range" })).toContainText("Yesterday");
 });
 
 async function mockUpdater(page: Page) {
@@ -112,7 +127,7 @@ test("native Settings action opens the Settings page", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Updates" })).toBeVisible();
 });
 
-test("tray Open Dashboard returns from Settings to the session list", async ({ page }) => {
+test("tray Open Dashboard returns from Settings to the dashboard", async ({ page }) => {
   await mockUpdater(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
@@ -120,7 +135,7 @@ test("tray Open Dashboard returns from Settings to the session list", async ({ p
   await expect.poll(() => page.evaluate(() => typeof (window as any).__openDashboard)).toBe("function");
   await page.evaluate(() => (window as any).__openDashboard());
   await expect(page.getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("source-filter")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Date range" })).toBeVisible();
 });
 
 test("update interval is saved and native update notifications refresh availability", async ({ page }) => {
