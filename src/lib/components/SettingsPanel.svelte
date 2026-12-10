@@ -27,7 +27,7 @@
   let saving = $state(false);
   let refreshing = $state(false);
   let pickingDirectory = $state(false);
-  let harnessFoldersExpanded = $state(true);
+  let harnessExpanded = $state(true);
   let newClaude = $state("");
   let newCodex = $state("");
   let newGemini = $state("");
@@ -197,18 +197,18 @@
         Widget
       </a>
       <div class="harness-group">
-        <button class="harness-group-label" id="harness-folders-label" type="button" aria-expanded={harnessFoldersExpanded} aria-controls="harness-folder-links" onclick={() => (harnessFoldersExpanded = !harnessFoldersExpanded)}>
+        <button class="harness-group-label" id="harness-label" type="button" aria-expanded={harnessExpanded} aria-controls="harness-links" onclick={() => (harnessExpanded = !harnessExpanded)}>
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
             <path d="M3 7.5h7l2 2H21v8.8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 18.3z" />
             <path d="M3 10h18" />
           </svg>
-          <span>Harnesses folders</span>
-          <span class="disclosure" aria-hidden="true">{harnessFoldersExpanded ? "▾" : "▸"}</span>
+          <span>Harness</span>
+          <span class="disclosure" aria-hidden="true">{harnessExpanded ? "▾" : "▸"}</span>
         </button>
-        <ul class="harness-links" id="harness-folder-links" aria-labelledby="harness-folders-label" hidden={!harnessFoldersExpanded}>
+        <ul class="harness-links" id="harness-links" aria-labelledby="harness-label" hidden={!harnessExpanded}>
           {#each harnesses as harness (harness.id)}
             <li>
-              <a href="#settings-{harness.id}-directories">
+              <a href="#settings-{harness.id}">
                 <span class="nav-icon harness-icon"><HarnessIcon source={harness.id} /></span>
                 {harness.name}
               </a>
@@ -342,22 +342,19 @@
           {#if thresholdError}<p class="threshold-error" role="alert">Enter whole numbers from 0 to 100 in increasing order.</p>{/if}
         </fieldset>
       </div>
-      <h2 id="settings-billing-cycles">Billing cycles</h2>
-      <div class="section preferences">
-        {#each harnesses as harness (harness.id)}
-          <div class="preference">
-            <span class="cycle-label"><span class="nav-icon harness-icon"><HarnessIcon source={harness.id} /></span>{harness.name}</span>
+      {#each [{ kind: "claude" as const, title: harnesses[0].name, dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: harnesses[1].name, dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: harnesses[2].name, dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: harnesses[3].name, dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
+        <h2 id="settings-{g.kind}">{g.title}</h2>
+        <div class="section harness-panel">
+          <h3>Billing cycle</h3>
+          <div class="cycle-row">
             <span class="cycle-controls">
-              <input type="date" min="1970-01-01" max="9999-12-31" aria-label="{harness.name} billing cycle start" disabled={saving} value={view.settings.billingCycleStarts?.[harness.id] ?? ""} onchange={(e) => setCycleStart(harness.id, e.currentTarget.value)} />
-              <button type="button" disabled={saving || !view.settings.billingCycleStarts?.[harness.id]} onclick={() => setCycleStart(harness.id, "")}>Clear</button>
+              <input type="date" min="1970-01-01" max="9999-12-31" aria-label="{g.title} billing cycle start" disabled={saving} value={view.settings.billingCycleStarts?.[g.kind] ?? ""} onchange={(e) => setCycleStart(g.kind, e.currentTarget.value)} />
+              <button type="button" disabled={saving || !view.settings.billingCycleStarts?.[g.kind]} onclick={() => setCycleStart(g.kind, "")}>Clear</button>
             </span>
           </div>
-        {/each}
-        <p class="muted">Cycle repeats monthly from this date. A cycle is named after the month it starts in. Unset = calendar month.</p>
-      </div>
-      {#each [{ kind: "claude" as const, title: harnesses[0].name, dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: harnesses[1].name, dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: harnesses[2].name, dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: harnesses[3].name, dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
-        <h2 id="settings-{g.kind}-directories">{g.title} directories</h2>
-        <div class="section">
+          <p class="muted">Cycle repeats monthly from this date. A cycle is named after the month it starts in. Unset = calendar month.</p>
+          <div class="panel-divider" role="presentation"></div>
+          <h3>Directories</h3>
           {#if g.kind === "claude" && claudeDesktopOnly}<p class="muted">Claude Desktop only — Claude Code CLI not found. Quotas use the Claude Desktop sign-in; usage logs need Claude Code.</p>{/if}
           <p class="muted">Effective directories (read-only)</p>
           <ul class="dirlist">
@@ -467,7 +464,8 @@
   .progress-preview { display: block; width: 40px; height: 6px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
   .progress-preview span { display: block; width: 65%; height: 100%; border-radius: inherit; background: var(--accent); }
   .donut-preview { width: 22px; height: 22px; border: 3px solid var(--surface-2); border-top-color: var(--accent); border-right-color: var(--accent); border-bottom-color: var(--accent); border-radius: 50%; }
-  .cycle-label { display: inline-flex; align-items: center; gap: 8px; }
+  .harness-panel h3 { margin: 0 0 8px; font-size: 1em; }
+  .panel-divider { border-top: 1px solid var(--border); margin: 14px 0; }
   .cycle-controls { display: inline-flex; align-items: center; gap: 8px; }
   .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .harness-picker legend { padding: 0 6px 0 0; }
