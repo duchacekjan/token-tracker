@@ -88,6 +88,12 @@
 
   // ---- formatting ----
   const fmtVal = (m: Metric) => (m === "cost" ? (v: number) => fmtUsd(v) : (v: number) => fmtInt(v));
+  const fmtTokens = (value: number) => {
+    const compact = fmtCompact(value);
+    const match = /^(.*?)([KMB])?$/.exec(compact);
+    const unit = match?.[2] ? `${match[2]}Tok` : "Tok";
+    return `${match?.[1] ?? compact} ${unit}`;
+  };
   const fmtAxis = (m: Metric) => (m === "cost" ? (v: number) => fmtUsd(v) : (v: number) => fmtCompact(v));
 
   // ---- data ----
@@ -254,14 +260,14 @@
                     {/if}
                   </td>
                   <td>{row.harnesses.length ? "Total" : "—"}</td>
-                  <td>{row.tokens == null ? "—" : `${fmtCompact(row.tokens)}tok`}</td>
+                  <td>{row.tokens == null ? "—" : fmtTokens(row.tokens)}</td>
                   <td>{row.cost == null ? "—" : fmtUsd(row.cost)}</td>
                 </tr>
                 {#if expandedMonths[row.month]}
                   {#each row.harnesses as harness (harness.harness)}
                     <tr class="harness-row">
                       <td></td><td>{harness.harness}</td>
-                      <td>{fmtCompact(harness.tokens)}tok</td><td>{fmtUsd(harness.cost)}</td>
+                      <td>{fmtTokens(harness.tokens)}</td><td>{fmtUsd(harness.cost)}</td>
                     </tr>
                   {/each}
                 {/if}
