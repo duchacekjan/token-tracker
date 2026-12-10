@@ -211,6 +211,52 @@ fn handle_menu(app: &tauri::AppHandle, id: &str) {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn widget_collection_behavior(
+    current: objc2_app_kit::NSWindowCollectionBehavior,
+    joins_all_applications: bool,
+) -> objc2_app_kit::NSWindowCollectionBehavior {
+    use objc2_app_kit::NSWindowCollectionBehavior as Behavior;
+
+    let mut behavior = current
+        & !(Behavior::MoveToActiveSpace
+            | Behavior::FullScreenPrimary
+            | Behavior::FullScreenNone
+            | Behavior::Primary
+            | Behavior::Auxiliary
+            | Behavior::CanJoinAllApplications);
+    behavior |= Behavior::CanJoinAllSpaces | Behavior::FullScreenAuxiliary;
+    if joins_all_applications {
+        behavior |= Behavior::CanJoinAllApplications;
+    }
+    behavior
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod widget_window_tests {
+    use super::widget_collection_behavior;
+    use objc2_app_kit::NSWindowCollectionBehavior as Behavior;
+
+    #[test]
+    fn collection_behavior_supports_old_and_new_macos() {
+        let current = Behavior::MoveToActiveSpace
+            | Behavior::FullScreenPrimary
+            | Behavior::FullScreenNone
+            | Behavior::Primary
+            | Behavior::Auxiliary
+            | Behavior::IgnoresCycle;
+        let expected = Behavior::CanJoinAllSpaces
+            | Behavior::FullScreenAuxiliary
+            | Behavior::IgnoresCycle;
+
+        assert_eq!(widget_collection_behavior(current, false), expected);
+        assert_eq!(
+            widget_collection_behavior(current, true),
+            expected | Behavior::CanJoinAllApplications
+        );
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -254,16 +300,22 @@ pub fn run() {
             let widget = widget.build()?;
             #[cfg(target_os = "macos")]
             {
-                use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+                use objc2_app_kit::NSWindow;
+                use objc2_foundation::{NSOperatingSystemVersion, NSProcessInfo};
 
                 // setup runs on the main thread and the window owns this NSWindow.
                 let native_window = unsafe { &*widget.ns_window()?.cast::<NSWindow>() };
-                let behavior = native_window.collectionBehavior();
-                native_window.setCollectionBehavior(
-                    (behavior & !NSWindowCollectionBehavior::FullScreenPrimary)
-                        | NSWindowCollectionBehavior::CanJoinAllSpaces
-                        | NSWindowCollectionBehavior::FullScreenAuxiliary,
+                let supported = NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(
+                    NSOperatingSystemVersion {
+                        majorVersion: 13,
+                        minorVersion: 0,
+                        patchVersion: 0,
+                    },
                 );
+                native_window.setCollectionBehavior(widget_collection_behavior(
+                    native_window.collectionBehavior(),
+                    supported,
+                ));
             }
             widget_state::initialize(app.handle(), &widget, settings.background_mode)?;
             setup_app_menu(app.handle())?;
