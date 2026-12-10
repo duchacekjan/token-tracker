@@ -277,16 +277,16 @@ The Dashboard draws sessions within its selected date range. Sessions with no st
 
 The controls are:
 
-- **Bucket.** Day, week or month. Buckets use local time, and weeks start on Monday. Buckets with no sessions between the first and last session are shown as zero.
+- **Bucket.** Day, week or month. Weeks start on Monday. The chart keeps a point at the actual-to-forecast split, even when it falls inside a week or month.
 - **Metric.** Tokens or USD. Tokens is input + output + cache creation + cache read. Reasoning is not added, because Codex reports it inside output tokens. USD is the estimated cost from [Pricing](#pricing). Sessions without a price count as zero.
 - **Pie by.** Harness, model or project.
-- **Main chart.** Stacks usage by harness and shows estimates separately from actuals.
+- **Main chart.** Shows cumulative tokens and estimated USD across harnesses. Solid lines show actuals, and dashed lines show forecasts.
 
 The chart grid places the main timeline across both columns. The breakdown pie and monthly summary appear side by side below it. The grid uses one column on screens narrower than 900px.
 
 The cards are:
 
-- **Tokens or cost over time.** Bars stack each harness's selected metric per bucket. The line shows the other metric on a second axis. When the selected date range has a finite future end, estimated daily usage is added from tomorrow through that end. Estimates use each harness's average per day across completed days in the selected range. A range starting today uses today's usage as its rate when available. Choose day, week or month buckets without changing the estimate period. Open-ended ranges and ranges ending today or earlier have no forecast.
+- **Cumulative usage.** The chart starts at the selected range's first day. **All dates** starts at the earliest logged session and runs through today, or the latest future-dated session. Selected date ranges include both endpoints. The chart plots two running totals across harnesses: tokens and estimated USD, on separate axes. Solid lines show actual totals. Dashed lines show forecasts. Forecasts average up to four previous matching weekdays, using earlier predictions as samples for later estimates. When no matching weekdays are available, they use available daily history from the prior 28 days. Choose day, week or month to control displayed points.
 - **Breakdown.** A pie of the selected metric, split by the chosen dimension.
 - **Monthly harness summary.** Actual tokens and cost by harness for each month represented in the selected Dashboard date range. A partial-month range includes only sessions within the selected dates. Costs show `—` when none of a harness's sessions has priced cost, and `+ unpriced` when priced and unpriced sessions are mixed.
 
