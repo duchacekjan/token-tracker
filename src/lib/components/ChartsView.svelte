@@ -7,6 +7,7 @@
   import { fmtCompact, fmtInt, fmtUsd } from "../format";
   import {
     breakdown,
+    breakdownCosts,
     cumulativeForecast,
     monthlyHarnessSummary,
     type Bucket,
@@ -27,6 +28,7 @@
   let bucket = $state<Bucket>("day");
   let metric = $state<Metric>("tokens");
   let pieDim = $state<Dim>("source");
+  let expandedMonths = $state<Record<string, boolean>>({});
 
   let themeTick = $state(0);
   onMount(() => onThemeChange(() => themeTick++));
@@ -160,14 +162,17 @@
     themeTick;
     const th = readTheme();
     const total = pie.reduce((a, p) => a + p.value, 0);
+    const costs = breakdownCosts(sessions, pieDim, pie, cache);
+    const share = (value: number) => total ? ((value / total) * 100).toFixed(1) : "0.0";
     return {
       tooltip: {
         ...tooltipBase(th),
         trigger: "item",
         formatter: (p: any) =>
-          `${p.marker}${p.name}<br/><b>${fmtVal(metric)(p.value)}</b> (${total ? ((p.value / total) * 100).toFixed(1) : "0"}%)`,
+          `${p.marker}${p.name}<br/><b>${fmtVal(metric)(p.value)}</b> (${share(p.value)}%)${metric === "tokens" ? `<br/>Cost: ${fmtUsd(costs.get(p.name) ?? 0)}` : ""}`,
       },
-      legend: { type: "scroll", orient: "vertical", right: 0, top: 8, textStyle: { color: th.muted } },
+      legend: { type: "scroll", orient: "vertical", right: 0, top: 8, textStyle: { color: th.muted },
+        formatter: (name: string) => `${name} ${share(pie.find((slice) => slice.name === name)?.value ?? 0)}%` },
       series: [
         {
           type: "pie",
@@ -221,7 +226,7 @@
         <h3>Usage over time</h3>
         <EChart option={optA} />
       </section>
-      <section class="card">
+      <section class="card pie-card">
         <h3>{metric === "tokens" ? "Tokens" : "Cost"} by {pieDim === "source" ? "harness" : pieDim}</h3>
         {#if sessions.length === 0}
           <div class="state">No sessions match the date range.</div>
@@ -237,11 +242,29 @@
           <table>
             <thead><tr><th>Month</th><th>Harness</th><th>Tokens</th><th>Cost</th></tr></thead>
             <tbody>
-              {#each monthly as row (`${row.month}:${row.harness}`)}
+              {#each monthly as row (row.month)}
                 <tr>
-                  <td>{row.month}</td><td>{row.harness ?? "—"}</td><td>{row.tokens == null ? "—" : fmtInt(row.tokens)}</td>
-                  <td>{row.priced ? fmtUsd(row.cost) : "—"}{row.unpriced && row.priced ? " + unpriced" : ""}</td>
+                  <td>
+                    {#if row.harnesses.length}
+                      <button class="month-toggle" aria-expanded={!!expandedMonths[row.month]} onclick={() => (expandedMonths[row.month] = !expandedMonths[row.month])}>
+                        <span aria-hidden="true">{expandedMonths[row.month] ? "▾" : "▸"}</span> {row.month}
+                      </button>
+                    {:else}
+                      {row.month}
+                    {/if}
+                  </td>
+                  <td>{row.harnesses.length ? "Total" : "—"}</td>
+                  <td>{row.tokens == null ? "—" : `${fmtCompact(row.tokens)}tok`}</td>
+                  <td>{row.cost == null ? "—" : fmtUsd(row.cost)}</td>
                 </tr>
+                {#if expandedMonths[row.month]}
+                  {#each row.harnesses as harness (harness.harness)}
+                    <tr class="harness-row">
+                      <td></td><td>{harness.harness}</td>
+                      <td>{fmtCompact(harness.tokens)}tok</td><td>{fmtUsd(harness.cost)}</td>
+                    </tr>
+                  {/each}
+                {/if}
               {/each}
             </tbody>
           </table>
@@ -297,6 +320,9 @@
     font-size: 13px;
     font-weight: 600;
   }
+  .pie-card { align-self: start; }
+  .month-toggle { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; padding: 0; }
+  .harness-row { color: var(--muted); }
   .table-wrap { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; text-align: left; }
   th, td { padding: 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }

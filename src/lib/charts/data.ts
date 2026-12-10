@@ -284,32 +284,33 @@ export function monthlyHarnessSummary(sessions: SessionSummary[], now = new Date
     return `${date.getFullYear()}-${p2(date.getMonth() + 1)}`;
   });
   const selectedMonths = new Set(months);
-  const rows = new Map<string, { month: string; harness: string; tokens: number; cost: number; priced: boolean; unpriced: boolean }>();
+  const rows = new Map<string, Map<string, { harness: string; tokens: number; cost: number }>>();
   for (const session of sessions) {
     const month = session.startedAt ? bucketKey(session.startedAt, "month") : null;
     if (!month || !selectedMonths.has(month)) continue;
     const harness = SOURCE_LABEL[session.source];
-    const key = `${month}:${session.source}`;
-    let row = rows.get(key);
+    let monthRows = rows.get(month);
+    if (!monthRows) {
+      monthRows = new Map();
+      rows.set(month, monthRows);
+    }
+    let row = monthRows.get(harness);
     if (!row) {
-      row = { month, harness, tokens: 0, cost: 0, priced: false, unpriced: false };
-      rows.set(key, row);
+      row = { harness, tokens: 0, cost: 0 };
+      monthRows.set(harness, row);
     }
     row.tokens += totalTokens(session.usage);
-    if (session.costUsd == null) row.unpriced = true;
-    else {
-      row.cost += session.costUsd;
-      row.priced = true;
-    }
-    if (session.unpricedModels?.length > 0) row.unpriced = true;
+    row.cost += session.costUsd ?? 0;
   }
-  const result: { month: string; harness: string | null; tokens: number | null; cost: number; priced: boolean; unpriced: boolean }[] = [];
-  for (const month of months) {
-    const monthRows = [...rows.values()].filter((row) => row.month === month).sort((a, b) => a.harness.localeCompare(b.harness));
-    if (monthRows.length) result.push(...monthRows);
-    else result.push({ month, harness: null, tokens: null, cost: 0, priced: false, unpriced: false });
-  }
-  return result;
+  return months.map((month) => {
+    const harnesses = [...(rows.get(month)?.values() ?? [])].sort((a, b) => a.harness.localeCompare(b.harness));
+    return {
+      month,
+      tokens: harnesses.length ? harnesses.reduce((sum, row) => sum + row.tokens, 0) : null,
+      cost: harnesses.length ? harnesses.reduce((sum, row) => sum + row.cost, 0) : null,
+      harnesses,
+    };
+  });
 }
 
 export interface Slice {
@@ -336,4 +337,19 @@ export function breakdown(
   if (all.length <= TOP_N) return all;
   const rest = all.slice(TOP_N).reduce((x, r) => x + r.value, 0);
   return [...all.slice(0, TOP_N), { name: OTHER, value: rest }];
+}
+
+/** Known costs grouped into the same slices as the displayed breakdown. */
+export function breakdownCosts(
+  sessions: SessionSummary[], dim: Dim, slices: Slice[], details?: Details,
+): Map<string, number> {
+  const names = new Set(slices.map((slice) => slice.name));
+  const costs = new Map<string, number>();
+  for (const session of sessions) {
+    for (const [name, value] of contributions(session, dim, "cost", details)) {
+      const slice = names.has(name) ? name : OTHER;
+      if (names.has(slice)) costs.set(slice, (costs.get(slice) ?? 0) + value);
+    }
+  }
+  return costs;
 }
