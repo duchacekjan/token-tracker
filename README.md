@@ -94,6 +94,8 @@ The tray's **Settings…** command opens Settings directly. The app menu's **Set
 
 After an in-app update on macOS, a detached helper waits for the old app process to exit before opening the updated app bundle, preventing a second Dock icon. It waits up to 60 seconds and skips the automatic relaunch if the old process is still running. Other platforms use the standard Tauri restart.
 
+On macOS, the dashboard's display and position are saved while it is visible. They are restored after an in-app update and when reopening the dashboard from the widget or tray. If the saved display is unavailable, the system's current window placement is used.
+
 When a harness has both session and weekly quotas, the widget shows them as two halves of one ring with a visible gap between them. A single quota uses a complete ring.
 
 **Collapsed widget**
