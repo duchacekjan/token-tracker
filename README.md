@@ -6,9 +6,8 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 
 ## What it does
 
-- **Table.** Lists the sessions found in the log directories, with token totals and estimated cost. Claude Code worker transcripts are grouped under their parent session.
-- **Charts.** Shows token and cost totals over time, a breakdown by harness, model or project, and a stacked timeline by harness or model. See [Charts](#charts).
-- **Shared filters.** The filter bar applies to both tabs. See [Filters](#filters).
+- **Data.** Lists sessions found in the log directories, with token totals and estimated cost. Claude Code worker transcripts are grouped under their parent session. Search, harness and date filters, reload and CSV export are available on this page.
+- **Dashboard.** Shows charts and a monthly harness summary for its independent date range. See [Charts](#charts).
 - **CSV export.** Writes the filtered sessions, transcripts or turns to a CSV file. See [CSV export](#csv-export).
 - **Session detail.** Shows the token usage of one session, broken down by transcript.
 - **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity.
@@ -264,36 +263,34 @@ Claude Code runs subagents as separate transcripts. They are stored as `agent-<i
 
 ## Filters
 
-The Table and Charts tabs share one filter bar above them. The same filters apply to both tabs.
+The Data page has search, harness and date filters, plus reload and CSV export controls. The Dashboard has its own date range picker. Its date selection is remembered independently from the Data page filters.
 
 - **Source.** All sources, or only Claude, Codex, Gemini or Antigravity.
 - **Search.** Matches the project, session ID, model, and the label, agent ID and agent type of worker transcripts. See [Sessions and worker transcripts](#sessions-and-worker-transcripts).
 - **Date range.** Open the date-range input to show a preset sidebar and two month calendars. Choose a preset to apply it immediately. Choose **Custom** to enable the calendars, select a start and end date, then click **Apply**. **Cancel** leaves the previous range unchanged. **All dates** clears the range. Weeks run Monday through Sunday. Dates use local time and both ends are inclusive. A session is kept when its start time falls on a day within the range; sessions without a start time are excluded when a range is active. The selection is remembered when the app is reopened, and relative ranges move with the calendar.
 
-The count next to the **Reload** and **Export CSV** icon buttons shows how many sessions match, out of the total. Reload runs the scan again. Export CSV opens the export dialog. See [CSV export](#csv-export).
+On Data, the count next to the **Reload** and **Export CSV** icon buttons shows how many sessions match, out of the total. Reload runs the scan again. Export CSV opens the export dialog. See [CSV export](#csv-export).
 
 ## Charts
 
-The Charts tab draws the sessions that pass the shared filters. Sessions with no start time are not drawn, and the controls note how many were skipped.
+The Dashboard draws sessions within its selected date range. Sessions with no start time are not drawn, and the controls note how many were skipped.
 
 The controls are:
 
 - **Bucket.** Day, week or month. Buckets use local time, and weeks start on Monday. Buckets with no sessions between the first and last session are shown as zero.
 - **Metric.** Tokens or USD. Tokens is input + output + cache creation + cache read. Reasoning is not added, because Codex reports it inside output tokens. USD is the estimated cost from [Pricing](#pricing). Sessions without a price count as zero.
 - **Pie by.** Harness, model or project.
-- **Stacked by.** Harness or model.
+- **Main chart.** Stacks usage by harness and shows estimates separately from actuals.
 
-The pie and the stacked chart show the 10 largest values, and group the rest as `Other`.
-
-The chart grid places the first card across both columns. The breakdown pie and stacked timeline appear side by side below it. The grid uses one column on screens narrower than 900px.
+The chart grid places the main timeline across both columns. The breakdown pie and monthly summary appear side by side below it. The grid uses one column on screens narrower than 900px.
 
 The cards are:
 
-- **Tokens or cost over time.** Bars show the selected metric per bucket. The line shows the other metric on a second axis.
+- **Tokens or cost over time.** Bars stack each harness's selected metric per bucket. The line shows the other metric on a second axis. When the selected date range has a finite future end, estimated daily usage is added from tomorrow through that end. Estimates use each harness's average per day across completed days in the selected range. A range starting today uses today's usage as its rate when available. Choose day, week or month buckets without changing the estimate period. Open-ended ranges and ranges ending today or earlier have no forecast.
 - **Breakdown.** A pie of the selected metric, split by the chosen dimension.
-- **Stacked over time.** The selected metric per bucket, stacked by harness or model.
+- **Monthly harness summary.** Actual tokens and cost by harness for each month represented in the selected Dashboard date range. A partial-month range includes only sessions within the selected dates. Costs show `—` when none of a harness's sessions has priced cost, and `+ unpriced` when priced and unpriced sessions are mixed.
 
-Breakdowns and stacks by model need the turns of each session. When one of these is selected, the app loads the turns of the shown sessions in batches of 100. The card shows `Loading turns…` until this finishes, or the error if it fails.
+Breakdowns by model need the turns of each session. When selected, the app loads the turns of shown sessions in batches of 100. The card shows `Loading turns…` until this finishes, or the error if it fails.
 
 ## Versioning and releases
 
@@ -445,11 +442,11 @@ Each turn is priced separately, using the price for its timestamp. Prices are fl
 ├── scripts/
 │   └── build-price-history.mjs   rebuilds the bundled price timeline
 ├── src/                          Svelte 5 frontend
-│   ├── App.svelte                tabs, shared filter state, export dialog
+│   ├── App.svelte                page navigation, filter state, export dialog
 │   └── lib/
 │       ├── api.ts                Tauri calls, with browser fallbacks
 │       ├── filters.ts            search and local-time date range
-│       ├── charts/               time buckets, breakdowns, ECharts theme
+│       ├── charts/               time buckets, forecasts, monthly summaries, ECharts theme
 │       ├── components/           tabs, filter bar, export dialog, session detail, floating widget (Widget.svelte, CollapsedTab.svelte), settings
 │       ├── widgetQuota.ts        widget quota amount, colour and collapsed window selection
 │       └── export/               CSV fields, row builder, quoting

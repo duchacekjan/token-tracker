@@ -11,6 +11,7 @@
 - Never bypass pull request rules unless the user specifically asks.
 - Keep all documentation up to date, including README and AGENTS.md, whenever code, behavior, setup, or instructions change.
 - The expanded widget and hover view show the app version to the left of the dashboard button. Keep this behavior documented in README.
+- Dashboard shows charts and a monthly harness summary with its own date range. Data holds the session table and search, harness and date filters, reload and CSV export controls. Keep the forecast and filter behavior documented in README.
 - Bundle harness marks as SVGs in `src/lib/assets/harnesses/`, render them through `src/lib/components/HarnessIcon.svelte`, and record their sources in README.
 
 ## App versioning and pull requests
