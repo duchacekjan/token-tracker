@@ -240,8 +240,7 @@
             <option value="off">Off</option>
           </select>
         </label>
-        <div class="preference">
-          <span>Manual check</span>
+        <div class="preference end">
           <button type="button" disabled={checkingUpdate} onclick={oncheckupdates}>{checkingUpdate ? "Checking?" : "Check for updates"}</button>
         </div>
       </div>
@@ -446,6 +445,7 @@
   }
   .preferences { padding: 4px 14px; }
   .preference { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+  .preference.end { justify-content: flex-end; }
   .update-label { display: flex; flex-direction: column; line-height: 1.1; }
   .version { color: var(--muted); font-size: 0.85em; }
   .preference + .preference { border-top: 1px solid var(--border); }
