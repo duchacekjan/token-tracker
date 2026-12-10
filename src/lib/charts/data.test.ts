@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionDetail, SessionSummary, TokenUsage } from "../types";
 import { keyOf } from "../filters";
-import { breakdown, bucketKey, bucketRange, cumulativeForecast, monthlyHarnessSummary, stackedBy, timeSeries, tokenTypeSeries } from "./data";
+import { breakdown, breakdownCosts, bucketKey, bucketRange, cumulativeForecast, monthlyHarnessSummary, stackedBy, timeSeries, tokenTypeSeries } from "./data";
 
 const local = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).toISOString();
 const usage = (o: Partial<TokenUsage> = {}): TokenUsage => ({
@@ -149,16 +149,20 @@ describe("monthlyHarnessSummary", () => {
     const rows = monthlyHarnessSummary([
       sess("a", local(2027, 1, 1), { usage: usage({ input: 20, cacheRead: 5 }), costUsd: 4 }),
       sess("b", local(2027, 1, 2), { usage: usage({ output: 7 }), costUsd: null }),
+      sess("d", local(2027, 1, 4), { source: "codex", usage: usage({ input: 8 }), costUsd: 2 }),
       sess("c", local(2026, 12, 30), { source: "codex", costUsd: null }),
       sess("before-window", local(2026, 7, 31), { costUsd: 999 }),
       sess("future", local(2027, 2, 1), { costUsd: 999 }),
       sess("undated", null),
     ], new Date(2027, 0, 15, 12));
     expect(rows).toEqual([
-      { month: "2027-01", harness: "Claude", tokens: 32, cost: 4, priced: true, unpriced: true },
-      { month: "2026-12", harness: "Codex", tokens: 10, cost: 0, priced: false, unpriced: true },
+      { month: "2027-01", tokens: 40, cost: 6, harnesses: [
+        { harness: "Claude", tokens: 32, cost: 4 },
+        { harness: "Codex", tokens: 8, cost: 2 },
+      ] },
+      { month: "2026-12", tokens: 10, cost: 0, harnesses: [{ harness: "Codex", tokens: 10, cost: 0 }] },
       ...["2026-11", "2026-10", "2026-09", "2026-08"].map((month) => ({
-        month, harness: null, tokens: null, cost: 0, priced: false, unpriced: false,
+        month, tokens: null, cost: null, harnesses: [],
       })),
     ]);
   });
@@ -166,7 +170,7 @@ describe("monthlyHarnessSummary", () => {
   it("returns one empty row for each of the last six months with no data", () => {
     const rows = monthlyHarnessSummary([], new Date(2027, 0, 15, 12));
     expect(rows.map((row) => row.month)).toEqual(["2027-01", "2026-12", "2026-11", "2026-10", "2026-09", "2026-08"]);
-    expect(rows.every((row) => row.harness === null && row.tokens === null && !row.priced && !row.unpriced)).toBe(true);
+    expect(rows.every((row) => row.harnesses.length === 0 && row.tokens === null && row.cost === null)).toBe(true);
   });
 });
 
@@ -207,6 +211,15 @@ describe("model split", () => {
 });
 
 describe("breakdown", () => {
+  it("includes known costs for visible slices and combines remaining projects into Other", () => {
+    const sessions = Array.from({ length: 12 }, (_, i) => sess(`cost-${i}`, local(2026, 12, 1), {
+      project: `/x/p${i}`, usage: usage({ input: 100 - i }), costUsd: i === 11 ? null : i,
+    }));
+    const slices = breakdown(sessions, "project", "tokens");
+    const costs = breakdownCosts(sessions, "project", slices);
+    expect(costs.get("p3")).toBe(3);
+    expect(costs.get("Other")).toBe(10);
+  });
   it("top 10 + Other, projects by name, includes null start", () => {
     const ss = Array.from({ length: 12 }, (_, i) =>
       sess(`s${i}`, i === 0 ? null : local(2025, 3, 1), {

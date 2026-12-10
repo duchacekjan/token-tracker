@@ -34,11 +34,16 @@ test("monthly overview stays unchanged when the dashboard date range changes", a
   await page.goto("/");
   const table = page.getByRole("heading", { name: "Monthly harness summary" }).locator("..").getByRole("table");
   const rows = table.locator("tbody tr");
-  await expect(rows).toHaveCount(7);
+  await expect(rows).toHaveCount(6);
   const initial = await rows.allTextContents();
-  expect(initial.map((row) => row.slice(0, 7))).toEqual([
-    "2027-01", "2027-01", "2026-12", "2026-11", "2026-10", "2026-09", "2026-08",
-  ]);
+  expect(initial.join(" ")).toMatch(/2027-01.*2026-12.*2026-11.*2026-10.*2026-09.*2026-08/);
+  const month = rows.first().getByRole("button", { name: "2027-01" });
+  await expect(month).toHaveAttribute("aria-expanded", "false");
+  await month.click();
+  await expect(month).toHaveAttribute("aria-expanded", "true");
+  await expect(table.locator("tr.harness-row")).toHaveCount(2);
+  await month.click();
+  await expect(table.locator("tr.harness-row")).toHaveCount(0);
   await page.getByRole("button", { name: "Date range" }).click();
   await page.getByRole("dialog", { name: "Choose date range" }).getByRole("button", { name: "Last month", exact: true }).click();
   await expect.poll(() => rows.allTextContents()).toEqual(initial);
@@ -53,6 +58,34 @@ test("monthly overview shows six empty months without sessions", async ({ page }
   expect(await rows.allTextContents()).toEqual([
     "2027-01———", "2026-12———", "2026-11———", "2026-10———", "2026-09———", "2026-08———",
   ]);
+});
+
+test("monthly overview formats token units and treats unpriced costs as zero", async ({ page }) => {
+  await page.clock.install({ time: new Date(2027, 0, 4, 12) });
+  await page.goto("/");
+  const sessions = await page.evaluate(async () => {
+    const sample = (await (await import("../src/lib/mock")).mockApi.listSessions())[0];
+    return [999, 1000, 1_000_000, 1_000_000_000].map((tokens, index) => ({
+      ...sample,
+      id: `units-${index}`,
+      startedAt: new Date(2027, -index, 2, 12).toISOString(),
+      usage: { input: tokens, output: 0, cacheCreation: 0, cacheRead: 0, reasoning: 0 },
+      costUsd: null,
+    }));
+  });
+  await page.addInitScript((data) => {
+    (window as any).__TAURI_INTERNALS__ = {
+      transformCallback: () => 1,
+      invoke: async (command: string) => command === "list_sessions" ? data : command === "plugin:event|listen" ? 1 : null,
+    };
+  }, sessions);
+  await page.reload();
+  const rows = page.getByRole("heading", { name: "Monthly harness summary" }).locator("..").locator("tbody tr");
+  await expect(rows).toHaveCount(6);
+  for (const [index, unit] of ["999tok", "1Ktok", "1Mtok", "1Btok"].entries()) {
+    await expect(rows.nth(index)).toContainText(unit);
+    await expect(rows.nth(index)).toContainText("$0.00");
+  }
 });
 
 test("dashboard shows cumulative tokens and cost with dashed forecasts", async ({ page }) => {
@@ -76,6 +109,29 @@ test("dashboard shows cumulative tokens and cost with dashed forecasts", async (
   expect(option.dates.at(-1)).toBe("2026-12-31");
   expect(option.series[1].data.at(-1)).toBeGreaterThan(0);
   expect(option.series[3].data.at(-1)).toBeGreaterThan(0);
+});
+
+test("pie chart displays shares and token-slice costs", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
+  await page.goto("/");
+  const card = page.getByRole("heading", { name: "Tokens by harness" }).locator("..");
+  const chart = card.locator(".chart");
+  await expect(chart.locator("canvas")).toBeVisible();
+  const summary = page.getByRole("heading", { name: "Monthly harness summary" }).locator("..");
+  const cardHeight = (await card.boundingBox())!.height;
+  await summary.getByRole("button", { name: "2026-12" }).click();
+  expect((await card.boundingBox())!.height).toBeCloseTo(cardHeight, 0);
+  const details = await chart.evaluate(async (element) => {
+    const { echarts } = await import("../src/lib/charts/echarts");
+    const option = echarts.getInstanceByDom(element as HTMLDivElement)!.getOption() as any;
+    const slice = option.series[0].data[0];
+    return {
+      legend: option.legend[0].formatter(slice.name),
+      tooltip: option.tooltip[0].formatter({ ...slice, marker: "" }),
+    };
+  });
+  expect(details.legend).toMatch(/\d+\.\d%/);
+  expect(details.tooltip).toMatch(/Cost: \$[\d,.]+/);
 });
 
 async function mockUpdater(page: Page) {
