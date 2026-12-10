@@ -65,7 +65,7 @@ test("monthly overview formats token units and treats unpriced costs as zero", a
   await page.goto("/");
   const sessions = await page.evaluate(async () => {
     const sample = (await (await import("../src/lib/mock")).mockApi.listSessions())[0];
-    return [999, 1000, 1_000_000, 1_000_000_000].map((tokens, index) => ({
+    return [999, 1000, 1_000_000, 1_000_000_000, 709_000_000].map((tokens, index) => ({
       ...sample,
       id: `units-${index}`,
       startedAt: new Date(2027, -index, 2, 12).toISOString(),
@@ -82,9 +82,14 @@ test("monthly overview formats token units and treats unpriced costs as zero", a
   await page.reload();
   const rows = page.getByRole("heading", { name: "Monthly harness summary" }).locator("..").locator("tbody tr");
   await expect(rows).toHaveCount(6);
-  for (const [index, unit] of ["999tok", "1Ktok", "1Mtok", "1Btok"].entries()) {
-    await expect(rows.nth(index)).toContainText(unit);
-    await expect(rows.nth(index)).toContainText("$0.00");
+  for (const [index, unit] of ["999 Tok", "1 KTok", "1 MTok", "1 BTok", "709 MTok"].entries()) {
+    const row = rows.nth(index);
+    await expect(row.locator("td").nth(2)).toHaveText(unit);
+    await expect(row).toContainText("$0.00");
+    const toggle = row.getByRole("button");
+    await toggle.click();
+    await expect(rows.nth(index + 1).locator("td").nth(2)).toHaveText(unit);
+    await toggle.click();
   }
 });
 
