@@ -1,7 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { resolveDateRange, type DateRange, type DatePreset } from "../dateRange";
-  import DateInput from "./DateInput.svelte";
   import DateRangeMonth from "./DateRangeMonth.svelte";
 
   import type { BillingCycleStarts } from "../types";
@@ -89,13 +88,6 @@
       selectingEnd = false;
     }
   }
-  function editBound(bound: "from" | "to", value: string) {
-    if (bound === "from") from = value || null;
-    else to = value || null;
-    draftPreset = "custom";
-    selectingEnd = false;
-    if (value) month = monthStart(new Date(`${value}T00:00:00`));
-  }
   function apply() {
     onchange({ preset: "custom", from, to });
     closePopup(true);
@@ -139,10 +131,6 @@
       {/each}
     </div>
     <div class="calendar-area">
-      <div class="date-fields">
-        <label><span>From</span><DateInput label="From date" value={from ?? ""} max={to ?? undefined} onchange={(v) => editBound("from", v)} /></label>
-        <label><span>To</span><DateInput label="To date" value={to ?? ""} min={from ?? undefined} onchange={(v) => editBound("to", v)} /></label>
-      </div>
       <div class="calendars">
         <section class="calendar" aria-label={monthLabel(month)}>
           <div class="month-heading">
@@ -177,8 +165,6 @@
   .date-popup .preset-list button:hover { background: var(--surface-2); }
   .date-popup .preset-list button.active { background: var(--accent); color: var(--accent-text); }
   .calendar-area { min-width: 0; flex: 1; padding-left: 16px; }
-  .date-fields { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
-  .date-fields label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
   .calendars { display: flex; gap: 16px; }
   .calendar { min-width: 0; flex: 1; }
   .month-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; height: 32px; margin-bottom: 8px; text-align: center; }

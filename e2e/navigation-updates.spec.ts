@@ -134,7 +134,6 @@ test("dashboard defaults to this billing cycle with a Day axis and no bucket sel
 });
 
 test("settings billing cycle start persists and clears", async ({ page }) => {
-  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
   await mockUpdater(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
@@ -145,22 +144,16 @@ test("settings billing cycle start persists and clears", async ({ page }) => {
   await expect(cycleHeading).toBeVisible();
   await expect(directoriesHeading).toBeVisible();
   expect((await cycleHeading.boundingBox())!.y).toBeLessThan((await directoriesHeading.boundingBox())!.y);
-  const input = page.getByLabel("Claude billing cycle start", { exact: true });
+  const input = page.getByLabel("Claude billing cycle start");
   const clear = input.locator("..").getByRole("button", { name: "Clear" });
-  await expect(input).toHaveText("Not set");
-  await expect(input).toHaveAttribute("aria-expanded", "false");
+  await expect(input).toHaveValue("");
   await expect(clear).toBeDisabled();
-  await input.click();
-  await expect(input).toHaveAttribute("aria-expanded", "true");
-  const popover = page.getByRole("dialog", { name: "Choose Claude billing cycle start" });
-  await popover.getByRole("button", { name: /December 15, 2026/ }).click();
-  await expect(popover).toHaveCount(0);
-  await expect(input).toBeFocused();
+  await input.fill("2026-12-15");
   await expect.poll(() => page.evaluate(() => (window as any).__settings.billingCycleStarts)).toEqual({ claude: "2026-12-15" });
-  await expect(input).toContainText("15");
+  await expect(input).toHaveValue("2026-12-15");
   await expect(clear).toBeEnabled();
   await clear.click();
-  await expect(input).toHaveText("Not set");
+  await expect(input).toHaveValue("");
   await expect.poll(() => page.evaluate(() => (window as any).__settings.billingCycleStarts)).toEqual({});
 });
 
@@ -433,29 +426,4 @@ test("restart failure retries relaunch without reinstalling or redownloading", a
   const calls = await page.evaluate(() => (window as any).__calls as string[]);
   expect(calls.filter(c => c === "plugin:updater|download")).toHaveLength(1);
   expect(calls.filter(c => c === "plugin:updater|install")).toHaveLength(1);
-});
-
-test("date range From and To fields sync with the calendars", async ({ page }) => {
-  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
-  await page.goto("/");
-  await page.getByRole("button", { name: "Date range" }).click();
-  const popup = page.getByRole("dialog", { name: "Choose date range" });
-  const from = popup.getByRole("button", { name: "From date", exact: true });
-  const to = popup.getByRole("button", { name: "To date", exact: true });
-  await from.click();
-  await page.getByRole("dialog", { name: "Choose From date" }).getByRole("button", { name: /December 3, 2026/ }).click();
-  await expect(from).toContainText("Dec 3, 2026");
-  await to.click();
-  const toPopover = page.getByRole("dialog", { name: "Choose To date" });
-  await expect(toPopover.getByRole("button", { name: /December 2, 2026/ })).toBeDisabled();
-  await toPopover.getByRole("button", { name: /December 10, 2026/ }).click();
-  await expect(to).toContainText("Dec 10, 2026");
-  await expect(popup.getByRole("button", { name: "Custom" })).toHaveAttribute("aria-pressed", "true");
-  await expect(popup.getByRole("button", { name: /December 5, 2026/ }).first()).toBeEnabled();
-  await popup.getByRole("button", { name: /December 12, 2026/ }).first().click();
-  await popup.getByRole("button", { name: /December 14, 2026/ }).first().click();
-  await expect(from).toContainText("Dec 12, 2026");
-  await expect(to).toContainText("Dec 14, 2026");
-  await popup.getByRole("button", { name: "Apply" }).click();
-  await expect(page.getByRole("button", { name: "Date range" })).toContainText("Dec 12, 2026 – Dec 14, 2026");
 });
