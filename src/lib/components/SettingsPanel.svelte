@@ -10,8 +10,9 @@
     onpricing: () => void;
     oncheckupdates: () => void;
     checkingUpdate: boolean;
+    onsettings?: (settings: Settings) => void;
   }
-  let { version, onpricing, oncheckupdates, checkingUpdate }: Props = $props();
+  let { version, onpricing, oncheckupdates, checkingUpdate, onsettings }: Props = $props();
 
   let theme = $state(localStorage.getItem("theme") ?? "system");
   function setTheme(value: string) {
@@ -63,6 +64,7 @@
     error = null;
     try {
       view = await saveSettings(next);
+      onsettings?.($state.snapshot(view.settings));
       onpricing(); // dirs changed -> sessions may change
     } catch (e) {
       error = String(e);
@@ -87,6 +89,14 @@
   function updatePreferences(changes: Partial<Settings>) {
     if (!view) return;
     save({ ...$state.snapshot(view.settings), ...changes });
+  }
+
+  function setCycleStart(id: Source, value: string) {
+    if (!view) return;
+    const next = { ...$state.snapshot(view.settings.billingCycleStarts ?? {}) };
+    if (value) next[id] = value;
+    else delete next[id];
+    updatePreferences({ billingCycleStarts: next });
   }
 
   function applyThresholds() {
@@ -331,6 +341,19 @@
           {#if thresholdError}<p class="threshold-error" role="alert">Enter whole numbers from 0 to 100 in increasing order.</p>{/if}
         </fieldset>
       </div>
+      <h2 id="settings-billing-cycles">Billing cycles</h2>
+      <div class="section preferences">
+        {#each harnesses as harness (harness.id)}
+          <div class="preference">
+            <span class="cycle-label"><span class="nav-icon harness-icon"><HarnessIcon source={harness.id} /></span>{harness.name}</span>
+            <span class="cycle-controls">
+              <input type="date" aria-label="{harness.name} billing cycle start" disabled={saving} value={view.settings.billingCycleStarts?.[harness.id] ?? ""} onchange={(e) => setCycleStart(harness.id, e.currentTarget.value)} />
+              <button type="button" disabled={saving || !view.settings.billingCycleStarts?.[harness.id]} onclick={() => setCycleStart(harness.id, "")}>Clear</button>
+            </span>
+          </div>
+        {/each}
+        <p class="muted">Cycle repeats monthly from this date. A cycle is named after the month it starts in. Unset = calendar month.</p>
+      </div>
       {#each [{ kind: "claude" as const, title: harnesses[0].name, dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: harnesses[1].name, dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: harnesses[2].name, dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: harnesses[3].name, dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
         <h2 id="settings-{g.kind}-directories">{g.title} directories</h2>
         <div class="section">
@@ -443,6 +466,8 @@
   .progress-preview { display: block; width: 40px; height: 6px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
   .progress-preview span { display: block; width: 65%; height: 100%; border-radius: inherit; background: var(--accent); }
   .donut-preview { width: 22px; height: 22px; border: 3px solid var(--surface-2); border-top-color: var(--accent); border-right-color: var(--accent); border-bottom-color: var(--accent); border-radius: 50%; }
+  .cycle-label { display: inline-flex; align-items: center; gap: 8px; }
+  .cycle-controls { display: inline-flex; align-items: center; gap: 8px; }
   .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .harness-picker legend { padding: 0 6px 0 0; }
   .harness-picker label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { SessionDetail, SessionSummary } from "../types";
-  import type { DateRange } from "../dateRange";
+  import type { BillingCycleStarts, SessionDetail, SessionSummary } from "../types";
+  import { isCyclePreset, type DateRange } from "../dateRange";
   import { keyOf } from "../filters";
   import { getSessionsDetail } from "../api";
   import { fmtCompact, fmtInt, fmtUsd } from "../format";
   import {
     breakdown,
     breakdownCosts,
+    cumulativeCycleForecast,
     cumulativeForecast,
     monthlyHarnessSummary,
     type Bucket,
@@ -22,8 +23,9 @@
     sessions: SessionSummary[];
     history: SessionSummary[];
     dateRange: DateRange;
+    cycles?: BillingCycleStarts;
   }
-  let { sessions, history, dateRange }: Props = $props();
+  let { sessions, history, dateRange, cycles = {} }: Props = $props();
 
   let bucket = $state<Bucket>("day");
   let metric = $state<Metric>("tokens");
@@ -97,8 +99,11 @@
   const fmtAxis = (m: Metric) => (m === "cost" ? (v: number) => fmtUsd(v) : (v: number) => fmtCompact(v));
 
   // ---- data ----
-  const cumulative = $derived(cumulativeForecast(sessions, history, bucket, dateRange));
-  const monthly = $derived(monthlyHarnessSummary(history));
+  const cycleMode = $derived(isCyclePreset(dateRange.preset));
+  const cumulative = $derived(cycleMode
+    ? cumulativeCycleForecast(history, cycles, dateRange.preset === "this-cycle" ? 0 : -1)
+    : cumulativeForecast(sessions, history, bucket, dateRange, new Date(), cycles));
+  const monthly = $derived(monthlyHarnessSummary(history, new Date(), cycles));
   const pie = $derived.by(() => {
     cacheVer;
     return breakdown(sessions, pieDim, metric, cache);
@@ -199,14 +204,16 @@
 
 <div class="charts">
   <div class="controls">
-    <label>
-      Bucket
-      <select bind:value={bucket}>
-        <option value="day">Day</option>
-        <option value="week">Week</option>
-        <option value="month">Month</option>
-      </select>
-    </label>
+    {#if !cycleMode}
+      <label>
+        Bucket
+        <select bind:value={bucket}>
+          <option value="day">Day</option>
+          <option value="week">Week</option>
+          <option value="month">Month</option>
+        </select>
+      </label>
+    {/if}
     <label>
       Metric
       <select bind:value={metric}>

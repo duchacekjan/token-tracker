@@ -1,9 +1,9 @@
 <script lang="ts">
   import "./app.css";
   import { version } from "../package.json";
-  import { getDbWarning, listSessions, relaunchAfterUpdate } from "./lib/api";
-  import type { SessionFilter, SessionSummary } from "./lib/types";
-  import { applyFilter, defaultFilter } from "./lib/filters";
+  import { getDbWarning, getSettings, listSessions, relaunchAfterUpdate } from "./lib/api";
+  import type { BillingCycleStarts, SessionFilter, SessionSummary, Settings } from "./lib/types";
+  import { applyDashboardRange, applyFilter, defaultFilter } from "./lib/filters";
   import { defaultDateRange, parseDateRange, resolveDateRange, type DateRange } from "./lib/dateRange";
   import { onMount } from "svelte";
   import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -184,11 +184,27 @@
   let range = $state<DateRange>(initialRange);
   let filter = $state<SessionFilter>({ ...defaultFilter(), from: initialRange.from, to: initialRange.to });
   const dashboardDateStorageKey = "token-tracker.dashboard-date-range";
-  let dashboardRange = $state<DateRange>(initialRange);
+  let cycles = $state<BillingCycleStarts>({});
+  let dashboardRange = $state<DateRange>(parseDateRange(null, new Date(), { allowCycle: true, fallback: "this-cycle" }));
   try {
     const stored = localStorage.getItem(dashboardDateStorageKey);
-    if (stored) dashboardRange = parseDateRange(stored);
+    if (stored) dashboardRange = parseDateRange(stored, new Date(), { allowCycle: true, fallback: "this-cycle" });
   } catch { /* Storage may be unavailable. */ }
+  function setCycles(next: BillingCycleStarts | undefined) {
+    cycles = { ...(next ?? {}) };
+    dashboardRange = resolveDateRange(dashboardRange, new Date(), cycles);
+  }
+  onMount(() => {
+    let disposed = false;
+    let unlisten: UnlistenFn | undefined;
+    getSettings().then((s) => { if (!disposed) setCycles(s.settings.billingCycleStarts); }).catch(() => {});
+    if (isTauri()) {
+      listen<Settings>("settings-changed", (event) => setCycles(event.payload.billingCycleStarts))
+        .then((stop) => { if (disposed) stop(); else unlisten = stop; })
+        .catch(() => {});
+    }
+    return () => { disposed = true; unlisten?.(); };
+  });
   function setDashboardRange(next: DateRange) {
     dashboardRange = next;
     try { localStorage.setItem(dashboardDateStorageKey, JSON.stringify(next)); } catch { /* Storage may be unavailable. */ }
@@ -202,7 +218,7 @@
   onMount(() => {
     const refresh = () => {
       setRange(resolveDateRange(range));
-      setDashboardRange(resolveDateRange(dashboardRange));
+      setDashboardRange(resolveDateRange(dashboardRange, new Date(), cycles));
     };
     const timer = setInterval(refresh, 60_000);
     const onVisibility = () => { if (!document.hidden) refresh(); };
@@ -211,7 +227,7 @@
   });
   let exportOpen = $state(false);
   const filtered = $derived(applyFilter(sessions, filter));
-  const dashboardSessions = $derived(applyFilter(sessions, { ...defaultFilter(), from: dashboardRange.from, to: dashboardRange.to }));
+  const dashboardSessions = $derived(applyDashboardRange(sessions, dashboardRange, cycles));
 
   async function load() {
     loading = true;
@@ -310,7 +326,7 @@
   {/if}
   <main class="content" class:table-view={view === "data"}>
     {#if view === "settings"}
-      <SettingsPanel {version} onpricing={load} oncheckupdates={() => void checkForUpdates(true)} {checkingUpdate} />
+      <SettingsPanel {version} onpricing={load} oncheckupdates={() => void checkForUpdates(true)} {checkingUpdate} onsettings={(s) => setCycles(s.billingCycleStarts)} />
     {:else if view === "detail" && selected}
       <SessionDetail session={selected} onback={() => (view = "data")} />
     {:else if view === "data"}
@@ -335,7 +351,7 @@
       </div>
     {:else}
       <div class="toolbar dashboard-toolbar">
-        <DateRangePicker range={dashboardRange} onchange={setDashboardRange} />
+        <DateRangePicker range={dashboardRange} onchange={setDashboardRange} cyclePresets {cycles} />
       </div>
       {#if loading}
         <div class="state">Loading sessions…</div>
@@ -343,7 +359,7 @@
         <div class="state error">Failed to load sessions: {error}</div>
       {:else}
         {#await import("./lib/components/ChartsView.svelte") then m}
-          <m.default sessions={dashboardSessions} history={sessions} dateRange={dashboardRange} />
+          <m.default sessions={dashboardSessions} history={sessions} dateRange={dashboardRange} {cycles} />
         {:catch e}
           <div class="state error">Failed to load charts: {String(e)}</div>
         {/await}
