@@ -343,7 +343,7 @@
         <div class="state error">Failed to load sessions: {error}</div>
       {:else}
         {#await import("./lib/components/ChartsView.svelte") then m}
-          <m.default sessions={dashboardSessions} dateRange={dashboardRange} />
+          <m.default sessions={dashboardSessions} history={sessions} dateRange={dashboardRange} />
         {:catch e}
           <div class="state error">Failed to load charts: {String(e)}</div>
         {/await}

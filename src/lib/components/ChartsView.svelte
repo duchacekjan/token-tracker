@@ -7,9 +7,8 @@
   import { fmtCompact, fmtInt, fmtUsd } from "../format";
   import {
     breakdown,
-    forecastByHarness,
+    cumulativeForecast,
     monthlyHarnessSummary,
-    timeSeries,
     type Bucket,
     type Dim,
     type Metric,
@@ -20,9 +19,10 @@
 
   interface Props {
     sessions: SessionSummary[];
+    history: SessionSummary[];
     dateRange: DateRange;
   }
-  let { sessions, dateRange }: Props = $props();
+  let { sessions, history, dateRange }: Props = $props();
 
   let bucket = $state<Bucket>("day");
   let metric = $state<Metric>("tokens");
@@ -89,14 +89,13 @@
   const fmtAxis = (m: Metric) => (m === "cost" ? (v: number) => fmtUsd(v) : (v: number) => fmtCompact(v));
 
   // ---- data ----
-  const stacked = $derived(forecastByHarness(sessions, bucket, metric, dateRange));
+  const cumulative = $derived(cumulativeForecast(sessions, history, bucket, dateRange));
   const monthly = $derived(monthlyHarnessSummary(sessions));
-  const timeData = $derived(timeSeries(sessions, bucket));
   const pie = $derived.by(() => {
     cacheVer;
     return breakdown(sessions, pieDim, metric, cache);
   });
-  const skipped = $derived(stacked.skipped);
+  const skipped = $derived(cumulative.skipped);
 
   // ---- options ----
   function baseAxes(buckets: string[], th: ReturnType<typeof readTheme>) {
@@ -126,39 +125,34 @@
   const optA = $derived.by((): EChartsOption => {
     themeTick;
     const th = readTheme();
-    const hasForecast = stacked.series.some((s) => s.estimate.some((value) => value > 0));
-    const other: Metric = metric === "tokens" ? "cost" : "tokens";
-    const otherValues = other === "tokens" ? timeData.tokens : timeData.cost;
-    const otherByBucket = new Map(timeData.buckets.map((key, i) => [key, otherValues[i]]));
+    const line = (name: string, values: (number | null)[], axis: number, color: string, forecast: boolean) => ({
+      name,
+      type: "line" as const,
+      yAxisIndex: axis,
+      data: values,
+      showSymbol: values.filter((value) => value !== null).length < 2,
+      lineStyle: { color, type: forecast ? "dashed" as const : "solid" as const },
+      itemStyle: { color },
+    });
     return {
-      ...baseAxes(stacked.buckets, th),
-      tooltip: { ...tooltipBase(th), trigger: "axis", valueFormatter: (v: any) => fmtVal(metric)(Number(v)) },
-      yAxis: [yAxis(th, metric), yAxis(th, other, { splitLine: { show: false } })],
-      series: [...stacked.series.flatMap((s, i) => {
-        const color = colorFor(th, s.name, i);
-        const actual = {
-          name: s.name,
-          type: "bar" as const,
-          stack: "usage",
-          data: s.actual,
-          itemStyle: { color },
-        };
-        if (!hasForecast) return [actual];
-        return [actual, {
-          name: `${s.name} estimate`,
-          type: "bar" as const,
-          stack: "usage",
-          data: s.estimate,
-          itemStyle: { color, opacity: 0.4, decal: { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [2, 4], rotation: -0.5 } },
-        }];
-      }), {
-        name: other === "tokens" ? "Tokens" : "Cost (USD)",
-        type: "line",
-        yAxisIndex: 1,
-        data: stacked.buckets.map((key) => otherByBucket.get(key) ?? null),
-        showSymbol: stacked.buckets.length < 60,
-        tooltip: { valueFormatter: fmtVal(other) },
-      }],
+      ...baseAxes(cumulative.buckets, th),
+      tooltip: {
+        ...tooltipBase(th),
+        trigger: "axis",
+        formatter: (items: any[]) => {
+          const seen = new Set<string>();
+          const lines = items.filter((item) => item.value != null && !seen.has(item.seriesName) && seen.add(item.seriesName))
+            .map((item) => `${item.marker}${item.seriesName}: <b>${fmtVal(item.seriesName === "Tokens" ? "tokens" : "cost")(Number(item.value))}</b>`);
+          return [items[0]?.axisValueLabel, ...lines].filter(Boolean).join("<br/>");
+        },
+      },
+      yAxis: [yAxis(th, "tokens"), yAxis(th, "cost", { splitLine: { show: false } })],
+      series: [
+        line("Tokens", cumulative.tokensActual, 0, th.accent, false),
+        line("Tokens", cumulative.tokensForecast, 0, th.accent, true),
+        line("Cost (USD)", cumulative.costActual, 1, th.palette[2], false),
+        line("Cost (USD)", cumulative.costForecast, 1, th.palette[2], true),
+      ],
     };
   });
 
@@ -222,17 +216,16 @@
     {/if}
   </div>
 
-  {#if sessions.length === 0}
-    <div class="state">No sessions match the filters.</div>
-  {:else}
-    <div class="grid">
+  <div class="grid">
       <section class="card wide">
-        <h3>{metric === "tokens" ? "Tokens" : "Cost"} over time</h3>
+        <h3>Usage over time</h3>
         <EChart option={optA} />
       </section>
       <section class="card">
         <h3>{metric === "tokens" ? "Tokens" : "Cost"} by {pieDim === "source" ? "harness" : pieDim}</h3>
-        {#if pieDim === "model" && !modelsReady}
+        {#if sessions.length === 0}
+          <div class="state">No sessions match the date range.</div>
+        {:else if pieDim === "model" && !modelsReady}
           <div class="state">{loadError ? `Failed to load turns: ${loadError}` : "Loading turns…"}</div>
         {:else}
           <EChart option={optB} />
@@ -240,6 +233,9 @@
       </section>
       <section class="card">
         <h3>Monthly harness summary</h3>
+        {#if monthly.length === 0}
+          <div class="state">No sessions match the date range.</div>
+        {:else}
         <div class="table-wrap">
           <table>
             <thead><tr><th>Month</th><th>Harness</th><th>Tokens</th><th>Cost</th></tr></thead>
@@ -253,9 +249,9 @@
             </tbody>
           </table>
         </div>
+        {/if}
       </section>
     </div>
-  {/if}
 </div>
 
 <style>

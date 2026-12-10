@@ -191,69 +191,91 @@ export function stackedBy(
   return { buckets, series, skipped };
 }
 
-export function forecastByHarness(
-  sessions: SessionSummary[], b: Bucket, metric: Metric, range: DateRange, now = new Date(),
-): { buckets: string[]; series: { name: string; actual: number[]; estimate: number[] }[]; skipped: number } {
-  const actual = stackedBy(sessions, b, "source", metric);
+interface DailyUsage {
+  tokens: number;
+  cost: number;
+}
+
+/** Cumulative selected-range usage, forecasting future days from matching weekdays. */
+export function cumulativeForecast(
+  sessions: SessionSummary[], history: SessionSummary[], b: Bucket, range: DateRange, now = new Date(),
+): {
+  buckets: string[];
+  tokensActual: (number | null)[];
+  tokensForecast: (number | null)[];
+  costActual: (number | null)[];
+  costForecast: (number | null)[];
+  skipped: number;
+} {
   const today = ymd(now);
-  if (!range.to || range.to <= today || actual.buckets.length === 0) {
-    return { buckets: actual.buckets, series: actual.series.map((s) => ({ name: s.name, actual: s.data, estimate: s.data.map(() => 0) })), skipped: actual.skipped };
+  const daily = new Map<string, DailyUsage>();
+  let firstHistory: string | null = null;
+  for (const session of history) {
+    const day = session.startedAt ? bucketKey(session.startedAt, "day") : null;
+    if (!day) continue;
+    if (!firstHistory || day < firstHistory) firstHistory = day;
+    const value = daily.get(day) ?? { tokens: 0, cost: 0 };
+    value.tokens += totalTokens(session.usage);
+    value.cost += session.costUsd ?? 0;
+    daily.set(day, value);
+  }
+  const skipped = keyedSessions(sessions, b).skipped;
+  const start = range.from ?? firstHistory;
+  const result = { buckets: [] as string[], tokensActual: [] as (number | null)[], tokensForecast: [] as (number | null)[], costActual: [] as (number | null)[], costForecast: [] as (number | null)[], skipped };
+  if (!start) return result;
+  const lastSession = sessions.reduce<string | null>((last, session) => {
+    const day = session.startedAt ? bucketKey(session.startedAt, "day") : null;
+    return day && (!last || day > last) ? day : last;
+  }, null);
+  const end = range.to ?? (lastSession && lastSession > today ? lastSession : today);
+  if (end < start) return result;
+
+  const shift = (day: string, days: number) => {
+    const date = parseKey(day);
+    date.setDate(date.getDate() + days);
+    return ymd(date);
+  };
+  const future = new Map<string, DailyUsage>();
+  const observed = (day: string): DailyUsage | null => {
+    if (day > today) return future.get(day) ?? null;
+    if (day === today || !firstHistory || day < firstHistory) return null;
+    return daily.get(day) ?? { tokens: 0, cost: 0 };
+  };
+  const tomorrow = shift(today, 1);
+  for (let day = tomorrow; day <= end; day = shift(day, 1)) {
+    const existing = daily.get(day);
+    if (existing) {
+      future.set(day, existing);
+      continue;
+    }
+    let samples = [7, 14, 21, 28].map((days) => observed(shift(day, -days))).filter((v): v is DailyUsage => v !== null);
+    if (!samples.length) {
+      samples = Array.from({ length: 28 }, (_, i) => observed(shift(day, -i - 1))).filter((v): v is DailyUsage => v !== null);
+    }
+    future.set(day, samples.length ? {
+      tokens: samples.reduce((sum, v) => sum + v.tokens, 0) / samples.length,
+      cost: samples.reduce((sum, v) => sum + v.cost, 0) / samples.length,
+    } : { tokens: 0, cost: 0 });
   }
 
-  const firstDay = sessions.reduce<string | null>((first, session) => {
-    const day = session.startedAt ? bucketKey(session.startedAt, "day") : null;
-    return day && (!first || day < first) ? day : first;
-  }, null);
-  const start = range.from ?? firstDay;
-  if (!start || start > today) {
-    return { buckets: actual.buckets, series: actual.series.map((s) => ({ name: s.name, actual: s.data, estimate: s.data.map(() => 0) })), skipped: actual.skipped };
+  let tokens = 0;
+  let cost = 0;
+  for (let day = start; day <= end; day = shift(day, 1)) {
+    const forecast = day > today;
+    const value = forecast ? future.get(day) : daily.get(day);
+    tokens += value?.tokens ?? 0;
+    cost += value?.cost ?? 0;
+    const next = shift(day, 1);
+    const bucket = bucketKey(`${day}T12:00:00`, b);
+    const nextBucket = bucketKey(`${next}T12:00:00`, b);
+    if (day !== start && day !== today && day !== end && bucket === nextBucket) continue;
+    result.buckets.push(day);
+    result.tokensActual.push(forecast ? null : tokens);
+    result.costActual.push(forecast ? null : cost);
+    result.tokensForecast.push(forecast || (day === today && day < end) ? tokens : null);
+    result.costForecast.push(forecast || (day === today && day < end) ? cost : null);
   }
-  const dayNumber = (day: string) => {
-    const [year, month, date] = day.split("-").map(Number);
-    return Date.UTC(year, month - 1, date) / 86_400_000;
-  };
-  const elapsedDays = Math.max(1, dayNumber(today) - dayNumber(start));
-  const includeToday = start === today;
-  const training = sessions.filter((session) => {
-    const day = session.startedAt ? bucketKey(session.startedAt, "day") : null;
-    return day !== null && day >= start && (day < today || (includeToday && day === today));
-  });
-  const totals = new Map<string, number>();
-  for (const session of training) {
-    const name = SOURCE_LABEL[session.source];
-    const value = metric === "tokens" ? totalTokens(session.usage) : (session.costUsd ?? 0);
-    totals.set(name, (totals.get(name) ?? 0) + value);
-  }
-  const tomorrow = parseKey(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const firstFutureBucket = bucketKey(tomorrow.toISOString(), b)!;
-  const endBucket = bucketKey(`${range.to}T12:00:00`, b)!;
-  const firstBucket = actual.buckets[0] < firstFutureBucket ? actual.buckets[0] : firstFutureBucket;
-  const lastActualBucket = actual.buckets[actual.buckets.length - 1];
-  const buckets = bucketRange(firstBucket, endBucket > lastActualBucket ? endBucket : lastActualBucket, b);
-  const index = new Map(buckets.map((key, i) => [key, i]));
-  const actualIndex = new Map(actual.buckets.map((key, i) => [key, i]));
-  const series = actual.series.map((s) => ({
-    name: s.name,
-    actual: buckets.map((key) => s.data[actualIndex.get(key) ?? -1] ?? 0),
-    estimate: buckets.map(() => 0),
-  }));
-  const actualDays = new Map<string, Set<string>>();
-  for (const session of sessions) {
-    const day = session.startedAt ? bucketKey(session.startedAt, "day") : null;
-    if (!day || day <= today) continue;
-    const names = actualDays.get(day) ?? new Set<string>();
-    names.add(SOURCE_LABEL[session.source]);
-    actualDays.set(day, names);
-  }
-  for (let day = tomorrow; ymd(day) <= range.to; day.setDate(day.getDate() + 1)) {
-    const i = index.get(bucketKey(day.toISOString(), b)!)!;
-    const namesWithActuals = actualDays.get(ymd(day));
-    for (const s of series) {
-      if (!namesWithActuals?.has(s.name)) s.estimate[i] += (totals.get(s.name) ?? 0) / elapsedDays;
-    }
-  }
-  return { buckets, series, skipped: actual.skipped };
+  return result;
 }
 
 export function monthlyHarnessSummary(sessions: SessionSummary[]) {
