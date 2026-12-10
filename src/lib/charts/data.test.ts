@@ -136,6 +136,28 @@ describe("cumulativeForecast", () => {
     }
   });
 
+  it("month bucket groups each harness by billing-cycle month", () => {
+    const now2 = new Date(2026, 11, 10, 12);
+    const hist = [
+      sess("a", local(2026, 10, 5), { usage: usage({ input: 1 }), costUsd: 1 }),
+      sess("b", local(2026, 10, 20), { usage: usage({ input: 10 }), costUsd: 10 }),
+      sess("c", local(2026, 11, 20), { usage: usage({ input: 100 }), costUsd: 100 }),
+      sess("d", local(2026, 10, 5), { source: "codex", usage: usage({ input: 1000 }), costUsd: 0 }),
+    ];
+    const r2 = { preset: "custom" as const, from: "2026-10-01", to: "2026-12-10" };
+    const cycles = { claude: "2026-10-09" };
+    const out = cumulativeForecast(hist, hist, "month", r2, now2, cycles);
+    // claude: Oct label = 10-09..11-08 (10 at 10-20), Nov label = 11-09..12-08, Dec label = 12-09..12-10; codex calendar months
+    expect(out.buckets).toEqual(["2026-09", "2026-10", "2026-11", "2026-12"]);
+    expect(out.tokensActual).toEqual([1, 1011 + 0, 1111, 1111]);
+    expect(out.tokensForecast.every((v) => v === null)).toBe(true);
+    const early = cumulativeForecast(hist, hist, "month", r2, new Date(2026, 10, 15, 12), cycles);
+    expect(early.tokensActual.map((v) => v !== null)).toEqual([true, true, false, false]);
+    expect(early.tokensForecast.map((v) => v !== null)).toEqual([false, true, true, true]);
+    const calendar = cumulativeForecast(hist, hist, "month", r2, now2);
+    expect(cumulativeForecast(hist, hist, "month", r2, now2, {})).toEqual(calendar);
+  });
+
   it("includes future-dated actual usage only once", () => {
     const future = sess("future", local(2026, 12, 5), { usage: usage({ input: 30 }), costUsd: 3 });
     const result = cumulativeForecast([today, future], [...history, future], "day", { ...range, to: "2026-12-05" }, now);

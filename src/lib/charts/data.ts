@@ -233,6 +233,74 @@ function forecastDaily(
   return future;
 }
 
+type CumulativeResult = {
+  buckets: string[];
+  tokensActual: (number | null)[];
+  tokensForecast: (number | null)[];
+  costActual: (number | null)[];
+  costForecast: (number | null)[];
+  skipped: number;
+};
+
+/** Monthly points per billing-cycle month label: each harness's cumulative at its last day of that month, summed. */
+function cycleMonthBuckets(
+  history: SessionSummary[], cycles: BillingCycleStarts, start: string, end: string, today: string, result: CumulativeResult,
+): CumulativeResult {
+  const bySource = new Map<Source, { daily: Map<string, DailyUsage>; first: string }>();
+  for (const session of history) {
+    const day = session.startedAt ? bucketKey(session.startedAt, "day") : null;
+    if (!day) continue;
+    let entry = bySource.get(session.source);
+    if (!entry) bySource.set(session.source, (entry = { daily: new Map(), first: day }));
+    if (day < entry.first) entry.first = day;
+    const value = entry.daily.get(day) ?? { tokens: 0, cost: 0 };
+    value.tokens += totalTokens(session.usage);
+    value.cost += session.costUsd ?? 0;
+    entry.daily.set(day, value);
+  }
+  // Per harness: cumulative at the last range day of each cycle month label.
+  const lines = [...bySource].map(([source, { daily, first }]) => {
+    const future = forecastDaily(daily, first, today, end);
+    const points = new Map<string, { tokens: number; cost: number; day: string }>();
+    let tokens = 0;
+    let cost = 0;
+    for (let day = start; day <= end; day = shift(day, 1)) {
+      const value = day > today ? future.get(day) : daily.get(day);
+      tokens += value?.tokens ?? 0;
+      cost += value?.cost ?? 0;
+      points.set(cycleMonthKey(day, source, cycles)!, { tokens, cost, day });
+    }
+    return points;
+  });
+  const labels = [...new Set(lines.flatMap((points) => [...points.keys()]))].sort();
+  const rows = labels.map((label) => {
+    let tokens = 0;
+    let cost = 0;
+    let last = start;
+    for (const points of lines) {
+      // Harness without this label carries its latest earlier point.
+      let point = points.get(label);
+      if (!point) {
+        for (const [key, value] of points) if (key < label) point = value;
+      }
+      if (!point) continue;
+      tokens += point.tokens;
+      cost += point.cost;
+      if (point.day > last) last = point.day;
+    }
+    return { label, tokens, cost, forecast: last > today };
+  });
+  rows.forEach((row, i) => {
+    const bridge = !row.forecast && rows[i + 1]?.forecast === true;
+    result.buckets.push(row.label);
+    result.tokensActual.push(row.forecast ? null : row.tokens);
+    result.costActual.push(row.forecast ? null : row.cost);
+    result.tokensForecast.push(row.forecast || bridge ? row.tokens : null);
+    result.costForecast.push(row.forecast || bridge ? row.cost : null);
+  });
+  return result;
+}
+
 /** Cumulative selected-range usage, forecasting future days from matching weekdays. */
 export function cumulativeForecast(
   sessions: SessionSummary[], history: SessionSummary[], b: Bucket, range: DateRange, now = new Date(), cycles?: BillingCycleStarts,
@@ -267,6 +335,9 @@ export function cumulativeForecast(
   const end = range.to ?? (lastSession && lastSession > today ? lastSession : today);
   if (end < start) return result;
 
+  if (b === "month" && cycles && Object.values(cycles).some(Boolean)) {
+    return cycleMonthBuckets(history, cycles, start, end, today, result);
+  }
   const future = forecastDaily(daily, firstHistory, today, end);
 
   let tokens = 0;
