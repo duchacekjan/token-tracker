@@ -242,6 +242,19 @@ pub fn run() {
             #[cfg(windows)]
             let widget = widget.shadow(false);
             let widget = widget.build()?;
+            #[cfg(target_os = "macos")]
+            {
+                use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+
+                // setup runs on the main thread and the window owns this NSWindow.
+                let native_window = unsafe { &*widget.ns_window()?.cast::<NSWindow>() };
+                let behavior = native_window.collectionBehavior();
+                native_window.setCollectionBehavior(
+                    (behavior & !NSWindowCollectionBehavior::FullScreenPrimary)
+                        | NSWindowCollectionBehavior::CanJoinAllSpaces
+                        | NSWindowCollectionBehavior::FullScreenAuxiliary,
+                );
+            }
             widget_state::initialize(app.handle(), &widget, settings.background_mode)?;
             setup_app_menu(app.handle())?;
             setup_tray(app.handle(), settings.background_mode)?;
