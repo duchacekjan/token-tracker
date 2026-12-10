@@ -397,6 +397,7 @@ pub async fn relaunch_after_update(app: tauri::AppHandle) -> Result<(), String> 
     {
         use std::os::unix::process::CommandExt;
         use std::process::{Command, Stdio};
+        crate::dashboard_placement::capture(&app);
         let bundle = std::env::current_exe()
             .ok()
             .and_then(|exe| bundle_path_from_exe(&exe));

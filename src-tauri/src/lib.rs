@@ -1,6 +1,8 @@
 pub mod aggregate;
 pub mod commands;
 pub mod db;
+#[cfg(target_os = "macos")]
+mod dashboard_placement;
 mod desktop_token;
 pub mod discovery;
 pub mod model;
@@ -132,9 +134,19 @@ fn setup_tray(app: &tauri::AppHandle, background: bool) -> tauri::Result<()> {
 
 fn show_dashboard(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        #[cfg(target_os = "macos")]
+        let restore_placement = !window.is_visible().unwrap_or(false);
         let _ = apply_background_mode(app, false);
+        #[cfg(target_os = "macos")]
+        if restore_placement {
+            dashboard_placement::restore(&window);
+        }
         let _ = window.show();
         let _ = window.unminimize();
+        #[cfg(target_os = "macos")]
+        if restore_placement {
+            dashboard_placement::restore(&window);
+        }
         let _ = window.set_focus();
     }
 }
@@ -216,7 +228,11 @@ pub fn run() {
             apply_background_mode(app.handle(), false)?;
             if let Some(window) = app.get_webview_window("main") {
                 window.set_title(&format!("Token Tracker v{}", app.package_info().version))?;
+                #[cfg(target_os = "macos")]
+                dashboard_placement::restore(&window);
                 window.show()?;
+                #[cfg(target_os = "macos")]
+                dashboard_placement::restore(&window);
             }
             let cache_dir = app.path().app_cache_dir()?;
             let db_path = app.path().app_data_dir()?.join("token-tracker.sqlite");
@@ -273,6 +289,8 @@ pub fn run() {
             if window.label() == "main" {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     let app = window.app_handle();
+                    #[cfg(target_os = "macos")]
+                    dashboard_placement::capture(app);
                     let background = app
                         .path()
                         .app_config_dir()
@@ -316,6 +334,8 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|_app, _event| {
             if matches!(_event, tauri::RunEvent::ExitRequested { .. }) {
+                #[cfg(target_os = "macos")]
+                dashboard_placement::capture(_app);
                 widget_state::capture(_app);
             }
             #[cfg(target_os = "macos")]
