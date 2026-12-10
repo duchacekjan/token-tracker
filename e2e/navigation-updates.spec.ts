@@ -134,6 +134,7 @@ test("dashboard defaults to this billing cycle with a Day axis and no bucket sel
 });
 
 test("settings billing cycle start persists and clears", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
   await mockUpdater(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
@@ -144,16 +145,22 @@ test("settings billing cycle start persists and clears", async ({ page }) => {
   await expect(cycleHeading).toBeVisible();
   await expect(directoriesHeading).toBeVisible();
   expect((await cycleHeading.boundingBox())!.y).toBeLessThan((await directoriesHeading.boundingBox())!.y);
-  const input = page.getByLabel("Claude billing cycle start");
+  const input = page.getByLabel("Claude billing cycle start", { exact: true });
   const clear = input.locator("..").getByRole("button", { name: "Clear" });
-  await expect(input).toHaveValue("");
+  await expect(input).toHaveText("Not set");
+  await expect(input).toHaveAttribute("aria-expanded", "false");
   await expect(clear).toBeDisabled();
-  await input.fill("2026-12-15");
+  await input.click();
+  await expect(input).toHaveAttribute("aria-expanded", "true");
+  const popover = page.getByRole("dialog", { name: "Choose Claude billing cycle start" });
+  await popover.getByRole("button", { name: /December 15, 2026/ }).click();
+  await expect(popover).toHaveCount(0);
+  await expect(input).toBeFocused();
   await expect.poll(() => page.evaluate(() => (window as any).__settings.billingCycleStarts)).toEqual({ claude: "2026-12-15" });
-  await expect(input).toHaveValue("2026-12-15");
+  await expect(input).toContainText("15");
   await expect(clear).toBeEnabled();
   await clear.click();
-  await expect(input).toHaveValue("");
+  await expect(input).toHaveText("Not set");
   await expect.poll(() => page.evaluate(() => (window as any).__settings.billingCycleStarts)).toEqual({});
 });
 
