@@ -14,11 +14,15 @@
 - Group the Dashboard monthly summary and the month bucket by billing-cycle month, named after the month the cycle starts in.
 - Add Dashboard presets "This billing cycle" and "Last billing cycle". Each harness is filtered by its own cycle.
 - In cycle presets, show the cumulative chart on a Day 1..N axis with a per-harness forecast to each cycle end. The Bucket selector is hidden there.
+- Pick the billing cycle start date from a calendar date picker that matches the Dashboard date range calendar.
 
 ### Changed
 
 - The Dashboard now defaults to "This billing cycle".
 - Compact token values use a space before the unit (`Tok`, `KTok`, `MTok`, `BTok`).
+- Rename the "Harnesses folders" Settings navigation group to "Harness". Each harness section shows its billing cycle at the top and its directories below a divider. The separate Billing cycles section is removed.
+- Cap Settings content at 720px wide.
+- Merge Appearance and Updates into a General section, placed first in the Settings navigation. The "Check for updates" button sits alone in its row.
 
 ### Fixed
 
