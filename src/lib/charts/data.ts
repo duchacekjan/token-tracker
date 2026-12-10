@@ -278,11 +278,16 @@ export function cumulativeForecast(
   return result;
 }
 
-export function monthlyHarnessSummary(sessions: SessionSummary[]) {
+export function monthlyHarnessSummary(sessions: SessionSummary[], now = new Date()) {
+  const months = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(now.getFullYear(), now.getMonth() - index, 1);
+    return `${date.getFullYear()}-${p2(date.getMonth() + 1)}`;
+  });
+  const selectedMonths = new Set(months);
   const rows = new Map<string, { month: string; harness: string; tokens: number; cost: number; priced: boolean; unpriced: boolean }>();
   for (const session of sessions) {
     const month = session.startedAt ? bucketKey(session.startedAt, "month") : null;
-    if (!month) continue;
+    if (!month || !selectedMonths.has(month)) continue;
     const harness = SOURCE_LABEL[session.source];
     const key = `${month}:${session.source}`;
     let row = rows.get(key);
@@ -298,7 +303,13 @@ export function monthlyHarnessSummary(sessions: SessionSummary[]) {
     }
     if (session.unpricedModels?.length > 0) row.unpriced = true;
   }
-  return [...rows.values()].sort((a, b) => b.month.localeCompare(a.month) || a.harness.localeCompare(b.harness));
+  const result: { month: string; harness: string | null; tokens: number | null; cost: number; priced: boolean; unpriced: boolean }[] = [];
+  for (const month of months) {
+    const monthRows = [...rows.values()].filter((row) => row.month === month).sort((a, b) => a.harness.localeCompare(b.harness));
+    if (monthRows.length) result.push(...monthRows);
+    else result.push({ month, harness: null, tokens: null, cost: 0, priced: false, unpriced: false });
+  }
+  return result;
 }
 
 export interface Slice {

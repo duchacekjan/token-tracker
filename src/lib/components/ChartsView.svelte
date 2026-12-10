@@ -90,7 +90,7 @@
 
   // ---- data ----
   const cumulative = $derived(cumulativeForecast(sessions, history, bucket, dateRange));
-  const monthly = $derived(monthlyHarnessSummary(sessions));
+  const monthly = $derived(monthlyHarnessSummary(history));
   const pie = $derived.by(() => {
     cacheVer;
     return breakdown(sessions, pieDim, metric, cache);
@@ -233,23 +233,19 @@
       </section>
       <section class="card">
         <h3>Monthly harness summary</h3>
-        {#if monthly.length === 0}
-          <div class="state">No sessions match the date range.</div>
-        {:else}
         <div class="table-wrap">
           <table>
             <thead><tr><th>Month</th><th>Harness</th><th>Tokens</th><th>Cost</th></tr></thead>
             <tbody>
               {#each monthly as row (`${row.month}:${row.harness}`)}
                 <tr>
-                  <td>{row.month}</td><td>{row.harness}</td><td>{fmtInt(row.tokens)}</td>
+                  <td>{row.month}</td><td>{row.harness ?? "—"}</td><td>{row.tokens == null ? "—" : fmtInt(row.tokens)}</td>
                   <td>{row.priced ? fmtUsd(row.cost) : "—"}{row.unpriced && row.priced ? " + unpriced" : ""}</td>
                 </tr>
               {/each}
             </tbody>
           </table>
         </div>
-        {/if}
       </section>
     </div>
 </div>
