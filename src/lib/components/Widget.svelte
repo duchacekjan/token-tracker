@@ -7,7 +7,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { openDashboard, getQuotaWindows, getSettings, getWidgetMode, refreshQuotaAuth, widgetDockDrag, widgetDockEnd, widgetLayout } from "../api";
   import { SOURCE_LABEL } from "../sourceLabels";
-  import { amount as amountFor, quotaColor as quotaColorFor, selectCollapsedWindow } from "../widgetQuota";
+  import { amount as amountFor, quotaColor as quotaColorFor, selectCollapsedWindow, showClaudeDesktopHint } from "../widgetQuota";
   import type { QuotaWindow, Settings, Source, WidgetMode } from "../types";
 
   const harnesses: { id: Source; name: string }[] = [
@@ -20,6 +20,7 @@
   let authRequired = $state<Source[]>([]);
   let refreshableAuth = $state<Source[]>([]);
   let credentialsFound = $state<Source[]>([]);
+  let claudeDesktopOnly = $state(false);
   let quotaRefreshing = $state(false);
   let authRefreshing = $state<Source[]>([]);
   let authFailed = $state<Source[]>([]);
@@ -86,8 +87,9 @@
     const quota = windows.filter((entry) => entry.harness === id);
     const canReconnect = id === "claude" && !quota.length && authRequired.includes(id) && refreshableAuth.includes(id);
     const canRefreshAntigravity = id === "antigravity" && !antigravityCliAvailable;
-    const canRetry = !quota.length && !canReconnect && credentialsFound.includes(id);
-    return !!(quota.length || canReconnect || canRefreshAntigravity || canRetry) && enabledIds().includes(id);
+    const canDesktopHint = showClaudeDesktopHint(id, quota.length, authRequired, claudeDesktopOnly);
+    const canRetry = !quota.length && !canReconnect && !canDesktopHint && credentialsFound.includes(id);
+    return !!(quota.length || canReconnect || canDesktopHint || canRefreshAntigravity || canRetry) && enabledIds().includes(id);
   }
 
   const collapsedSegments = $derived(
@@ -261,6 +263,7 @@
         authRequired = result.authRequired;
         refreshableAuth = result.refreshableAuth ?? [];
         credentialsFound = result.credentialsFound ?? [];
+        claudeDesktopOnly = result.claudeDesktopOnly ?? false;
         antigravityCliAvailable = result.antigravityCliAvailable ?? false;
         error = false;
       } catch {
@@ -415,7 +418,8 @@
         {@const quota = windows.filter((entry) => entry.harness === harness.id)}
         {@const canReconnect = harness.id === "claude" && !quota.length && authRequired.includes(harness.id) && refreshableAuth.includes(harness.id)}
         {@const canRefreshAntigravity = harness.id === "antigravity" && !antigravityCliAvailable}
-        {@const canRetry = !quota.length && !canReconnect && credentialsFound.includes(harness.id)}
+        {@const canDesktopHint = showClaudeDesktopHint(harness.id, quota.length, authRequired, claudeDesktopOnly)}
+        {@const canRetry = !quota.length && !canReconnect && !canDesktopHint && credentialsFound.includes(harness.id)}
         {#if hasContent(harness.id)}
           <section class={harness.id} data-tauri-drag-region={drag}>
             <div class="harness-heading" data-tauri-drag-region={drag}>
@@ -474,6 +478,7 @@
               </div>
               {#if authFailed.includes(harness.id)}<p class="error" role="alert">Could not open Terminal. Try again.</p>{:else if authLaunched.includes(harness.id)}<p role="status">Finish in Terminal.</p>{/if}
             {/if}
+            {#if canDesktopHint}<p>Sign in to Claude Desktop</p>{/if}
             {#if canRetry}
               <div class="auth-row">
                 <button type="button" disabled={quotaRefreshing} onclick={retryQuota} aria-label={`Refresh ${harness.name} quota`}>
@@ -492,7 +497,7 @@
           </section>
         {/if}
       {/each}
-      {#if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && refreshableAuth.includes("claude") && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(!antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity")) && !credentialsFound.some((id) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(id))}<p data-tauri-drag-region={drag}>No visible quota windows.</p>{/if}
+      {#if error}<p class="error" role="alert">Could not refresh quota usage.</p>{:else if !windows.some((entry) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(entry.harness)) && !(authRequired.includes("claude") && (refreshableAuth.includes("claude") || claudeDesktopOnly) && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("claude")) && !(!antigravityCliAvailable && (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes("antigravity")) && !credentialsFound.some((id) => (settings?.widgetHarnesses ?? harnesses.map((item) => item.id)).includes(id))}<p data-tauri-drag-region={drag}>No visible quota windows.</p>{/if}
       {/if}
     </div>
   </div>

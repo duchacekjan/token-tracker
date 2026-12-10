@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getSettings, pickDirectory, refreshPricing, saveSettings } from "../api";
+  import { getClaudeInstall, getSettings, pickDirectory, refreshPricing, saveSettings } from "../api";
   import HarnessIcon from "./HarnessIcon.svelte";
   import { SOURCE_LABEL } from "../sourceLabels";
   import type { Settings, SettingsView, Source } from "../types";
@@ -52,6 +52,11 @@
     }
   }
   load();
+
+  let claudeDesktopOnly = $state(false);
+  getClaudeInstall()
+    .then((install) => { claudeDesktopOnly = !!install?.desktopOnly; })
+    .catch(() => {});
 
   async function save(next: Settings) {
     saving = true;
@@ -329,6 +334,7 @@
       {#each [{ kind: "claude" as const, title: harnesses[0].name, dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: harnesses[1].name, dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: harnesses[2].name, dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: harnesses[3].name, dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
         <h2 id="settings-{g.kind}-directories">{g.title} directories</h2>
         <div class="section">
+          {#if g.kind === "claude" && claudeDesktopOnly}<p class="muted">Claude Desktop only — Claude Code CLI not found. Quotas use the Claude Desktop sign-in; usage logs need Claude Code.</p>{/if}
           <p class="muted">Effective directories (read-only)</p>
           <ul class="dirlist">
             {#each g.dirs as d (d)}
