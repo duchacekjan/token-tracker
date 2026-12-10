@@ -288,7 +288,7 @@ The cards are:
 
 - **Cumulative usage.** The chart starts at the selected range's first day. **All dates** starts at the earliest logged session and runs through today, or the latest future-dated session. Selected date ranges include both endpoints. The chart plots two running totals across harnesses: tokens and estimated USD, on separate axes. Solid lines show actual totals. Dashed lines show forecasts. Forecasts average up to four previous matching weekdays, using earlier predictions as samples for later estimates. When no matching weekdays are available, they use available daily history from the prior 28 days. Choose day, week or month to control displayed points.
 - **Breakdown.** A pie of the selected metric, split by the chosen dimension.
-- **Monthly harness summary.** Actual tokens and cost by harness for each month represented in the selected Dashboard date range. A partial-month range includes only sessions within the selected dates. Costs show `—` when none of a harness's sessions has priced cost, and `+ unpriced` when priced and unpriced sessions are mixed.
+- **Monthly harness summary.** Actual tokens and cost by harness for the current calendar month and previous five months, newest first. It uses all loaded sessions regardless of the Dashboard date range. Months with no sessions show `—` placeholders. Costs show `—` when none of a harness's sessions has priced cost, and `+ unpriced` when priced and unpriced sessions are mixed.
 
 Breakdowns by model need the turns of each session. When selected, the app loads the turns of shown sessions in batches of 100. The card shows `Loading turns…` until this finishes, or the error if it fails.
 
