@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionDetail, SessionSummary, TokenUsage } from "../types";
 import { applyFilter, keyOf } from "../filters";
-import { breakdown, bucketKey, bucketRange, forecastByHarness, monthlyHarnessSummary, stackedBy, timeSeries, tokenTypeSeries } from "./data";
+import { breakdown, bucketKey, bucketRange, cumulativeForecast, monthlyHarnessSummary, stackedBy, timeSeries, tokenTypeSeries } from "./data";
 
 const local = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h).toISOString();
 const usage = (o: Partial<TokenUsage> = {}): TokenUsage => ({
@@ -84,46 +84,63 @@ describe("timeSeries", () => {
   });
 });
 
-describe("forecastByHarness", () => {
-  const sessions = [
-    sess("a", local(2026, 12, 1), { usage: usage({ input: 20 }), costUsd: 4 }),
-    sess("b", local(2026, 12, 3), { source: "codex", usage: usage({ input: 9 }), costUsd: 3 }),
-    sess("today", local(2026, 12, 4), { usage: usage({ input: 100 }), costUsd: 10 }),
-  ];
+describe("cumulativeForecast", () => {
   const now = new Date(2026, 11, 4, 12);
-  const range = { preset: "custom" as const, from: "2026-12-01", to: "2026-12-10" };
+  const range = { preset: "custom" as const, from: "2026-12-04", to: "2026-12-12" };
+  const today = sess("today", local(2026, 12, 4), { usage: usage({ input: 100 }), costUsd: 10 });
+  const history = [
+    sess("week4", local(2026, 11, 7), { usage: usage({ input: 4 }), costUsd: 0.4 }),
+    sess("week3", local(2026, 11, 14), { usage: usage({ input: 8 }), costUsd: 0.8 }),
+    sess("week2", local(2026, 11, 21), { usage: usage({ input: 12 }), costUsd: 1.2 }),
+    sess("week1", local(2026, 11, 28), { source: "codex", usage: usage({ input: 16 }), costUsd: 1.6 }),
+    today,
+  ];
 
-  it("estimates future days through the inclusive end using completed days", () => {
-    const result = forecastByHarness(sessions, "day", "tokens", range, now);
-    expect(result.buckets.at(-1)).toBe("2026-12-10");
-    const claude = result.series.find((series) => series.name === "Claude")!;
-    expect(claude.actual.slice(0, 4)).toEqual([20, 0, 0, 100]);
-    expect(claude.estimate.slice(0, 4)).toEqual([0, 0, 0, 0]);
-    expect(claude.estimate.slice(4)).toEqual(Array(6).fill(20 / 3));
-    expect(result.series.find((series) => series.name === "Codex")!.estimate.slice(4)).toEqual(Array(6).fill(3));
+  it("uses matching weekdays and recursively includes earlier forecasts", () => {
+    const result = cumulativeForecast([today], history, "day", range, now);
+    expect(result.buckets[0]).toBe("2026-12-04");
+    expect(result.buckets.at(-1)).toBe("2026-12-12");
+    expect(result.tokensActual[0]).toBe(100);
+    const firstSaturday = result.buckets.indexOf("2026-12-05");
+    const secondSaturday = result.buckets.indexOf("2026-12-12");
+    expect(result.tokensForecast[firstSaturday]).toBeCloseTo(110);
+    expect(result.tokensForecast[secondSaturday]).toBeCloseTo(121.5);
+    expect(result.costActual[0]).toBe(10);
+    expect(result.costForecast[firstSaturday]).toBeCloseTo(11);
+    expect(result.costForecast[secondSaturday]).toBeCloseTo(12.15);
   });
 
-  it("groups only remaining days into week and month buckets", () => {
-    const weekly = forecastByHarness(sessions, "week", "cost", range, now);
-    expect(weekly.buckets).toEqual(["2026-11-30", "2026-12-07"]);
-    expect(weekly.series.find((series) => series.name === "Claude")!.estimate).toEqual([8 / 3, 16 / 3]);
-    const monthly = forecastByHarness(sessions, "month", "cost", range, now);
-    expect(monthly.buckets).toEqual(["2026-12"]);
-    expect(monthly.series.find((series) => series.name === "Claude")!.estimate[0]).toBeCloseTo(8);
+  it("keeps running totals within the selected range", () => {
+    const earlier = sess("earlier", local(2026, 12, 1), { usage: usage({ input: 500 }), costUsd: 50 });
+    const selected = [sess("first", local(2026, 12, 2), { usage: usage({ input: 20 }), costUsd: 2 }), today];
+    const result = cumulativeForecast(selected, [earlier, ...selected], "day", { ...range, from: "2026-12-02", to: "2026-12-04" }, now);
+    expect(result.tokensActual).toEqual([20, 20, 120]);
+    expect(result.costActual).toEqual([2, 2, 12]);
+    expect(result.tokensForecast.every((value) => value === null)).toBe(true);
   });
 
-  it("does not estimate past ranges and uses today when it is the first day", () => {
-    const past = forecastByHarness(sessions.slice(0, 2), "day", "tokens", { ...range, to: "2026-12-03" }, now);
-    expect(past.series.every((series) => series.estimate.every((value) => value === 0))).toBe(true);
-    const today = forecastByHarness(sessions.slice(2), "day", "tokens", { ...range, from: "2026-12-04", to: "2026-12-05" }, now);
-    expect(today.series[0].estimate).toEqual([0, 100]);
+  it("counts missing historical days as zero when history covers them", () => {
+    const sparse = [history[0], history[3], today];
+    const result = cumulativeForecast([today], sparse, "day", { ...range, to: "2026-12-05" }, now);
+    expect(result.tokensForecast.at(-1)).toBeCloseTo(105);
+    expect(result.costForecast.at(-1)).toBeCloseTo(10.5);
   });
 
-  it("keeps future-dated actual sessions aligned with their dates", () => {
-    const future = sess("future", local(2026, 12, 8), { usage: usage({ input: 30 }) });
-    const result = forecastByHarness([...sessions, future], "day", "tokens", range, now);
-    expect(result.series.find((series) => series.name === "Claude")!.actual[result.buckets.indexOf("2026-12-08")]).toBe(30);
-    expect(result.buckets.at(-1)).toBe("2026-12-10");
+  it("preserves cumulative actual and forecast endpoints for weekly and monthly buckets", () => {
+    for (const bucket of ["week", "month"] as const) {
+      const result = cumulativeForecast([today], history, bucket, range, now);
+      expect(result.tokensActual.filter((value) => value !== null).at(-1)).toBe(100);
+      expect(result.tokensForecast.filter((value) => value !== null).at(-1)).toBeCloseTo(121.5);
+      expect(result.costActual.filter((value) => value !== null).at(-1)).toBe(10);
+      expect(result.costForecast.filter((value) => value !== null).at(-1)).toBeCloseTo(12.15);
+    }
+  });
+
+  it("includes future-dated actual usage only once", () => {
+    const future = sess("future", local(2026, 12, 5), { usage: usage({ input: 30 }), costUsd: 3 });
+    const result = cumulativeForecast([today, future], [...history, future], "day", { ...range, to: "2026-12-05" }, now);
+    expect(result.tokensForecast.at(-1)).toBe(130);
+    expect(result.costForecast.at(-1)).toBe(13);
   });
 });
 

@@ -29,6 +29,29 @@ test("sidebar switches between dashboard, data and settings", async ({ page }) =
   await expect(page.getByRole("button", { name: "Date range" })).toContainText("Yesterday");
 });
 
+test("dashboard shows cumulative tokens and cost with dashed forecasts", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: /over time/i })).toBeVisible();
+  const chart = page.locator(".chart").first();
+  await expect(chart.locator("canvas")).toBeVisible();
+  const option = await chart.evaluate(async (element) => {
+    const { echarts } = await import("../src/lib/charts/echarts");
+    const value = echarts.getInstanceByDom(element as HTMLDivElement)!.getOption() as any;
+    return {
+      series: value.series.map((series: any) => ({ name: series.name, type: series.type, lineStyle: series.lineStyle.type, data: series.data })),
+      dates: value.xAxis[0].data,
+    };
+  });
+  expect(option.series.map((series: any) => [series.name, series.type, series.lineStyle])).toEqual([
+    ["Tokens", "line", "solid"], ["Tokens", "line", "dashed"],
+    ["Cost (USD)", "line", "solid"], ["Cost (USD)", "line", "dashed"],
+  ]);
+  expect(option.dates.at(-1)).toBe("2026-12-31");
+  expect(option.series[1].data.at(-1)).toBeGreaterThan(0);
+  expect(option.series[3].data.at(-1)).toBeGreaterThan(0);
+});
+
 async function mockUpdater(page: Page) {
   await page.addInitScript(() => {
     const w = window as any;
