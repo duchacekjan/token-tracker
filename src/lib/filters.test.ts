@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFilter, defaultFilter, inDateRange, matchesSearch } from "./filters";
+import { applyDashboardRange, applyFilter, defaultFilter, inDateRange, matchesSearch, rangeForSource } from "./filters";
 import type { SessionSummary, TranscriptSummary } from "./types";
 
 const usage = { input: 0, output: 0, cacheCreation: 0, cacheRead: 0, reasoning: 0 };
@@ -119,5 +119,26 @@ describe("applyFilter", () => {
   it("combined", () => {
     const f = { source: "codex" as const, search: "gpt", from: "2025-03-11", to: "2025-03-12" };
     expect(applyFilter(all, f).map((s) => s.id)).toEqual(["b"]);
+  });
+});
+
+describe("applyDashboardRange", () => {
+  const now = new Date(2026, 11, 10, 12);
+  const cycles = { claude: "2026-10-09" };
+  const range = (preset: "this-cycle" | "last-cycle") => ({ preset, from: null, to: null });
+  const mk = (id: string, source: "claude" | "codex", d: number, mo = 12) =>
+    ses({ id, source, startedAt: local(2026, mo, d, 12) });
+  it("filters each harness by its own cycle", () => {
+    const all = [mk("c8", "claude", 8), mk("x8", "codex", 8), mk("c9", "claude", 9)];
+    expect(applyDashboardRange(all, range("this-cycle"), cycles, now).map((s) => s.id)).toEqual(["x8", "c9"]);
+  });
+  it("last-cycle bounds inclusive", () => {
+    expect(rangeForSource(range("last-cycle"), "claude", cycles, now)).toEqual({ from: "2026-11-09", to: "2026-12-08" });
+    const all = [mk("a", "claude", 9, 11), mk("b", "claude", 8), mk("c", "claude", 8, 11), mk("d", "claude", 9)];
+    expect(applyDashboardRange(all, range("last-cycle"), cycles, now).map((s) => s.id)).toEqual(["a", "b"]);
+  });
+  it("non-cycle presets pass through", () => {
+    const r = { preset: "custom" as const, from: "2026-12-01", to: "2026-12-02" };
+    expect(rangeForSource(r, "claude", cycles, now)).toEqual({ from: "2026-12-01", to: "2026-12-02" });
   });
 });

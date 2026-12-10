@@ -1,4 +1,6 @@
-import type { SessionFilter, SessionSummary, TranscriptSummary } from "./types";
+import { resolveCycleRange } from "./billingCycle";
+import { isCyclePreset, type DateRange } from "./dateRange";
+import type { BillingCycleStarts, SessionFilter, SessionSummary, Source, TranscriptSummary } from "./types";
 
 export const defaultFilter = (): SessionFilter => ({ source: "all", search: "", from: null, to: null });
 
@@ -50,4 +52,18 @@ export function applyFilter(sessions: SessionSummary[], f: SessionFilter): Sessi
       matchesSearch(s, f.search) &&
       inDateRange(s.startedAt, f.from, f.to),
   );
+}
+
+/** Bounds for one harness: cycle presets use its own billing cycle, others the range as-is. */
+export function rangeForSource(range: DateRange, source: Source, cycles: BillingCycleStarts, now = new Date()): { from: string | null; to: string | null } {
+  if (!isCyclePreset(range.preset)) return { from: range.from, to: range.to };
+  const c = resolveCycleRange(source, cycles, range.preset === "this-cycle" ? 0 : -1, now);
+  return { from: c.from, to: c.to };
+}
+
+export function applyDashboardRange(sessions: SessionSummary[], range: DateRange, cycles: BillingCycleStarts, now = new Date()): SessionSummary[] {
+  return sessions.filter((s) => {
+    const r = rangeForSource(range, s.source, cycles, now);
+    return inDateRange(s.startedAt, r.from, r.to);
+  });
 }
