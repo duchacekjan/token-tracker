@@ -175,7 +175,7 @@
 {:else if view}
   <div class="settings-layout">
     <nav class="settings-nav" aria-label="Settings sections">
-      <a href="#settings-updates">
+      <a href="#settings-general">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
           <g>
             <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
@@ -186,7 +186,7 @@
             <path d="M6 6v3h3" />
           </g>
         </svg>
-        Updates
+        General
       </a>
       <a href="#settings-widget">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -225,10 +225,9 @@
       </a>
     </nav>
     <div class="settings-content">
-      <h2>Appearance</h2>
-      <div class="section preferences"><label class="preference"><span>Theme</span><select value={theme} onchange={(e) => setTheme(e.currentTarget.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
-      <h2 id="settings-updates">Updates</h2>
+      <h2 id="settings-general">General</h2>
       <div class="section preferences">
+        <label class="preference"><span>Theme</span><select value={theme} onchange={(e) => setTheme(e.currentTarget.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <label class="preference">
           <span class="update-label">
             <span id="update-check-label">Check for updates</span>
@@ -241,8 +240,11 @@
             <option value="off">Off</option>
           </select>
         </label>
+        <div class="preference">
+          <span>Manual check</span>
+          <button type="button" disabled={checkingUpdate} onclick={oncheckupdates}>{checkingUpdate ? "Checking?" : "Check for updates"}</button>
+        </div>
       </div>
-      <button type="button" disabled={checkingUpdate} onclick={oncheckupdates}>{checkingUpdate ? "Checking?" : "Check for updates"}</button>
       <h2 id="settings-widget">Widget</h2>
       <div class="section preferences">
         <label class="preference">

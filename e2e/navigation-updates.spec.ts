@@ -275,7 +275,7 @@ test("native Settings action opens the Settings page", async ({ page }) => {
   await expect.poll(() => page.evaluate(() => typeof (window as any).__openSettings)).toBe("function");
   await page.evaluate(() => (window as any).__openSettings());
   await expect(page.getByRole("button", { name: "Settings" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "Updates" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
 });
 
 test("tray Open Dashboard returns from Settings to the dashboard", async ({ page }) => {
