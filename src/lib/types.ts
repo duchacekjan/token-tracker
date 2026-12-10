@@ -90,6 +90,13 @@ export interface QuotaResult {
   refreshableAuth?: Source[];
   credentialsFound?: Source[];
   antigravityCliAvailable?: boolean;
+  claudeDesktopOnly?: boolean;
+}
+
+export interface ClaudeInstall {
+  cliAvailable: boolean;
+  desktopInstalled: boolean;
+  desktopOnly: boolean;
 }
 
 export interface PricingStatus {

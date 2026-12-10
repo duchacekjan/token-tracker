@@ -1,8 +1,9 @@
 pub mod aggregate;
+pub mod claude_install;
 pub mod commands;
-pub mod db;
 #[cfg(target_os = "macos")]
 mod dashboard_placement;
+pub mod db;
 mod desktop_token;
 pub mod discovery;
 pub mod model;
@@ -245,9 +246,8 @@ mod widget_window_tests {
             | Behavior::Primary
             | Behavior::Auxiliary
             | Behavior::IgnoresCycle;
-        let expected = Behavior::CanJoinAllSpaces
-            | Behavior::FullScreenAuxiliary
-            | Behavior::IgnoresCycle;
+        let expected =
+            Behavior::CanJoinAllSpaces | Behavior::FullScreenAuxiliary | Behavior::IgnoresCycle;
 
         assert_eq!(widget_collection_behavior(current, false), expected);
         assert_eq!(
@@ -381,6 +381,7 @@ pub fn run() {
             quota::get_quota_windows,
             quota::refresh_antigravity_quota,
             quota::refresh_quota_auth,
+            claude_install::get_claude_install,
             open_dashboard,
             widget_state::widget_layout,
             widget_state::widget_dock_drag,

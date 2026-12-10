@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  ClaudeInstall,
   PricingStatus,
   QuotaResult,
   QuotaWindow,
@@ -26,6 +27,11 @@ export const getSettings = (): Promise<SettingsView> =>
 
 export const getQuotaWindows = (): Promise<QuotaResult> =>
   inTauri ? invoke<QuotaResult>("get_quota_windows") : Promise.resolve({ windows: [], authRequired: [] });
+
+export const getClaudeInstall = (): Promise<ClaudeInstall> =>
+  inTauri
+    ? invoke<ClaudeInstall>("get_claude_install")
+    : Promise.resolve({ cliAvailable: true, desktopInstalled: false, desktopOnly: false });
 
 export const refreshQuotaAuth = (harness: Source): Promise<void> =>
   inTauri ? invoke<void>("refresh_quota_auth", { harness }) : Promise.resolve();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amount, quotaColor, selectCollapsedWindow } from "./widgetQuota";
+import { amount, quotaColor, selectCollapsedWindow, showClaudeDesktopHint } from "./widgetQuota";
 import type { QuotaWindow } from "./types";
 
 const win = (label: string, usedPercent: number, harness: QuotaWindow["harness"] = "claude"): QuotaWindow => ({
@@ -102,5 +102,15 @@ describe("selectCollapsedWindow", () => {
     const high = win("Session", 70, "codex");
     const other = win("Session", 50, "gemini");
     expect(selectCollapsedWindow([low, high, other], "session")).toBe(high);
+  });
+});
+
+describe("showClaudeDesktopHint", () => {
+  it("shows only for claude without quota, auth required, desktop-only", () => {
+    expect(showClaudeDesktopHint("claude", 0, ["claude"], true)).toBe(true);
+    expect(showClaudeDesktopHint("claude", 0, ["claude"], false)).toBe(false);
+    expect(showClaudeDesktopHint("claude", 1, ["claude"], true)).toBe(false);
+    expect(showClaudeDesktopHint("claude", 0, [], true)).toBe(false);
+    expect(showClaudeDesktopHint("codex", 0, ["claude"], true)).toBe(false);
   });
 });

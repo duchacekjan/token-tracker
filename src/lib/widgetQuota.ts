@@ -31,3 +31,12 @@ export function selectCollapsedWindow(
   const matches = windows.filter((entry) => entry.label === label);
   return matches.length > 0 ? highest(matches) : highest(windows);
 }
+
+export function showClaudeDesktopHint(
+  id: string,
+  quotaCount: number,
+  authRequired: readonly string[],
+  claudeDesktopOnly: boolean,
+): boolean {
+  return id === "claude" && quotaCount === 0 && claudeDesktopOnly && authRequired.includes("claude");
+}

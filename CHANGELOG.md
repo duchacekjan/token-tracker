@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0
+
+### Added
+
+- Detect Claude Desktop-only installs (Desktop app present, `claude` CLI not callable). The widget replaces the Refresh sign-in button with "Sign in to Claude Desktop" and Settings shows a Desktop-only note.
+- On macOS, read Claude quotas from the Claude Desktop sign-in as a last-resort token source (Keychain "Claude Safe Storage"; one-time macOS access prompt). The token is cached so the prompt does not repeat on every refresh.
+- On Windows, also read the Claude Desktop sign-in from Microsoft Store/MSIX data directories, accept more token shapes, and prefer non-expired tokens.
+- Write a diagnostic log, `claude-quota.log` (no secrets), explaining why the Claude token could not be read.
+
+### Changed
+
+- On HTTP 401, Claude quota falls back to the next token source instead of stopping.
+
+### Fixed
+
+- The CLI lookup via the login shell is time-bounded and can no longer hang on shell daemons.
+
 ## 1.3.1
 
 ### Fixed
