@@ -224,19 +224,34 @@ export function forecastByHarness(
     const value = metric === "tokens" ? totalTokens(session.usage) : (session.costUsd ?? 0);
     totals.set(name, (totals.get(name) ?? 0) + value);
   }
-  const endBucket = bucketKey(`${range.to}T12:00:00`, b)!;
-  const buckets = bucketRange(actual.buckets[0], endBucket, b);
-  const index = new Map(buckets.map((key, i) => [key, i]));
-  const series = actual.series.map((s) => ({
-    name: s.name,
-    actual: buckets.map((_, i) => s.data[i] ?? 0),
-    estimate: buckets.map(() => 0),
-  }));
   const tomorrow = parseKey(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
+  const firstFutureBucket = bucketKey(tomorrow.toISOString(), b)!;
+  const endBucket = bucketKey(`${range.to}T12:00:00`, b)!;
+  const firstBucket = actual.buckets[0] < firstFutureBucket ? actual.buckets[0] : firstFutureBucket;
+  const lastActualBucket = actual.buckets[actual.buckets.length - 1];
+  const buckets = bucketRange(firstBucket, endBucket > lastActualBucket ? endBucket : lastActualBucket, b);
+  const index = new Map(buckets.map((key, i) => [key, i]));
+  const actualIndex = new Map(actual.buckets.map((key, i) => [key, i]));
+  const series = actual.series.map((s) => ({
+    name: s.name,
+    actual: buckets.map((key) => s.data[actualIndex.get(key) ?? -1] ?? 0),
+    estimate: buckets.map(() => 0),
+  }));
+  const actualDays = new Map<string, Set<string>>();
+  for (const session of sessions) {
+    const day = session.startedAt ? bucketKey(session.startedAt, "day") : null;
+    if (!day || day <= today) continue;
+    const names = actualDays.get(day) ?? new Set<string>();
+    names.add(SOURCE_LABEL[session.source]);
+    actualDays.set(day, names);
+  }
   for (let day = tomorrow; ymd(day) <= range.to; day.setDate(day.getDate() + 1)) {
     const i = index.get(bucketKey(day.toISOString(), b)!)!;
-    for (const s of series) s.estimate[i] += (totals.get(s.name) ?? 0) / elapsedDays;
+    const namesWithActuals = actualDays.get(ymd(day));
+    for (const s of series) {
+      if (!namesWithActuals?.has(s.name)) s.estimate[i] += (totals.get(s.name) ?? 0) / elapsedDays;
+    }
   }
   return { buckets, series, skipped: actual.skipped };
 }
