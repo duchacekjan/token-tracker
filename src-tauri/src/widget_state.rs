@@ -18,8 +18,14 @@ struct WidgetState {
     position_scale: Option<f64>,
     #[serde(default)]
     collapsed: bool,
+    // Legacy pixel centre of the collapsed widget. Read only when `dock_fraction`
+    // is absent; written by nothing new.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dock_center_y: Option<i32>,
+    // Collapsed widget centre as a fraction of the work area height, counted from
+    // the bottom edge and snapped to `DOCK_STEP`. Survives screen changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dock_fraction: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dock_scale: Option<f64>,
 }
@@ -56,6 +62,10 @@ const HIDDEN_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const MONITOR_CACHE_TTL: Duration = Duration::from_secs(1);
 // A dock drag with no update for this long is treated as finished.
 const DRAG_STALE: Duration = Duration::from_secs(1);
+// The collapsed widget sticks to marks every 5% of the work area height.
+const DOCK_STEP: f64 = 0.05;
+// Used when no dock position is known at all: the middle of the screen.
+const DEFAULT_DOCK_FRACTION: f64 = 0.5;
 
 static FOLLOW_ACTIVE_SCREEN: AtomicBool = AtomicBool::new(true);
 
@@ -73,6 +83,9 @@ struct StoredState {
     collapsed_size: Mutex<(f64, f64)>,
     // Time of the last dock-drag update; `None` when no drag is active.
     drag_at: Mutex<Option<Instant>>,
+    // Unsnapped dock fraction while dragging, so the snapped value follows the
+    // pointer without drift from rounding each small step.
+    drag_fraction: Mutex<Option<f64>>,
     // Serialises every step that reads the mode and moves the window. Commands
     // and worker threads block on it; main-thread callers must only `try_lock`
     // because window calls from a lock holder wait on the main thread.
@@ -108,6 +121,7 @@ impl StoredState {
             expanded_size: Mutex::new(DEFAULT_EXPANDED),
             collapsed_size: Mutex::new(PLACEHOLDER_COLLAPSED),
             drag_at: Mutex::new(None),
+            drag_fraction: Mutex::new(None),
             layout: Mutex::new(()),
         }
     }
@@ -144,6 +158,19 @@ impl StoredState {
     fn clear_dragging(&self) {
         if let Ok(mut at) = self.drag_at.lock() {
             *at = None;
+        }
+        if let Ok(mut raw) = self.drag_fraction.lock() {
+            *raw = None;
+        }
+    }
+
+    fn drag_fraction(&self) -> Option<f64> {
+        self.drag_fraction.lock().ok().and_then(|raw| *raw)
+    }
+
+    fn set_drag_fraction(&self, value: f64) {
+        if let Ok(mut raw) = self.drag_fraction.lock() {
+            *raw = Some(value);
         }
     }
 
@@ -341,10 +368,33 @@ fn map_relative(
     }
 }
 
-// Dock centre at the same fraction of the area height.
-fn map_center(center_y: i32, from: Area, to: Area) -> i32 {
-    let f = fraction(i64::from(center_y), from.y, from.height);
-    to_i32(to.y + (f * to.height as f64).round() as i64)
+// Snap a dock fraction to the nearest mark.
+fn snap_fraction(value: f64) -> f64 {
+    ((value / DOCK_STEP).round() * DOCK_STEP).clamp(0.0, 1.0)
+}
+
+// Fraction of the work area height above its bottom edge, for a centre pixel.
+fn fraction_of_center(center_y: i64, area: Area) -> f64 {
+    fraction(area.y + area.height - center_y, 0, area.height)
+}
+
+// Centre pixel for a fraction counted from the bottom of the work area.
+fn center_of_fraction(value: f64, area: Area) -> i32 {
+    to_i32(area.y + area.height - (value.clamp(0.0, 1.0) * area.height as f64).round() as i64)
+}
+
+// Dock fraction on `area`: the stored one, else the legacy pixel centre, else the
+// window centre `rect`.
+fn dock_fraction(state: &WidgetState, area: Area, rect: Option<Area>) -> f64 {
+    state
+        .dock_fraction
+        .or_else(|| {
+            state
+                .dock_center_y
+                .map(|center| fraction_of_center(i64::from(center), area))
+        })
+        .or_else(|| rect.map(|r| fraction_of_center(r.y + r.height / 2, area)))
+        .unwrap_or(DEFAULT_DOCK_FRACTION)
 }
 
 fn physical(logical: (f64, f64), scale: f64) -> (u32, u32) {
@@ -548,10 +598,8 @@ fn place_locked(window: &WebviewWindow, store: Option<&StoredState>) {
         return;
     };
     let size = (rect.width as u32, rect.height as u32);
-    let center = store
-        .snapshot()
-        .dock_center_y
-        .unwrap_or_else(|| to_i32(rect.y + rect.height / 2));
+    let fraction = dock_fraction(&store.snapshot(), area, Some(rect));
+    let center = center_of_fraction(fraction, area);
     let target = docked_position(clamp_center(center, size, area), size, area);
     if target.x != rect.x as i32 || target.y != rect.y as i32 {
         let _ = window.set_position(PhysicalPosition::new(target.x, target.y));
@@ -636,13 +684,7 @@ pub fn set_visible(app: &tauri::AppHandle, visible: bool) {
                         .lock()
                         .map(|s| *s)
                         .unwrap_or(PLACEHOLDER_COLLAPSED);
-                    let center = store
-                        .snapshot()
-                        .dock_center_y
-                        .or_else(|| window_rect(&window).map(|r| to_i32(r.y + r.height / 2)));
-                    if let Some(center) = center {
-                        apply_docked(&window, &monitor_infos(&window), logical, center);
-                    }
+                    apply_docked(&window, &monitor_infos(&window), logical, &store.snapshot());
                 }
                 emit_mode(app);
             }
@@ -716,7 +758,12 @@ fn widget_store<'a>(app: &'a tauri::AppHandle) -> Result<tauri::State<'a, Stored
 }
 
 // Size and dock the window on the work area it currently overlaps most.
-fn apply_docked(window: &WebviewWindow, infos: &[MonitorInfo], logical: (f64, f64), center: i32) {
+fn apply_docked(
+    window: &WebviewWindow,
+    infos: &[MonitorInfo],
+    logical: (f64, f64),
+    state: &WidgetState,
+) {
     let areas = areas_of(infos);
     let rect = window_rect(window);
     let index = rect
@@ -725,16 +772,18 @@ fn apply_docked(window: &WebviewWindow, infos: &[MonitorInfo], logical: (f64, f6
     let Some(index) = index else {
         return;
     };
-    dock_on(window, infos[index], logical, center);
+    let fraction = dock_fraction(state, infos[index].area, rect);
+    dock_on(window, infos[index], logical, fraction);
 }
 
 // Size the window logically (the OS applies the scale of the monitor it is on,
 // so a physical size would be scaled by the wrong factor when the window still
 // sits on another monitor), then dock flush right with the size it really has.
-fn dock_on(window: &WebviewWindow, info: MonitorInfo, logical: (f64, f64), center: i32) {
+fn dock_on(window: &WebviewWindow, info: MonitorInfo, logical: (f64, f64), fraction: f64) {
     let requested = physical(logical, info.scale);
     let _ = window.set_size(LogicalSize::new(logical.0, logical.1));
     let place = |size: (u32, u32)| {
+        let center = center_of_fraction(fraction, info.area);
         let point = docked_position(clamp_center(center, size, info.area), size, info.area);
         set_position_on(window, point, info.scale);
     };
@@ -823,9 +872,11 @@ pub async fn widget_layout(
         Transition::Restore => {
             let state = store.snapshot();
             let rect = window_rect(&window);
-            let center = state
-                .dock_center_y
-                .or_else(|| rect.map(|r| to_i32(r.y + r.height / 2)));
+            // Dock centre on the work area the docked window is on.
+            let center = rect.and_then(|r| {
+                pick_area(r, &areas)
+                    .map(|area| center_of_fraction(dock_fraction(&state, area, Some(r)), area))
+            });
             if let (Some(expanded), Some(center)) = (state.position, center) {
                 // Pick the monitor for the restored spot, then size with its scale.
                 let guess = guess_scale(&window);
@@ -855,10 +906,14 @@ pub async fn widget_layout(
         }
         Transition::Collapse => {
             let rect = window_rect(&window).ok_or("widget position unavailable")?;
-            let scale = pick_index(rect, &areas)
+            let index = pick_index(rect, &areas);
+            let scale = index
                 .map(|i| infos[i].scale)
                 .unwrap_or_else(|| guess_scale(&window));
-            let center = to_i32(rect.y + rect.height / 2);
+            // The tab starts on the nearest mark of the screen the window is on.
+            let fraction = index
+                .map(|i| snap_fraction(fraction_of_center(rect.y + rect.height / 2, areas[i])))
+                .unwrap_or(DEFAULT_DOCK_FRACTION);
             let captured = widget_position(&window);
             store.update(|state| {
                 if let Some((point, position_scale)) = captured {
@@ -866,25 +921,18 @@ pub async fn widget_layout(
                     state.position_scale = position_scale;
                 }
                 state.collapsed = true;
-                state.dock_center_y = Some(center);
+                state.dock_fraction = Some(fraction);
                 state.dock_scale = Some(scale);
             });
             store.set_mode(WidgetMode::Collapsed);
-            apply_docked(&window, &infos, logical, center);
+            apply_docked(&window, &infos, logical, &store.snapshot());
         }
         Transition::Redock => {
-            let center = store
-                .snapshot()
-                .dock_center_y
-                .or_else(|| window_rect(&window).map(|r| to_i32(r.y + r.height / 2)));
-            let Some(center) = center else {
-                return Ok(());
-            };
             store.set_mode(mode);
             if mode == WidgetMode::Collapsed && !store.snapshot().collapsed {
                 store.update(|state| state.collapsed = true);
             }
-            apply_docked(&window, &infos, logical, center);
+            apply_docked(&window, &infos, logical, &store.snapshot());
         }
     }
     Ok(())
@@ -921,19 +969,19 @@ pub async fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(),
     let area = areas[index];
     let scale = infos[index].scale;
     let size = (rect.width as u32, rect.height as u32);
-    let current = store
-        .snapshot()
-        .dock_center_y
-        .unwrap_or_else(|| to_i32(rect.y + rect.height / 2));
-    let center = clamp_center(
-        to_i32(i64::from(current) + (delta_y * scale).round() as i64),
-        size,
-        area,
-    );
+    // Track the pointer without snapping, then snap what is shown and stored.
+    // Snapping each step would stall small moves on the same mark.
+    let raw = store.drag_fraction().unwrap_or_else(|| {
+        dock_fraction(&store.snapshot(), area, Some(rect))
+    });
+    let raw = (raw - delta_y * scale / area.height as f64).clamp(0.0, 1.0);
+    store.set_drag_fraction(raw);
+    let fraction = snap_fraction(raw);
     store.update_memory(|state| {
-        state.dock_center_y = Some(center);
+        state.dock_fraction = Some(fraction);
         state.dock_scale = Some(scale);
     });
+    let center = clamp_center(center_of_fraction(fraction, area), size, area);
     let point = docked_position(center, size, area);
     let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
     Ok(())
@@ -1037,10 +1085,8 @@ fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo],
             s.position_scale = scale;
         });
     } else {
-        let center = state
-            .dock_center_y
-            .unwrap_or_else(|| to_i32(rect.y + rect.height / 2));
-        let new_center = map_center(center, from.area, to.area);
+        // Keep the same mark of the screen height on the target work area.
+        let fraction = dock_fraction(&state, from.area, Some(rect));
         // Size with the target scale, then dock with the size actually applied.
         let logical = if mode == WidgetMode::Collapsed {
             store
@@ -1055,13 +1101,10 @@ fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo],
                 rect.height as f64 / from.scale,
             )
         };
-        dock_on(window, to, logical, new_center);
-        let new_center = window_rect(window)
-            .map(|r| to_i32(r.y + r.height / 2))
-            .unwrap_or(new_center);
+        dock_on(window, to, logical, fraction);
         let position = state.position.map(|p| map_stored(p, state.position_scale));
         store.update(|s| {
-            s.dock_center_y = Some(new_center);
+            s.dock_fraction = Some(fraction);
             s.dock_scale = Some(to.scale);
             if let Some(point) = position {
                 s.position = Some(point);
@@ -1184,16 +1227,22 @@ pub fn initialize(
         let size = physical(PLACEHOLDER_COLLAPSED, scale);
         let anchor = state.position.map(|p| Area {
             x: i64::from(p.x),
-            y: i64::from(state.dock_center_y.unwrap_or(p.y)) - i64::from(size.1) / 2,
+            y: i64::from(p.y),
             width: i64::from(size.0),
             height: i64::from(size.1),
         });
         let index = anchor
             .and_then(|rect| pick_index(rect, &areas))
             .or(if areas.is_empty() { None } else { Some(0) });
-        if let (Some(index), Some(center)) = (index, state.dock_center_y) {
+        let has_dock = state.dock_fraction.is_some() || state.dock_center_y.is_some();
+        if let (Some(index), true) = (index, has_dock) {
             let info = infos[index];
-            dock_on(window, info, PLACEHOLDER_COLLAPSED, center);
+            dock_on(
+                window,
+                info,
+                PLACEHOLDER_COLLAPSED,
+                dock_fraction(&state, info.area, None),
+            );
         }
     } else if let Some(position) = state.position {
         #[cfg(target_os = "macos")]
@@ -1411,7 +1460,6 @@ mod tests {
         // Out-of-range input is clamped.
         let clamped = map_relative(Point { x: -50, y: 9000 }, (200, 100), from, to, (400, 200));
         assert_eq!(clamped, Point { x: 1000, y: 1000 });
-        assert_eq!(map_center(300, from, to), 100 + 550);
     }
 
     #[test]
@@ -1473,17 +1521,48 @@ mod tests {
     }
 
     #[test]
-    fn maps_center_between_areas() {
-        let from = area(0, 100, 1000, 800);
-        let to = area(-1920, 0, 1920, 1000);
-        assert_eq!(map_center(100, from, to), 0);
-        assert_eq!(map_center(900, from, to), 1000);
-        assert_eq!(map_center(500, from, to), 500);
-        // Out of range clamps to the edges.
-        assert_eq!(map_center(-500, from, to), 0);
-        assert_eq!(map_center(5000, from, to), 1000);
-        // Degenerate source span maps to the top.
-        assert_eq!(map_center(300, area(0, 0, 10, 0), to), 0);
+    fn snaps_dock_fraction_to_five_percent_marks() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(close(snap_fraction(0.0), 0.0));
+        assert!(close(snap_fraction(0.23), 0.25));
+        assert!(close(snap_fraction(0.37), 0.35));
+        assert!(close(snap_fraction(0.2), 0.2));
+        assert_eq!(snap_fraction(-0.1), 0.0);
+        assert_eq!(snap_fraction(1.2), 1.0);
+    }
+
+    #[test]
+    fn dock_fraction_counts_from_bottom_of_work_area() {
+        let a = area(0, 100, 1000, 800);
+        // 20% from the bottom of an 800 px high area starting at y = 100.
+        assert_eq!(center_of_fraction(0.2, a), 100 + 800 - 160);
+        assert_eq!(center_of_fraction(0.0, a), 900);
+        assert_eq!(center_of_fraction(1.0, a), 100);
+        assert_eq!(fraction_of_center(740, a), 0.2);
+        // Out-of-range input clamps.
+        assert_eq!(center_of_fraction(2.0, a), 100);
+        assert_eq!(fraction_of_center(5000, a), 0.0);
+    }
+
+    #[test]
+    fn same_fraction_lands_at_same_height_on_every_screen() {
+        let small = area(0, 0, 1000, 1000);
+        let big = area(-1920, 40, 1920, 1500);
+        // The mark is the same share of each screen, not the same pixel row.
+        assert_eq!(center_of_fraction(0.2, small), 800);
+        assert_eq!(center_of_fraction(0.2, big), 40 + 1500 - 300);
+    }
+
+    #[test]
+    fn dock_fraction_falls_back_to_legacy_pixel_centre_then_window() {
+        let a = area(0, 0, 1000, 1000);
+        let mut state = WidgetState::default();
+        assert_eq!(dock_fraction(&state, a, None), DEFAULT_DOCK_FRACTION);
+        state.dock_center_y = Some(800);
+        assert_eq!(dock_fraction(&state, a, None), 0.2);
+        // A stored fraction wins over the legacy pixel value.
+        state.dock_fraction = Some(0.6);
+        assert_eq!(dock_fraction(&state, a, None), 0.6);
     }
 
     #[test]
