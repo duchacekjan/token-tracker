@@ -103,7 +103,7 @@ When a harness has both session and weekly quotas, the widget shows them as two 
 
 **Collapsed widget**
 
-The collapse pill sits on the widget's left edge, half outside it. Click it to collapse the widget to a slim tab docked to the right edge of the screen, at the nearest mark to the widget's vertical position. Drag the tab up or down along the edge to move it. The tab sticks to marks every 5% of the work area height (the screen minus the menu bar or taskbar), counted from the bottom: while dragging it jumps from mark to mark, and where it stops is the mark it keeps. The mark is stored as a share of the work area height, so the tab keeps the same mark when it follows the pointer to another screen. The widget window keeps a transparent strip of about 10 px on its left for the pill.
+The collapse pill sits on the widget's left edge, half outside it. Click it to collapse the widget to a slim tab docked to the right edge of the screen, at the nearest mark to the widget's vertical position. Drag the tab up or down along the edge to move it. The tab moves continuously while dragging, then snaps on release to the nearest mark, spaced every 5% of the work area height (the screen minus the menu bar or taskbar) and counted from the bottom. The mark is stored as a share of the work area height, so the tab keeps the same mark when it follows the pointer to another screen. The widget window keeps a transparent strip of about 10 px on its left for the pill.
 
 The tab stacks one segment per visible harness, separated by a thin divider. Settings sets the look under **Widget**:
 
