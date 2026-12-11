@@ -9,6 +9,7 @@ type Cfg = {
   harnesses?: string[];
   windows?: Win[];
   mode?: "expanded" | "collapsed" | "peek";
+  deferDockDrag?: boolean;
 };
 
 const DEFAULT_WINDOWS: Win[] = [
@@ -26,6 +27,7 @@ async function openWidget(page: Page, cfg: Cfg = {}) {
     w.__calls = [];
     w.__cb = {};
     w.__listeners = {};
+    w.__pendingDockDrags = [];
     let next = 1;
     w.__hover = (inside: boolean) => w.__cb[w.__listeners["widget-hover"]]({ payload: { inside } });
     w.__TAURI_INTERNALS__ = {
@@ -33,6 +35,9 @@ async function openWidget(page: Page, cfg: Cfg = {}) {
       transformCallback: (cb: unknown) => { const id = next++; w.__cb[id] = cb; return id; },
       invoke: async (command: string, args: any) => {
         w.__calls.push({ cmd: command, args });
+        if (command === "widget_dock_drag" && cfg.deferDockDrag) {
+          return new Promise((resolve, reject) => w.__pendingDockDrags.push({ resolve, reject }));
+        }
         if (command === "get_settings") return { settings: {
           widgetChartStyle: "progress_bar",
           widgetShowRemaining: cfg.showRemaining ?? false,
@@ -257,6 +262,32 @@ test("peek: dragging handle sends dock deltas, ends drag, stays peek", async ({ 
   expect(await layoutModes(page)).not.toContain("expanded");
   expect(await layoutModes(page)).not.toContain("collapsed");
   await expect(body).toBeVisible();
+});
+
+test("peek: dock release waits for movement, including a failed movement", async ({ page }) => {
+  await openWidget(page, { mode: "peek", deferDockDrag: true });
+  const handle = page.getByRole("button", { name: "Drag widget" });
+  await expect(handle).toBeVisible();
+  const box = (await handle.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 10);
+  await expect.poll(async () => (await calls(page, "widget_dock_drag")).length).toBe(1);
+  await page.mouse.move(x, y + 25);
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  expect(await calls(page, "widget_dock_drag")).toHaveLength(1);
+  expect(await calls(page, "widget_dock_end")).toHaveLength(0);
+
+  await page.evaluate(() => (window as any).__pendingDockDrags.shift().resolve());
+  await expect.poll(async () => (await calls(page, "widget_dock_drag")).length).toBe(2);
+  expect(await calls(page, "widget_dock_end")).toHaveLength(0);
+  await page.evaluate(() => (window as any).__pendingDockDrags.shift().reject(new Error("drag failed")));
+  await expect.poll(async () => (await calls(page, "widget_dock_end")).length).toBe(1);
+  const sum = (await calls(page, "widget_dock_drag")).reduce((total: number, args: any) => total + args.deltaY, 0);
+  expect(Math.abs(sum - 25)).toBeLessThanOrEqual(2);
 });
 
 test("click tab expands", async ({ page }) => {
