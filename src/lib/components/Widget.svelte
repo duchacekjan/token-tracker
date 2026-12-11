@@ -518,8 +518,9 @@
   .host { display: inline-block; position: relative; padding-left: 10px; }
   /* Tab hugs the right edge even if the window is wider than the tab. */
   .tab-box { display: flex; justify-content: flex-end; align-items: flex-start; width: 100vw; }
-  .widget { position: relative; width: 194px; padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
-  .widget-header { display: flex; align-items: center; justify-content: space-between; height: 16px; }
+  .widget { position: relative; width: 194px; padding: 0 11px 10px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
+  /* Top band: the version sits centred between the top edge and the first harness heading. */
+  .widget-header { display: flex; align-items: center; justify-content: space-between; height: 22px; }
   .version { color: var(--muted); font-size: 10px; line-height: 1; }
   .dashboard-button { padding: 3px; border: 0; background: transparent; color: var(--muted); }
   .dashboard-button img { display: block; width: 15px; height: 15px; }
