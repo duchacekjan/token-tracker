@@ -712,6 +712,12 @@ pub fn set_visible(app: &tauri::AppHandle, visible: bool) {
             }
         });
     }
+    #[cfg(target_os = "macos")]
+    if !visible {
+        if let Some(window) = app.get_webview_window("widget") {
+            crate::widget_cursor::set_enabled(&window, false);
+        }
+    }
 }
 
 pub fn capture(app: &tauri::AppHandle) {
@@ -938,6 +944,11 @@ pub async fn widget_layout(
             apply_docked(&window, &infos, logical, &store.snapshot());
         }
     }
+    #[cfg(target_os = "macos")]
+    crate::widget_cursor::set_enabled(
+        &window,
+        store.mode() == WidgetMode::Peek && store.snapshot().visible,
+    );
     Ok(())
 }
 

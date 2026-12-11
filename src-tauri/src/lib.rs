@@ -11,6 +11,8 @@ pub mod parsers;
 pub mod pricing;
 pub mod quota;
 pub mod startup;
+#[cfg(target_os = "macos")]
+mod widget_cursor;
 mod widget_state;
 
 use std::sync::atomic::{AtomicU8, Ordering};
