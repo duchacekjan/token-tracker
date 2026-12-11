@@ -71,7 +71,14 @@
     if (checkingUpdate) return;
     checkingUpdate = true;
     try {
-      const next = await check({ timeout: 15_000 });
+      const next = await check({ timeout: 15_000 }).catch((error: unknown) => {
+        // The updater serializes missing-target errors as strings across the Tauri boundary.
+        if (typeof error === "string" && (
+          /^the platform `[^`]+` was not found in the response `platforms` object$/.test(error) ||
+          /^None of the fallback platforms `\[.*\]` were found in the response `platforms` object$/.test(error)
+        )) return null;
+        throw error;
+      });
       const previous = update;
       update = next;
       if (previous) void previous.close().catch(() => {});

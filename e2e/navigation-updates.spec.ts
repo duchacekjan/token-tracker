@@ -214,6 +214,7 @@ async function mockUpdater(page: Page) {
         if (command === "plugin:updater|check") {
           if (w.__delayCheck) await new Promise(resolve => { w.__finishCheck = resolve; });
           if (w.__checkShouldFail) throw "Check error";
+          if (w.__checkError) throw w.__checkError;
           return w.__noUpdate ? null : { rid: 42, version: "0.7.0", currentVersion: "0.6.0" };
         }
         if (command === "plugin:updater|download") {
@@ -273,6 +274,33 @@ test("automatic update check failures stay silent", async ({ page }) => {
   await page.goto("/");
   await expect.poll(() => page.evaluate(() => (window as any).__calls)).toContain("plugin:updater|check");
   await expect(page.locator("dialog[open], .update-toast")).toHaveCount(0);
+});
+
+for (const missingPlatformError of [
+  "the platform `darwin-aarch64` was not found in the response `platforms` object",
+  'None of the fallback platforms `["darwin-aarch64", "darwin-x86_64"]` were found in the response `platforms` object',
+]) {
+  test(`missing update platform reports no update: ${missingPlatformError}`, async ({ page }) => {
+    await mockUpdater(page);
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Download update 0.7.0" })).toBeVisible();
+    await page.evaluate((error) => { (window as any).__checkError = error; }, missingPlatformError);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Check for updates" }).click();
+    await expect(page.getByText("Token Tracker is up to date.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Download update/ })).toHaveCount(0);
+  });
+}
+
+test("manual update check still reports other failures", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Download update 0.7.0" })).toBeVisible();
+  await page.evaluate(() => { (window as any).__checkError = "Network error"; });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Check for updates" }).click();
+  await expect(page.getByText("Could not check for updates: Network error")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Update check failed" })).toBeVisible();
 });
 
 test("native Settings action opens the Settings page", async ({ page }) => {
