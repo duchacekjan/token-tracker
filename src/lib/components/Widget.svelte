@@ -526,7 +526,7 @@
   .dashboard-button img { display: block; width: 15px; height: 15px; }
   :global(:root[data-theme="dark"]) .dashboard-button img { filter: invert(1); }
   .harnesses { padding-top: 0; }
-  .widget.peek { border-radius: 12px 0 0 12px; cursor: ns-resize; }
+  .widget.peek { border-radius: 12px 0 0 12px; cursor: grab; }
   .collapse-pill { position: absolute; z-index: 1; left: 2px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 16px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--surface), white 12%); color: var(--muted); cursor: pointer; transition: width 120ms ease, height 120ms ease, left 120ms ease, color 120ms ease; }
   .collapse-pill svg { width: 12px; height: 12px; }
   .collapse-pill:hover:not(:disabled), .collapse-pill:focus-visible { left: 1px; background: color-mix(in srgb, var(--surface), white 12%); width: 18px; height: 56px; color: var(--accent); }

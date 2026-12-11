@@ -10,6 +10,7 @@
 ### Changed
 
 - The version in the widget sits in a top band, centred between the top edge and the first harness heading.
+- The floating widget can no longer be resized by dragging its edges. The peeked widget uses a grab cursor instead of a resize cursor.
 
 ## 1.5.0
 
