@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.0
+
+### Added
+
+- Collapsed widget tab sticks to marks every 5% of the work area height, counted from the bottom. While dragging, the tab jumps from mark to mark, and the mark where it stops is kept.
+- The collapsed tab keeps the same mark when it follows the pointer to another screen.
+
+### Changed
+
+- The version in the widget sits in a top band, centred between the top edge and the first harness heading.
+
 ## 1.5.0
 
 ### Added
