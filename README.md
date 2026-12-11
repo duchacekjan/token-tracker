@@ -93,7 +93,7 @@ On startup, the widget shows a moving bar or ring segment matching its visualiza
 
 The tray's **Open Dashboard** command opens the Dashboard session list, even if Settings or session detail was last open.
 
-The tray's **Settings…** command opens Settings directly. The app menu's **Settings…** command does too. The app menu (not the tray) also has **Check for Updates…**, which opens the dashboard and checks for an update right away.
+The tray's **Settings…** command opens Settings directly. The app menu's **Settings…** command does too. The app menu (not the tray) also has **Check for Updates…**, which opens the dashboard and checks for an update right away. If the update manifest has no release for the current platform, the app reports that no update is available. Other update check failures are shown as errors.
 
 After an in-app update on macOS, a detached helper waits for the old app process to exit before opening the updated app bundle, preventing a second Dock icon. It waits up to 60 seconds and skips the automatic relaunch if the old process is still running. Other platforms use the standard Tauri restart.
 
