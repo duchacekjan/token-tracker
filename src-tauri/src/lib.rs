@@ -292,6 +292,7 @@ pub fn run() {
             .transparent(true)
             .visible(false)
             .decorations(false)
+            .resizable(false)
             .always_on_top(true)
             .skip_taskbar(true);
             // Windows draws a rectangular DWM shadow around undecorated windows, visible behind the rounded card.

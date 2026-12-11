@@ -518,14 +518,15 @@
   .host { display: inline-block; position: relative; padding-left: 10px; }
   /* Tab hugs the right edge even if the window is wider than the tab. */
   .tab-box { display: flex; justify-content: flex-end; align-items: flex-start; width: 100vw; }
-  .widget { position: relative; width: 194px; padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
-  .widget-header { display: flex; align-items: center; justify-content: space-between; height: 16px; }
+  .widget { position: relative; width: 194px; padding: 0 11px 10px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
+  /* Top band: the version sits centred between the top edge and the first harness heading. */
+  .widget-header { display: flex; align-items: center; justify-content: space-between; height: 22px; }
   .version { color: var(--muted); font-size: 10px; line-height: 1; }
   .dashboard-button { padding: 3px; border: 0; background: transparent; color: var(--muted); }
   .dashboard-button img { display: block; width: 15px; height: 15px; }
   :global(:root[data-theme="dark"]) .dashboard-button img { filter: invert(1); }
   .harnesses { padding-top: 0; }
-  .widget.peek { border-radius: 12px 0 0 12px; cursor: ns-resize; }
+  .widget.peek { border-radius: 12px 0 0 12px; cursor: grab; }
   .collapse-pill { position: absolute; z-index: 1; left: 2px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 16px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--surface), white 12%); color: var(--muted); cursor: pointer; transition: width 120ms ease, height 120ms ease, left 120ms ease, color 120ms ease; }
   .collapse-pill svg { width: 12px; height: 12px; }
   .collapse-pill:hover:not(:disabled), .collapse-pill:focus-visible { left: 1px; background: color-mix(in srgb, var(--surface), white 12%); width: 18px; height: 56px; color: var(--accent); }
