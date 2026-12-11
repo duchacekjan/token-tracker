@@ -232,9 +232,8 @@ test("peek: dragging handle sends dock deltas, ends drag, stays peek", async ({ 
   const box = (await handle.boundingBox())!;
   const bodyBox = (await body.boundingBox())!;
   expect(box.width).toBe(72);
-  expect(box.height).toBe(16);
-  expect(box.y - bodyBox.y).toBeGreaterThanOrEqual(0);
-  expect(box.y - bodyBox.y).toBeLessThanOrEqual(2);
+  expect(box.height).toBe(14);
+  expect(box.y - bodyBox.y).toBe(2);
   const dots = handle.locator("span");
   await expect(dots).toHaveCount(14);
   const dotRows = await dots.evaluateAll((elements) =>

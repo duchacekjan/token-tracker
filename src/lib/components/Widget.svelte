@@ -525,7 +525,7 @@
   /* Top band: the version sits centred between the top edge and the first harness heading. */
   .widget-header { display: flex; align-items: center; justify-content: space-between; height: 22px; }
   .version { color: var(--muted); font-size: 10px; line-height: 1; }
-  .drag-handle { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(7, 2px); grid-template-rows: repeat(2, 2px); place-content: center; gap: 3px; width: 72px; height: 16px; padding: 0; border: 0; border-radius: 8px; background: var(--surface-2); cursor: grab; touch-action: none; }
+  .drag-handle { position: absolute; top: 1px; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(7, 2px); grid-template-rows: repeat(2, 2px); place-content: center; gap: 3px; width: 72px; height: 14px; padding: 0; border: 0; border-radius: 8px; background: var(--surface-2); cursor: grab; touch-action: none; }
   .drag-handle:active { cursor: grabbing; }
   .drag-handle span { width: 2px; height: 2px; border-radius: 50%; background: var(--muted); pointer-events: none; }
   .dashboard-button { padding: 3px; border: 0; background: transparent; color: var(--muted); }
