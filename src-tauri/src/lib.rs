@@ -291,6 +291,7 @@ pub fn run() {
             .inner_size(194.0, 100.0)
             .transparent(true)
             .visible(false)
+            .accept_first_mouse(true)
             .decorations(false)
             .resizable(false)
             .always_on_top(true)
