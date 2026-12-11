@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { version } from "../../../package.json";
   import HarnessIcon from "./HarnessIcon.svelte";
   const trayIcon = new URL("../assets/tray-template.png", import.meta.url).href;
   import CollapsedTab from "./CollapsedTab.svelte";
@@ -394,7 +395,10 @@
   <div class="host" bind:this={host}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="widget" class:peek={mode === "peek"} bind:this={content} data-tauri-drag-region={drag} onpointerdown={onPeekDragStart}>
-    <button class="dashboard-button" type="button" title="Open dashboard" aria-label="Open dashboard" onclick={() => void openDashboard()}><img src={trayIcon} alt="" /></button>
+    <div class="widget-header" data-tauri-drag-region={drag}>
+      <span class="version" data-tauri-drag-region={drag}>v{version}</span>
+      <button class="dashboard-button" type="button" title="Open dashboard" aria-label="Open dashboard" onclick={() => void openDashboard()}><img src={trayIcon} alt="" /></button>
+    </div>
     <div class="harnesses" data-tauri-drag-region={drag}>
       {#snippet refreshIcon()}
         <svg class="auth-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.5 9a7 7 0 0 1 11.6-2L20 12M4 12l2.9 5a7 7 0 0 0 11.6-2" /></svg>
@@ -515,10 +519,12 @@
   /* Tab hugs the right edge even if the window is wider than the tab. */
   .tab-box { display: flex; justify-content: flex-end; align-items: flex-start; width: 100vw; }
   .widget { position: relative; width: 194px; padding: 10px 11px; background: color-mix(in srgb, var(--surface) 94%, transparent); border: 1px solid var(--border); border-radius: 12px; user-select: none; cursor: grab; }
-  .dashboard-button { position: absolute; top: 5px; right: 5px; padding: 3px; border: 0; background: transparent; color: var(--muted); z-index: 1; }
+  .widget-header { display: flex; align-items: center; justify-content: space-between; height: 16px; }
+  .version { color: var(--muted); font-size: 10px; line-height: 1; }
+  .dashboard-button { padding: 3px; border: 0; background: transparent; color: var(--muted); }
   .dashboard-button img { display: block; width: 15px; height: 15px; }
   :global(:root[data-theme="dark"]) .dashboard-button img { filter: invert(1); }
-  .harnesses { padding-top: 16px; }
+  .harnesses { padding-top: 0; }
   .widget.peek { border-radius: 12px 0 0 12px; cursor: ns-resize; }
   .collapse-pill { position: absolute; z-index: 1; left: 2px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 16px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--surface), white 12%); color: var(--muted); cursor: pointer; transition: width 120ms ease, height 120ms ease, left 120ms ease, color 120ms ease; }
   .collapse-pill svg { width: 12px; height: 12px; }

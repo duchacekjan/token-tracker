@@ -1,17 +1,190 @@
 import { test, expect, type Page } from "@playwright/test";
 
-test("sidebar switches between dashboard and settings", async ({ page }) => {
+test("sidebar switches between dashboard, data and settings", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
   await page.goto("/");
   const dashboard = page.getByRole("button", { name: "Dashboard" });
+  const data = page.getByRole("button", { name: "Data", exact: true });
   const settings = page.getByRole("button", { name: "Settings" });
   await expect(dashboard).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "Date range" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Monthly harness summary" })).toBeVisible();
+  await expect(page.getByTestId("source-filter")).toHaveCount(0);
+  await expect(page.getByTestId("session-row")).toHaveCount(0);
+  await page.getByRole("button", { name: "Date range" }).click();
+  await page.getByRole("dialog", { name: "Choose date range" }).getByRole("button", { name: "Yesterday", exact: true }).click();
+  await data.click();
+  await expect(data).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("source-filter")).toBeVisible();
+  await expect(page.getByTestId("search-filter")).toBeVisible();
+  await expect(page.getByTestId("session-row")).toHaveCount(6);
+  await expect(page.getByRole("button", { name: "Date range" })).toContainText("This month");
   await settings.click();
   await expect(settings).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Widget" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
   await dashboard.click();
   await expect(dashboard).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("source-filter")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Date range" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Date range" })).toContainText("Yesterday");
+});
+
+test("monthly overview stays unchanged when the dashboard date range changes", async ({ page }) => {
+  await page.clock.install({ time: new Date(2027, 0, 4, 12) });
+  await page.goto("/");
+  const table = page.getByRole("heading", { name: "Monthly harness summary" }).locator("..").getByRole("table");
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(6);
+  const initial = await rows.allTextContents();
+  expect(initial.join(" ")).toMatch(/2027-01.*2026-12.*2026-11.*2026-10.*2026-09.*2026-08/);
+  const month = rows.first().getByRole("button", { name: "2027-01" });
+  await expect(month).toHaveAttribute("aria-expanded", "false");
+  await month.click();
+  await expect(month).toHaveAttribute("aria-expanded", "true");
+  await expect(table.locator("tr.harness-row")).toHaveCount(2);
+  await month.click();
+  await expect(table.locator("tr.harness-row")).toHaveCount(0);
+  await page.getByRole("button", { name: "Date range" }).click();
+  await page.getByRole("dialog", { name: "Choose date range" }).getByRole("button", { name: "Last month", exact: true }).click();
+  await expect.poll(() => rows.allTextContents()).toEqual(initial);
+});
+
+test("monthly overview shows six empty months without sessions", async ({ page }) => {
+  await page.clock.install({ time: new Date(2027, 0, 4, 12) });
+  await mockUpdater(page);
+  await page.goto("/");
+  const rows = page.getByRole("heading", { name: "Monthly harness summary" }).locator("..").locator("tbody tr");
+  await expect(rows).toHaveCount(6);
+  expect(await rows.allTextContents()).toEqual([
+    "2027-01———", "2026-12———", "2026-11———", "2026-10———", "2026-09———", "2026-08———",
+  ]);
+});
+
+test("monthly overview formats token units and treats unpriced costs as zero", async ({ page }) => {
+  await page.clock.install({ time: new Date(2027, 0, 4, 12) });
+  await page.goto("/");
+  const sessions = await page.evaluate(async () => {
+    const sample = (await (await import("../src/lib/mock")).mockApi.listSessions())[0];
+    return [999, 1000, 1_000_000, 1_000_000_000, 709_000_000].map((tokens, index) => ({
+      ...sample,
+      id: `units-${index}`,
+      startedAt: new Date(2027, -index, 2, 12).toISOString(),
+      usage: { input: tokens, output: 0, cacheCreation: 0, cacheRead: 0, reasoning: 0 },
+      costUsd: null,
+    }));
+  });
+  await page.addInitScript((data) => {
+    (window as any).__TAURI_INTERNALS__ = {
+      transformCallback: () => 1,
+      invoke: async (command: string) => command === "list_sessions" ? data : command === "plugin:event|listen" ? 1 : null,
+    };
+  }, sessions);
+  await page.reload();
+  const rows = page.getByRole("heading", { name: "Monthly harness summary" }).locator("..").locator("tbody tr");
+  await expect(rows).toHaveCount(6);
+  for (const [index, unit] of ["999 Tok", "1 KTok", "1 MTok", "1 BTok", "709 MTok"].entries()) {
+    const row = rows.nth(index);
+    await expect(row.locator("td").nth(2)).toHaveText(unit);
+    await expect(row).toContainText("$0.00");
+    const toggle = row.getByRole("button");
+    await toggle.click();
+    await expect(rows.nth(index + 1).locator("td").nth(2)).toHaveText(unit);
+    await toggle.click();
+  }
+});
+
+async function cumulativeOption(page: Page) {
+  await expect(page.getByRole("heading", { name: /over time/i })).toBeVisible();
+  const chart = page.locator(".chart").first();
+  await expect(chart.locator("canvas")).toBeVisible();
+  return chart.evaluate(async (element) => {
+    const { echarts } = await import("../src/lib/charts/echarts");
+    const value = echarts.getInstanceByDom(element as HTMLDivElement)!.getOption() as any;
+    return {
+      series: value.series.map((series: any) => ({ name: series.name, type: series.type, lineStyle: series.lineStyle.type, data: series.data })),
+      dates: value.xAxis[0].data as string[],
+    };
+  });
+}
+
+test("dashboard shows cumulative tokens and cost with dashed forecasts", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Date range" }).click();
+  await page.getByRole("dialog", { name: "Choose date range" }).getByRole("button", { name: "This month", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Date range" })).toContainText("This month");
+  await expect.poll(async () => (await cumulativeOption(page)).dates.at(-1)).toBe("2026-12-31");
+  const option = await cumulativeOption(page);
+  expect(option.series.map((series: any) => [series.name, series.type, series.lineStyle])).toEqual([
+    ["Tokens", "line", "solid"], ["Tokens", "line", "dashed"],
+    ["Cost (USD)", "line", "solid"], ["Cost (USD)", "line", "dashed"],
+  ]);
+  expect(option.series[1].data.at(-1)).toBeGreaterThan(0);
+  expect(option.series[3].data.at(-1)).toBeGreaterThan(0);
+});
+
+test("dashboard defaults to this billing cycle with a Day axis and no bucket selector", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Date range" })).toContainText("This billing cycle");
+  await expect(page.getByLabel("Bucket")).toHaveCount(0);
+  const option = await cumulativeOption(page);
+  expect(option.dates[0]).toBe("Day 1");
+  expect(option.dates.every((label) => /^Day \d+$/.test(label))).toBe(true);
+});
+
+test("settings billing cycle start persists and clears", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Claude", exact: true })).toBeVisible();
+  const panel = page.locator("#settings-claude + div.section.harness-panel");
+  const cycleHeading = panel.getByRole("heading", { name: "Billing cycle", exact: true });
+  const directoriesHeading = panel.getByRole("heading", { name: "Directories", exact: true });
+  await expect(cycleHeading).toBeVisible();
+  await expect(directoriesHeading).toBeVisible();
+  expect((await cycleHeading.boundingBox())!.y).toBeLessThan((await directoriesHeading.boundingBox())!.y);
+  const input = page.getByLabel("Claude billing cycle start", { exact: true });
+  const clear = input.locator("..").getByRole("button", { name: "Clear" });
+  await expect(input).toHaveText("Not set");
+  await expect(input).toHaveAttribute("aria-expanded", "false");
+  await expect(clear).toBeDisabled();
+  await input.click();
+  await expect(input).toHaveAttribute("aria-expanded", "true");
+  const popover = page.getByRole("dialog", { name: "Choose Claude billing cycle start" });
+  await popover.getByRole("button", { name: /December 15, 2026/ }).click();
+  await expect(popover).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await expect.poll(() => page.evaluate(() => (window as any).__settings.billingCycleStarts)).toEqual({ claude: "2026-12-15" });
+  await expect(input).toContainText("15");
+  await expect(clear).toBeEnabled();
+  await clear.click();
+  await expect(input).toHaveText("Not set");
+  await expect.poll(() => page.evaluate(() => (window as any).__settings.billingCycleStarts)).toEqual({});
+});
+
+test("pie chart displays shares and token-slice costs", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 4, 12) });
+  await page.goto("/");
+  const card = page.getByRole("heading", { name: "Tokens by harness" }).locator("..");
+  const chart = card.locator(".chart");
+  await expect(chart.locator("canvas")).toBeVisible();
+  const summary = page.getByRole("heading", { name: "Monthly harness summary" }).locator("..");
+  const cardHeight = (await card.boundingBox())!.height;
+  await summary.getByRole("button", { name: "2026-12" }).click();
+  expect((await card.boundingBox())!.height).toBeCloseTo(cardHeight, 0);
+  const details = await chart.evaluate(async (element) => {
+    const { echarts } = await import("../src/lib/charts/echarts");
+    const option = echarts.getInstanceByDom(element as HTMLDivElement)!.getOption() as any;
+    const slice = option.series[0].data[0];
+    return {
+      legend: option.legend[0].formatter(slice.name),
+      tooltip: option.tooltip[0].formatter({ ...slice, marker: "" }),
+    };
+  });
+  expect(details.legend).toMatch(/\d+\.\d%/);
+  expect(details.tooltip).toMatch(/Cost: \$[\d,.]+/);
 });
 
 async function mockUpdater(page: Page) {
@@ -109,10 +282,10 @@ test("native Settings action opens the Settings page", async ({ page }) => {
   await expect.poll(() => page.evaluate(() => typeof (window as any).__openSettings)).toBe("function");
   await page.evaluate(() => (window as any).__openSettings());
   await expect(page.getByRole("button", { name: "Settings" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "Updates" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
 });
 
-test("tray Open Dashboard returns from Settings to the session list", async ({ page }) => {
+test("tray Open Dashboard returns from Settings to the dashboard", async ({ page }) => {
   await mockUpdater(page);
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
@@ -120,7 +293,7 @@ test("tray Open Dashboard returns from Settings to the session list", async ({ p
   await expect.poll(() => page.evaluate(() => typeof (window as any).__openDashboard)).toBe("function");
   await page.evaluate(() => (window as any).__openDashboard());
   await expect(page.getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("source-filter")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Date range" })).toBeVisible();
 });
 
 test("update interval is saved and native update notifications refresh availability", async ({ page }) => {

@@ -3,9 +3,11 @@
   import { resolveDateRange, type DateRange, type DatePreset } from "../dateRange";
   import DateRangeMonth from "./DateRangeMonth.svelte";
 
-  interface Props { range: DateRange; onchange: (range: DateRange) => void }
-  let { range, onchange }: Props = $props();
-  const presets: { value: DatePreset; label: string }[] = [
+  import type { BillingCycleStarts } from "../types";
+
+  interface Props { range: DateRange; onchange: (range: DateRange) => void; cyclePresets?: boolean; cycles?: BillingCycleStarts }
+  let { range, onchange, cyclePresets = false, cycles = {} }: Props = $props();
+  const allPresets: { value: DatePreset; label: string }[] = [
     { value: "all", label: "All dates" },
     { value: "today", label: "Today" },
     { value: "yesterday", label: "Yesterday" },
@@ -13,8 +15,11 @@
     { value: "last-week", label: "Last week" },
     { value: "this-month", label: "This month" },
     { value: "last-month", label: "Last month" },
+    { value: "this-cycle", label: "This billing cycle" },
+    { value: "last-cycle", label: "Last billing cycle" },
     { value: "custom", label: "Custom" },
   ];
+  const presets = $derived(allPresets.filter((p) => cyclePresets || (p.value !== "this-cycle" && p.value !== "last-cycle")));
   let open = $state(false);
   let draftPreset = $state<DatePreset>("all");
   let from = $state<string | null>(null);
@@ -65,7 +70,7 @@
       selectingEnd = false;
       return;
     }
-    onchange(resolveDateRange({ preset, from: null, to: null }));
+    onchange(resolveDateRange({ preset, from: null, to: null }, new Date(), cycles));
     closePopup(true);
   }
   function selectDate(date: string) {

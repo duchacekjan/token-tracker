@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getClaudeInstall, getSettings, pickDirectory, refreshPricing, saveSettings } from "../api";
+  import DateInput from "./DateInput.svelte";
   import HarnessIcon from "./HarnessIcon.svelte";
   import { SOURCE_LABEL } from "../sourceLabels";
   import type { Settings, SettingsView, Source } from "../types";
@@ -10,8 +11,9 @@
     onpricing: () => void;
     oncheckupdates: () => void;
     checkingUpdate: boolean;
+    onsettings?: (settings: Settings) => void;
   }
-  let { version, onpricing, oncheckupdates, checkingUpdate }: Props = $props();
+  let { version, onpricing, oncheckupdates, checkingUpdate, onsettings }: Props = $props();
 
   let theme = $state(localStorage.getItem("theme") ?? "system");
   function setTheme(value: string) {
@@ -26,7 +28,7 @@
   let saving = $state(false);
   let refreshing = $state(false);
   let pickingDirectory = $state(false);
-  let harnessFoldersExpanded = $state(true);
+  let harnessExpanded = $state(true);
   let newClaude = $state("");
   let newCodex = $state("");
   let newGemini = $state("");
@@ -63,6 +65,7 @@
     error = null;
     try {
       view = await saveSettings(next);
+      onsettings?.($state.snapshot(view.settings));
       onpricing(); // dirs changed -> sessions may change
     } catch (e) {
       error = String(e);
@@ -87,6 +90,15 @@
   function updatePreferences(changes: Partial<Settings>) {
     if (!view) return;
     save({ ...$state.snapshot(view.settings), ...changes });
+  }
+
+  function setCycleStart(id: Source, value: string) {
+    if (!view) return;
+    if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+    const next = { ...$state.snapshot(view.settings.billingCycleStarts ?? {}) };
+    if (value) next[id] = value;
+    else delete next[id];
+    updatePreferences({ billingCycleStarts: next });
   }
 
   function applyThresholds() {
@@ -164,7 +176,7 @@
 {:else if view}
   <div class="settings-layout">
     <nav class="settings-nav" aria-label="Settings sections">
-      <a href="#settings-updates">
+      <a href="#settings-general">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
           <g>
             <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
@@ -175,7 +187,7 @@
             <path d="M6 6v3h3" />
           </g>
         </svg>
-        Updates
+        General
       </a>
       <a href="#settings-widget">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -186,18 +198,18 @@
         Widget
       </a>
       <div class="harness-group">
-        <button class="harness-group-label" id="harness-folders-label" type="button" aria-expanded={harnessFoldersExpanded} aria-controls="harness-folder-links" onclick={() => (harnessFoldersExpanded = !harnessFoldersExpanded)}>
+        <button class="harness-group-label" id="harness-label" type="button" aria-expanded={harnessExpanded} aria-controls="harness-links" onclick={() => (harnessExpanded = !harnessExpanded)}>
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
             <path d="M3 7.5h7l2 2H21v8.8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 18.3z" />
             <path d="M3 10h18" />
           </svg>
-          <span>Harnesses folders</span>
-          <span class="disclosure" aria-hidden="true">{harnessFoldersExpanded ? "▾" : "▸"}</span>
+          <span>Harness</span>
+          <span class="disclosure" aria-hidden="true">{harnessExpanded ? "▾" : "▸"}</span>
         </button>
-        <ul class="harness-links" id="harness-folder-links" aria-labelledby="harness-folders-label" hidden={!harnessFoldersExpanded}>
+        <ul class="harness-links" id="harness-links" aria-labelledby="harness-label" hidden={!harnessExpanded}>
           {#each harnesses as harness (harness.id)}
             <li>
-              <a href="#settings-{harness.id}-directories">
+              <a href="#settings-{harness.id}">
                 <span class="nav-icon harness-icon"><HarnessIcon source={harness.id} /></span>
                 {harness.name}
               </a>
@@ -214,10 +226,9 @@
       </a>
     </nav>
     <div class="settings-content">
-      <h2>Appearance</h2>
-      <div class="section preferences"><label class="preference"><span>Theme</span><select value={theme} onchange={(e) => setTheme(e.currentTarget.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></div>
-      <h2 id="settings-updates">Updates</h2>
+      <h2 id="settings-general">General</h2>
       <div class="section preferences">
+        <label class="preference"><span>Theme</span><select value={theme} onchange={(e) => setTheme(e.currentTarget.value)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <label class="preference">
           <span class="update-label">
             <span id="update-check-label">Check for updates</span>
@@ -230,8 +241,10 @@
             <option value="off">Off</option>
           </select>
         </label>
+        <div class="preference end">
+          <button type="button" disabled={checkingUpdate} onclick={oncheckupdates}>{checkingUpdate ? "Checking?" : "Check for updates"}</button>
+        </div>
       </div>
-      <button type="button" disabled={checkingUpdate} onclick={oncheckupdates}>{checkingUpdate ? "Checking?" : "Check for updates"}</button>
       <h2 id="settings-widget">Widget</h2>
       <div class="section preferences">
         <label class="preference">
@@ -332,8 +345,18 @@
         </fieldset>
       </div>
       {#each [{ kind: "claude" as const, title: harnesses[0].name, dirs: view.claudeDirs, extra: view.settings.extraClaudeDirs }, { kind: "codex" as const, title: harnesses[1].name, dirs: view.codexDirs, extra: view.settings.extraCodexDirs }, { kind: "gemini" as const, title: harnesses[2].name, dirs: view.geminiDirs, extra: view.settings.extraGeminiDirs }, { kind: "antigravity" as const, title: harnesses[3].name, dirs: view.antigravityDirs, extra: view.settings.extraAntigravityDirs }] as g (g.kind)}
-        <h2 id="settings-{g.kind}-directories">{g.title} directories</h2>
-        <div class="section">
+        <h2 id="settings-{g.kind}">{g.title}</h2>
+        <div class="section harness-panel">
+          <h3>Billing cycle</h3>
+          <div class="cycle-row">
+            <span class="cycle-controls">
+              <DateInput min="1970-01-01" max="9999-12-31" label="{g.title} billing cycle start" placeholder="Not set" disabled={saving} value={view.settings.billingCycleStarts?.[g.kind] ?? ""} onchange={(value) => setCycleStart(g.kind, value)} />
+              <button type="button" disabled={saving || !view.settings.billingCycleStarts?.[g.kind]} onclick={() => setCycleStart(g.kind, "")}>Clear</button>
+            </span>
+          </div>
+          <p class="muted">Cycle repeats monthly from this date. A cycle is named after the month it starts in. Unset = calendar month.</p>
+          <div class="panel-divider" role="presentation"></div>
+          <h3>Directories</h3>
           {#if g.kind === "claude" && claudeDesktopOnly}<p class="muted">Claude Desktop only — Claude Code CLI not found. Quotas use the Claude Desktop sign-in; usage logs need Claude Code.</p>{/if}
           <p class="muted">Effective directories (read-only)</p>
           <ul class="dirlist">
@@ -413,7 +436,7 @@
   .harness-icon :global(img) { width: 100%; height: 100%; margin: 0; }
   .settings-nav a:hover, .settings-nav a:focus-visible { color: var(--text); background: var(--surface-2); }
   .settings-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .settings-content { min-width: 0; }
+  .settings-content { min-width: 0; width: 100%; max-width: var(--settings-content-max-width, 720px); }
   .addrow { flex-wrap: wrap; }
   .addrow input { min-width: 0; }
   .settings-content h2 { scroll-margin-top: 14px; }
@@ -423,6 +446,7 @@
   }
   .preferences { padding: 4px 14px; }
   .preference { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+  .preference.end { justify-content: flex-end; }
   .update-label { display: flex; flex-direction: column; line-height: 1.1; }
   .version { color: var(--muted); font-size: 0.85em; }
   .preference + .preference { border-top: 1px solid var(--border); }
@@ -443,6 +467,9 @@
   .progress-preview { display: block; width: 40px; height: 6px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
   .progress-preview span { display: block; width: 65%; height: 100%; border-radius: inherit; background: var(--accent); }
   .donut-preview { width: 22px; height: 22px; border: 3px solid var(--surface-2); border-top-color: var(--accent); border-right-color: var(--accent); border-bottom-color: var(--accent); border-radius: 50%; }
+  .harness-panel h3 { margin: 0 0 8px; font-size: 1em; }
+  .panel-divider { border-top: 1px solid var(--border); margin: 14px 0; }
+  .cycle-controls { display: inline-flex; align-items: center; gap: 8px; }
   .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .harness-picker legend { padding: 0 6px 0 0; }
   .harness-picker label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

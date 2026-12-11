@@ -25,4 +25,16 @@ describe("date ranges", () => {
     expect(parseDateRange(JSON.stringify({ preset: "custom", from: "2024-02-31", to: null }), now)).toEqual(resolve("this-month"));
     expect(parseDateRange(JSON.stringify({ preset: "all", from: null, to: null }), now)).toEqual({ preset: "all", from: null, to: null });
   });
+  it("resolves cycle presets to the union span", () => {
+    const n = new Date(2026, 11, 10, 12);
+    const cycles = { claude: "2026-10-09" };
+    expect(resolveDateRange({ preset: "this-cycle", from: null, to: null }, n, cycles)).toEqual({ preset: "this-cycle", from: "2026-12-01", to: "2027-01-08" });
+    expect(resolveDateRange({ preset: "last-cycle", from: null, to: null }, n, cycles)).toEqual({ preset: "last-cycle", from: "2026-11-01", to: "2026-12-08" });
+  });
+  it("rejects cycle presets unless allowed", () => {
+    const raw = JSON.stringify({ preset: "this-cycle", from: null, to: null });
+    expect(parseDateRange(raw, now)).toEqual(resolve("this-month"));
+    expect(parseDateRange(raw, now, { allowCycle: true }).preset).toBe("this-cycle");
+    expect(parseDateRange(raw, now, { fallback: "today" })).toEqual(resolve("today"));
+  });
 });

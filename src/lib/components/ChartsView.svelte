@@ -1,13 +1,16 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import type { SessionDetail, SessionSummary } from "../types";
+  import type { BillingCycleStarts, SessionDetail, SessionSummary } from "../types";
+  import { isCyclePreset, type DateRange } from "../dateRange";
   import { keyOf } from "../filters";
   import { getSessionsDetail } from "../api";
   import { fmtCompact, fmtInt, fmtUsd } from "../format";
   import {
     breakdown,
-    stackedBy,
-    timeSeries,
+    breakdownCosts,
+    cumulativeCycleForecast,
+    cumulativeForecast,
+    monthlyHarnessSummary,
     type Bucket,
     type Dim,
     type Metric,
@@ -18,13 +21,16 @@
 
   interface Props {
     sessions: SessionSummary[];
+    history: SessionSummary[];
+    dateRange: DateRange;
+    cycles?: BillingCycleStarts;
   }
-  let { sessions }: Props = $props();
+  let { sessions, history, dateRange, cycles = {} }: Props = $props();
 
   let bucket = $state<Bucket>("day");
   let metric = $state<Metric>("tokens");
   let pieDim = $state<Dim>("source");
-  let stackDim = $state<"source" | "model">("source");
+  let expandedMonths = $state<Record<string, boolean>>({});
 
   let themeTick = $state(0);
   onMount(() => onThemeChange(() => themeTick++));
@@ -38,7 +44,7 @@
   let loading = $state(false);
   let loadError = $state<string | null>(null);
 
-  const needModels = $derived(pieDim === "model" || stackDim === "model");
+  const needModels = $derived(pieDim === "model");
 
   $effect(() => {
     if (!needModels) {
@@ -84,19 +90,25 @@
 
   // ---- formatting ----
   const fmtVal = (m: Metric) => (m === "cost" ? (v: number) => fmtUsd(v) : (v: number) => fmtInt(v));
+  const fmtTokens = (value: number) => {
+    const compact = fmtCompact(value);
+    const match = /^(.*?)([KMB])?$/.exec(compact);
+    const unit = match?.[2] ? `${match[2]}Tok` : "Tok";
+    return `${match?.[1] ?? compact} ${unit}`;
+  };
   const fmtAxis = (m: Metric) => (m === "cost" ? (v: number) => fmtUsd(v) : (v: number) => fmtCompact(v));
 
   // ---- data ----
-  const ts = $derived(timeSeries(sessions, bucket));
-  const stacked = $derived.by(() => {
-    cacheVer;
-    return stackedBy(sessions, bucket, stackDim, metric, cache);
-  });
+  const cycleMode = $derived(isCyclePreset(dateRange.preset));
+  const cumulative = $derived(cycleMode
+    ? cumulativeCycleForecast(history, cycles, dateRange.preset === "this-cycle" ? 0 : -1)
+    : cumulativeForecast(sessions, history, bucket, dateRange, new Date(), cycles));
+  const monthly = $derived(monthlyHarnessSummary(history, new Date(), cycles));
   const pie = $derived.by(() => {
     cacheVer;
     return breakdown(sessions, pieDim, metric, cache);
   });
-  const skipped = $derived(ts.skipped);
+  const skipped = $derived(cumulative.skipped);
 
   // ---- options ----
   function baseAxes(buckets: string[], th: ReturnType<typeof readTheme>) {
@@ -126,32 +138,33 @@
   const optA = $derived.by((): EChartsOption => {
     themeTick;
     const th = readTheme();
-    const other: Metric = metric === "tokens" ? "cost" : "tokens";
-    const label = (m: Metric) => (m === "tokens" ? "Tokens" : "Cost (USD)");
-    const vals = (m: Metric) => (m === "tokens" ? ts.tokens : ts.cost);
+    const line = (name: string, values: (number | null)[], axis: number, color: string, forecast: boolean) => ({
+      name,
+      type: "line" as const,
+      yAxisIndex: axis,
+      data: values,
+      showSymbol: values.filter((value) => value !== null).length < 2,
+      lineStyle: { color, type: forecast ? "dashed" as const : "solid" as const },
+      itemStyle: { color },
+    });
     return {
-      ...baseAxes(ts.buckets, th),
-      color: [th.accent, th.palette[2]],
-      tooltip: { ...tooltipBase(th), trigger: "axis" },
-      yAxis: [
-        yAxis(th, metric),
-        yAxis(th, other, { splitLine: { show: false } }),
-      ],
+      ...baseAxes(cumulative.buckets, th),
+      tooltip: {
+        ...tooltipBase(th),
+        trigger: "axis",
+        formatter: (items: any[]) => {
+          const seen = new Set<string>();
+          const lines = items.filter((item) => item.value != null && !seen.has(item.seriesName) && seen.add(item.seriesName))
+            .map((item) => `${item.marker}${item.seriesName}: <b>${fmtVal(item.seriesName === "Tokens" ? "tokens" : "cost")(Number(item.value))}</b>`);
+          return [items[0]?.axisValueLabel, ...lines].filter(Boolean).join("<br/>");
+        },
+      },
+      yAxis: [yAxis(th, "tokens"), yAxis(th, "cost", { splitLine: { show: false } })],
       series: [
-        {
-          name: label(metric),
-          type: "bar",
-          data: vals(metric),
-          tooltip: { valueFormatter: fmtVal(metric) },
-        },
-        {
-          name: label(other),
-          type: "line",
-          yAxisIndex: 1,
-          data: vals(other),
-          showSymbol: ts.buckets.length < 60,
-          tooltip: { valueFormatter: fmtVal(other) },
-        },
+        line("Tokens", cumulative.tokensActual, 0, th.accent, false),
+        line("Tokens", cumulative.tokensForecast, 0, th.accent, true),
+        line("Cost (USD)", cumulative.costActual, 1, th.palette[2], false),
+        line("Cost (USD)", cumulative.costForecast, 1, th.palette[2], true),
       ],
     };
   });
@@ -160,14 +173,17 @@
     themeTick;
     const th = readTheme();
     const total = pie.reduce((a, p) => a + p.value, 0);
+    const costs = breakdownCosts(sessions, pieDim, pie, cache);
+    const share = (value: number) => total ? ((value / total) * 100).toFixed(1) : "0.0";
     return {
       tooltip: {
         ...tooltipBase(th),
         trigger: "item",
         formatter: (p: any) =>
-          `${p.marker}${p.name}<br/><b>${fmtVal(metric)(p.value)}</b> (${total ? ((p.value / total) * 100).toFixed(1) : "0"}%)`,
+          `${p.marker}${p.name}<br/><b>${fmtVal(metric)(p.value)}</b> (${share(p.value)}%)${metric === "tokens" ? `<br/>Cost: ${fmtUsd(costs.get(p.name) ?? 0)}` : ""}`,
       },
-      legend: { type: "scroll", orient: "vertical", right: 0, top: 8, textStyle: { color: th.muted } },
+      legend: { type: "scroll", orient: "vertical", right: 0, top: 8, textStyle: { color: th.muted },
+        formatter: (name: string) => `${name} ${share(pie.find((slice) => slice.name === name)?.value ?? 0)}%` },
       series: [
         {
           type: "pie",
@@ -184,35 +200,20 @@
       ],
     };
   });
-
-  const optD = $derived.by((): EChartsOption => {
-    themeTick;
-    const th = readTheme();
-    return {
-      ...baseAxes(stacked.buckets, th),
-      tooltip: { ...tooltipBase(th), trigger: "axis", valueFormatter: (v: any) => fmtVal(metric)(Number(v)) },
-      yAxis: yAxis(th, metric),
-      series: stacked.series.map((s, i) => ({
-        name: s.name,
-        type: "bar",
-        stack: "s",
-        data: s.data,
-        itemStyle: { color: colorFor(th, s.name, i) },
-      })),
-    };
-  });
 </script>
 
 <div class="charts">
   <div class="controls">
-    <label>
-      Bucket
-      <select bind:value={bucket}>
-        <option value="day">Day</option>
-        <option value="week">Week</option>
-        <option value="month">Month</option>
-      </select>
-    </label>
+    {#if !cycleMode}
+      <label>
+        Bucket
+        <select bind:value={bucket}>
+          <option value="day">Day</option>
+          <option value="week">Week</option>
+          <option value="month">Month</option>
+        </select>
+      </label>
+    {/if}
     <label>
       Metric
       <select bind:value={metric}>
@@ -228,44 +229,61 @@
         <option value="project">Project</option>
       </select>
     </label>
-    <label>
-      Stacked by
-      <select bind:value={stackDim}>
-        <option value="source">Harness</option>
-        <option value="model">Model</option>
-      </select>
-    </label>
     {#if skipped > 0}
       <span class="note">{skipped} sessions without start time not shown</span>
     {/if}
   </div>
 
-  {#if sessions.length === 0}
-    <div class="state">No sessions match the filters.</div>
-  {:else}
-    <div class="grid">
+  <div class="grid">
       <section class="card wide">
-        <h3>{metric === "tokens" ? "Tokens" : "Cost"} over time</h3>
+        <h3>Usage over time</h3>
         <EChart option={optA} />
       </section>
-      <section class="card">
+      <section class="card pie-card">
         <h3>{metric === "tokens" ? "Tokens" : "Cost"} by {pieDim === "source" ? "harness" : pieDim}</h3>
-        {#if pieDim === "model" && !modelsReady}
+        {#if sessions.length === 0}
+          <div class="state">No sessions match the date range.</div>
+        {:else if pieDim === "model" && !modelsReady}
           <div class="state">{loadError ? `Failed to load turns: ${loadError}` : "Loading turns…"}</div>
         {:else}
           <EChart option={optB} />
         {/if}
       </section>
       <section class="card">
-        <h3>{metric === "tokens" ? "Tokens" : "Cost"} by {stackDim === "source" ? "harness" : "model"} over time</h3>
-        {#if stackDim === "model" && !modelsReady}
-          <div class="state">{loadError ? `Failed to load turns: ${loadError}` : "Loading turns…"}</div>
-        {:else}
-          <EChart option={optD} />
-        {/if}
+        <h3>Monthly harness summary</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Month</th><th>Harness</th><th>Tokens</th><th>Cost</th></tr></thead>
+            <tbody>
+              {#each monthly as row (row.month)}
+                <tr>
+                  <td>
+                    {#if row.harnesses.length}
+                      <button class="month-toggle" aria-expanded={!!expandedMonths[row.month]} onclick={() => (expandedMonths[row.month] = !expandedMonths[row.month])}>
+                        <span aria-hidden="true">{expandedMonths[row.month] ? "▾" : "▸"}</span> {row.month}
+                      </button>
+                    {:else}
+                      {row.month}
+                    {/if}
+                  </td>
+                  <td>{row.harnesses.length ? "Total" : "—"}</td>
+                  <td>{row.tokens == null ? "—" : fmtTokens(row.tokens)}</td>
+                  <td>{row.cost == null ? "—" : fmtUsd(row.cost)}</td>
+                </tr>
+                {#if expandedMonths[row.month]}
+                  {#each row.harnesses as harness (harness.harness)}
+                    <tr class="harness-row">
+                      <td></td><td>{harness.harness}</td>
+                      <td>{fmtTokens(harness.tokens)}</td><td>{fmtUsd(harness.cost)}</td>
+                    </tr>
+                  {/each}
+                {/if}
+              {/each}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
-  {/if}
 </div>
 
 <style>
@@ -315,6 +333,13 @@
     font-size: 13px;
     font-weight: 600;
   }
+  .pie-card { align-self: start; }
+  .month-toggle { background: none; border: 0; color: inherit; cursor: pointer; font: inherit; padding: 0; }
+  .harness-row { color: var(--muted); }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; text-align: left; }
+  th, td { padding: 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
   .state {
     padding: 24px;
     text-align: center;

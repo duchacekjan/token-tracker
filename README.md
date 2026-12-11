@@ -6,17 +6,18 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 
 ## What it does
 
-- **Table.** Lists the sessions found in the log directories, with token totals and estimated cost. Claude Code worker transcripts are grouped under their parent session.
-- **Charts.** Shows token and cost totals over time, a breakdown by harness, model or project, and a stacked timeline by harness or model. See [Charts](#charts).
-- **Shared filters.** The filter bar applies to both tabs. See [Filters](#filters).
+- **Data.** Lists sessions found in the log directories, with token totals and estimated cost. Claude Code worker transcripts are grouped under their parent session. Search, harness and date filters, reload and CSV export are available on this page.
+- **Dashboard.** Shows charts and a monthly harness summary for its independent date range. Its billing cycle presets filter each harness by its own cycle. See [Charts](#charts).
 - **CSV export.** Writes the filtered sessions, transcripts or turns to a CSV file. See [CSV export](#csv-export).
 - **Session detail.** Shows the token usage of one session, broken down by transcript.
-- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity.
+- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity, and sets an optional billing cycle start date per harness with a calendar date input. See **Billing cycle** under [Where logs are read from](#where-logs-are-read-from).
 - **Pricing refresh.** Downloads current model prices and adds changes to the price history. See [Pricing](#pricing).
 
 ## Harness icons
 
-Settings has a collapsible “Harnesses folders” group with Claude, Codex, Gemini and Antigravity icons. Bundled marks also appear in session detail and floating widget headings. Session-list badges, including expanded transcript rows, keep text labels only. Claude uses Anthropic's Clay Claude Spark from its [press kit](https://www.anthropic.com/press-kit). Codex uses a filled version of OpenAI's [Codex terminal-cloud mark](https://github.com/openai/mcp-extensions/blob/main/plugins/bits-and-bolts/assets/keycap-legends/codex.svg). Gemini CLI uses its [official brand-kit icon](https://geminicli.com/brand-kit/), and Antigravity uses its [official press-kit icon](https://antigravity.google/press/).
+Settings has a collapsible “Harness” group in its navigation with Claude, Codex, Gemini and Antigravity icons. Bundled marks also appear in session detail and floating widget headings. Session-list badges, including expanded transcript rows, keep text labels only. Claude uses Anthropic's Clay Claude Spark from its [press kit](https://www.anthropic.com/press-kit). Codex uses a filled version of OpenAI's [Codex terminal-cloud mark](https://github.com/openai/mcp-extensions/blob/main/plugins/bits-and-bolts/assets/keycap-legends/codex.svg). Gemini CLI uses its [official brand-kit icon](https://geminicli.com/brand-kit/), and Antigravity uses its [official press-kit icon](https://antigravity.google/press/).
+
+Settings content is capped at 720px wide (`--settings-content-max-width`), so switches stay near their labels in wide windows.
 
 ## Prerequisites
 
@@ -85,6 +86,8 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 **Widget visibility**
 
 When **Keep running app in background** is on, a selected harness (Claude or Codex) appears in the floating widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup. In Claude Desktop-only mode (see **Claude sign-in**), it shows **Sign in to Claude Desktop** instead.
+
+The expanded widget and its hover view show the app version to the left of the dashboard button.
 
 On startup, the widget shows a moving bar or ring segment matching its visualization setting until quota data loads. During refresh, it keeps showing the previous usage values and visuals until new data arrives. The startup loading animation continues even when reduced motion is enabled.
 
@@ -165,7 +168,7 @@ Only directories that exist are used. Each one is scanned recursively for files 
 
 **Extra directories**
 
-Settings lets you add more directories for Claude Code, Codex CLI, Gemini CLI or Antigravity. Extra directories are added to the default directories above. Each one is scanned as given, recursively. The app does not append `projects`, `sessions` or `chats`, so add the directory that contains the `.jsonl` files itself, for example:
+Each harness has its own section in Settings, titled with the harness name. Under its **Directories** part, Settings lets you add more directories for Claude Code, Codex CLI, Gemini CLI or Antigravity. Extra directories are added to the default directories above. Each one is scanned as given, recursively. The app does not append `projects`, `sessions` or `chats`, so add the directory that contains the `.jsonl` files itself, for example:
 
 - Claude Code: `/path/to/.claude/projects`
 - Codex CLI: `/path/to/.codex/sessions`
@@ -189,9 +192,23 @@ Extra directories are stored in `settings.json` in the app config directory:
 
 If `settings.json` is missing or invalid, the app uses no extra directories.
 
+**Billing cycle**
+
+Each harness section in Settings starts with a **Billing cycle** part, above a divider and the **Directories** part. It has an optional start date for that harness. The cycle repeats monthly on that day of the month, forwards and backwards. A day past the end of a month becomes the last day of that month. An anchor of 31 gives 30 November, and 28 or 29 February. Unset means the calendar month.
+
+A cycle is named after the month its start date falls in. With an anchor of the 9th, 9 October to 8 November is October, and 9 November starts November. The start day opens the new cycle.
+
+The dates are stored in `settings.json` as `billingCycleStarts`, using `YYYY-MM-DD` strings. Invalid entries are dropped when the file is loaded:
+
+```json
+{
+  "billingCycleStarts": { "claude": "2026-03-09", "codex": "2026-01-31" }
+}
+```
+
 In Settings under **Widget**, you can show remaining quota instead of used quota, choose which harnesses appear, and choose **Bar** or **Donut** from the joined visualization buttons with previews. You can also set the collapsed tab's style, orientation, value and **Follow active screen** (see [Collapsed widget](#collapsed-widget)). Turn on **Keep running app in background** to use the floating widget. Turning it off hides the widget and disables the tray's **Toggle widget** command. Enabling it shows the widget. Use the dashboard button in the widget or its hover view to open the dashboard.
 
-In Settings, choose a light, dark, or system theme and check for updates manually. The dashboard opens when the app starts. In-page links jump to Updates, Widget, or a provider's directories.
+In Settings under **General**, choose a light, dark, or system theme, set the update check interval and check for updates manually. The dashboard opens when the app starts. In-page links jump to General, Widget, a harness section or Pricing.
 
 **Reload and local database**
 
@@ -262,36 +279,35 @@ Claude Code runs subagents as separate transcripts. They are stored as `agent-<i
 
 ## Filters
 
-The Table and Charts tabs share one filter bar above them. The same filters apply to both tabs.
+The Data page has search, harness and date filters, plus reload and CSV export controls. The Dashboard has its own date range picker. Its date selection is remembered independently from the Data page filters.
 
 - **Source.** All sources, or only Claude, Codex, Gemini or Antigravity.
 - **Search.** Matches the project, session ID, model, and the label, agent ID and agent type of worker transcripts. See [Sessions and worker transcripts](#sessions-and-worker-transcripts).
 - **Date range.** Open the date-range input to show a preset sidebar and two month calendars. Choose a preset to apply it immediately. Choose **Custom** to enable the calendars, select a start and end date, then click **Apply**. **Cancel** leaves the previous range unchanged. **All dates** clears the range. Weeks run Monday through Sunday. Dates use local time and both ends are inclusive. A session is kept when its start time falls on a day within the range; sessions without a start time are excluded when a range is active. The selection is remembered when the app is reopened, and relative ranges move with the calendar.
+- **Billing cycle presets.** The Dashboard also offers **This billing cycle** and **Last billing cycle**. Each harness is filtered by its own cycle (see **Billing cycle** under [Where logs are read from](#where-logs-are-read-from)). The picker highlights the span from the earliest start to the latest end across harnesses. The Dashboard defaults to **This billing cycle** when no range is stored, and does not use the Data page range. The Data page offers calendar presets only.
 
-The count next to the **Reload** and **Export CSV** icon buttons shows how many sessions match, out of the total. Reload runs the scan again. Export CSV opens the export dialog. See [CSV export](#csv-export).
+On Data, the count next to the **Reload** and **Export CSV** icon buttons shows how many sessions match, out of the total. Reload runs the scan again. Export CSV opens the export dialog. See [CSV export](#csv-export).
 
 ## Charts
 
-The Charts tab draws the sessions that pass the shared filters. Sessions with no start time are not drawn, and the controls note how many were skipped.
+The Dashboard draws sessions within its selected date range. With a billing cycle preset, each harness is filtered by its own cycle. Sessions with no start time are not drawn, and the controls note how many were skipped.
 
 The controls are:
 
-- **Bucket.** Day, week or month. Buckets use local time, and weeks start on Monday. Buckets with no sessions between the first and last session are shown as zero.
+- **Bucket.** Day, week or month. Weeks start on Monday. The chart keeps a point at the actual-to-forecast split, even when it falls inside a week or month. The month bucket groups by billing cycle month when cycles are set, and by calendar month otherwise. The control is hidden for billing cycle presets, which always show daily points.
 - **Metric.** Tokens or USD. Tokens is input + output + cache creation + cache read. Reasoning is not added, because Codex reports it inside output tokens. USD is the estimated cost from [Pricing](#pricing). Sessions without a price count as zero.
 - **Pie by.** Harness, model or project.
-- **Stacked by.** Harness or model.
+- **Main chart.** Shows cumulative tokens and estimated USD across harnesses. Solid lines show actuals, and dashed lines show forecasts. With a billing cycle preset, the x-axis is **Day 1** to **Day N**, where N is the longest cycle among harnesses that have sessions.
 
-The pie and the stacked chart show the 10 largest values, and group the rest as `Other`.
-
-The chart grid places the first card across both columns. The breakdown pie and stacked timeline appear side by side below it. The grid uses one column on screens narrower than 900px.
+The chart grid places the main timeline across both columns. The breakdown pie and monthly summary appear side by side below it. The grid uses one column on screens narrower than 900px.
 
 The cards are:
 
-- **Tokens or cost over time.** Bars show the selected metric per bucket. The line shows the other metric on a second axis.
-- **Breakdown.** A pie of the selected metric, split by the chosen dimension.
-- **Stacked over time.** The selected metric per bucket, stacked by harness or model.
+- **Cumulative usage.** The chart starts at the selected range's first day. **All dates** starts at the earliest logged session and runs through today, or the latest future-dated session. Selected date ranges include both endpoints. The chart plots two running totals across harnesses: tokens and estimated USD, on separate axes. Solid lines show actual totals. Dashed lines show forecasts. Forecasts average up to four previous matching weekdays, using earlier predictions as samples for later estimates. When no matching weekdays are available, they use available daily history from the prior 28 days. Choose day, week or month to control displayed points. With **This billing cycle** or **Last billing cycle**, each harness accumulates from the start of its own cycle, and its forecast runs to the end of that cycle, using the same rule per harness. Shorter cycles keep their last value. Points stay actual until a harness's day is after today, and these presets always show daily points.
+- **Breakdown.** A donut of the selected metric, split by the chosen dimension. Legend entries show each slice's percentage share. When showing tokens, a slice tooltip also includes its known USD cost. When showing USD, the slice value is already the cost. The donut card stays at its natural height instead of stretching to match the monthly table.
+- **Monthly harness summary.** Shows total and expandable per-harness actual tokens and cost for the current calendar month and previous five months, newest first. It uses all loaded sessions regardless of the Dashboard date range. Each session is placed in its harness's billing cycle month, which is the calendar month when no cycle is set. The newest row can be empty for a harness whose current cycle began in the previous calendar month. Compact token values have a space before `Tok`, `KTok`, `MTok` or `BTok`, for example `709 MTok`. Unpriced cost counts as zero. Months with no sessions show `—` placeholders.
 
-Breakdowns and stacks by model need the turns of each session. When one of these is selected, the app loads the turns of the shown sessions in batches of 100. The card shows `Loading turns…` until this finishes, or the error if it fails.
+Breakdowns by model need the turns of each session. When selected, the app loads the turns of shown sessions in batches of 100. The card shows `Loading turns…` until this finishes, or the error if it fails.
 
 ## Versioning and releases
 
@@ -443,11 +459,11 @@ Each turn is priced separately, using the price for its timestamp. Prices are fl
 ├── scripts/
 │   └── build-price-history.mjs   rebuilds the bundled price timeline
 ├── src/                          Svelte 5 frontend
-│   ├── App.svelte                tabs, shared filter state, export dialog
+│   ├── App.svelte                page navigation, filter state, export dialog
 │   └── lib/
 │       ├── api.ts                Tauri calls, with browser fallbacks
 │       ├── filters.ts            search and local-time date range
-│       ├── charts/               time buckets, breakdowns, ECharts theme
+│       ├── charts/               time buckets, forecasts, monthly summaries, ECharts theme
 │       ├── components/           tabs, filter bar, export dialog, session detail, floating widget (Widget.svelte, CollapsedTab.svelte), settings
 │       ├── widgetQuota.ts        widget quota amount, colour and collapsed window selection
 │       └── export/               CSV fields, row builder, quoting

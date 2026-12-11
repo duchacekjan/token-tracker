@@ -57,6 +57,9 @@ export interface SessionDetail {
   turns: Turn[];
 }
 
+/** Per-harness billing cycle anchor dates ("YYYY-MM-DD"); only the day-of-month matters. */
+export type BillingCycleStarts = Partial<Record<Source, string>>;
+
 export interface Settings {
   extraClaudeDirs: string[];
   extraCodexDirs: string[];
@@ -72,6 +75,7 @@ export interface Settings {
   widgetFollowActiveScreen: boolean;
   backgroundMode: boolean;
   updateCheckInterval: "hourly" | "every_six_hours" | "daily" | "off";
+  billingCycleStarts: BillingCycleStarts;
 }
 
 export type WidgetMode = "expanded" | "collapsed" | "peek";
