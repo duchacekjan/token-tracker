@@ -7,8 +7,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{LogicalPosition, LogicalSize};
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{LogicalPosition, LogicalSize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct WidgetState {
@@ -1180,8 +1180,7 @@ fn poll_cursor(app: &tauri::AppHandle) {
             continue;
         }
         let current = window_monitor(rect, window_scale, infos, LOGICAL_SPACE);
-        let Some(target) =
-            monitor_at((cursor.x, cursor.y), cursor_scale, infos, LOGICAL_SPACE)
+        let Some(target) = monitor_at((cursor.x, cursor.y), cursor_scale, infos, LOGICAL_SPACE)
         else {
             continue;
         };
@@ -1495,8 +1494,14 @@ mod tests {
         assert_eq!(clamp_center(-9999, size, a), 150);
         assert_eq!(clamp_center(9999, size, a), 1650);
         // Peek drags move the dock centre exactly like collapsed ones.
-        assert_ne!(transition(WidgetMode::Peek, WidgetMode::Peek), Transition::Ignore);
-        assert_eq!(transition(WidgetMode::Peek, WidgetMode::Peek), Transition::Redock);
+        assert_ne!(
+            transition(WidgetMode::Peek, WidgetMode::Peek),
+            Transition::Ignore
+        );
+        assert_eq!(
+            transition(WidgetMode::Peek, WidgetMode::Peek),
+            Transition::Redock
+        );
     }
 
     #[test]
@@ -1629,11 +1634,23 @@ mod tests {
     }
 
     fn mac_layout() -> Vec<MonitorInfo> {
-        let m = |bounds, area, scale| MonitorInfo { area, bounds, scale };
+        let m = |bounds, area, scale| MonitorInfo {
+            area,
+            bounds,
+            scale,
+        };
         vec![
             m(area(0, 0, 3600, 2338), area(0, 78, 3600, 2260), 2.0),
-            m(area(-2560, -546, 2560, 1440), area(-2560, -516, 2560, 1410), 1.0),
-            m(area(-4000, -1063, 1440, 2560), area(-4000, -1033, 1440, 2530), 1.0),
+            m(
+                area(-2560, -546, 2560, 1440),
+                area(-2560, -516, 2560, 1410),
+                1.0,
+            ),
+            m(
+                area(-4000, -1063, 1440, 2560),
+                area(-4000, -1033, 1440, 2530),
+                1.0,
+            ),
         ]
     }
 
@@ -1666,8 +1683,16 @@ mod tests {
     #[test]
     fn monitor_at_physical_space_is_unscaled() {
         let infos = vec![
-            MonitorInfo { area: area(0, 0, 1000, 1000), bounds: area(0, 0, 1000, 1000), scale: 1.0 },
-            MonitorInfo { area: area(1000, 0, 1000, 1000), bounds: area(1000, 0, 1000, 1000), scale: 2.0 },
+            MonitorInfo {
+                area: area(0, 0, 1000, 1000),
+                bounds: area(0, 0, 1000, 1000),
+                scale: 1.0,
+            },
+            MonitorInfo {
+                area: area(1000, 0, 1000, 1000),
+                bounds: area(1000, 0, 1000, 1000),
+                scale: 2.0,
+            },
         ];
         assert_eq!(monitor_at((999.0, 5.0), 1.0, &infos, false), Some(0));
         assert_eq!(monitor_at((1000.0, 5.0), 1.0, &infos, false), Some(1));
@@ -1678,11 +1703,20 @@ mod tests {
     fn window_monitor_uses_window_scale_on_macos() {
         let infos = mac_layout();
         // Widget on A: physical = logical * 2.
-        assert_eq!(window_monitor(area(3000, 500, 60, 200), 2.0, &infos, true), Some(0));
+        assert_eq!(
+            window_monitor(area(3000, 500, 60, 200), 2.0, &infos, true),
+            Some(0)
+        );
         // Widget on B (scale 1): physical = logical.
-        assert_eq!(window_monitor(area(-300, 100, 194, 100), 1.0, &infos, true), Some(1));
+        assert_eq!(
+            window_monitor(area(-300, 100, 194, 100), 1.0, &infos, true),
+            Some(1)
+        );
         // Widget on C.
-        assert_eq!(window_monitor(area(-2700, 100, 194, 100), 1.0, &infos, true), Some(2));
+        assert_eq!(
+            window_monitor(area(-2700, 100, 194, 100), 1.0, &infos, true),
+            Some(2)
+        );
     }
 
     #[test]
