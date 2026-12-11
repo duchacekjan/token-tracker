@@ -110,6 +110,7 @@
   let suppressClick = false;
   let dragFrame = 0;
   let activePointerId: number | null = null;
+  let dockCommands = Promise.resolve();
   // Pointer left the window while a drag suppressed hover events.
   let leftDuringDrag = false;
 
@@ -195,7 +196,7 @@
       const delta = latest - sent;
       if (delta !== 0) {
         sent = latest;
-        widgetDockDrag(delta).catch(() => {});
+        dockCommands = dockCommands.then(() => widgetDockDrag(delta)).catch(() => {});
       }
     };
     const move = (e: PointerEvent) => {
@@ -217,7 +218,7 @@
       if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; }
       if (dragging) {
         flush();
-        widgetDockEnd().catch(() => {});
+        dockCommands = dockCommands.then(() => widgetDockEnd()).catch(() => {});
         suppressClick = suppressesClick;
         dragging = false;
       }
