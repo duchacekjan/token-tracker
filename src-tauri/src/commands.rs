@@ -465,16 +465,22 @@ mod tests {
 
     #[test]
     fn bundle_path_nested() {
-        let exe = Path::new("/Users/me/Apps/Outer.app/Contents/Frameworks/Inner.app/Contents/MacOS/bin");
+        let exe =
+            Path::new("/Users/me/Apps/Outer.app/Contents/Frameworks/Inner.app/Contents/MacOS/bin");
         assert_eq!(
             bundle_path_from_exe(exe),
-            Some(PathBuf::from("/Users/me/Apps/Outer.app/Contents/Frameworks/Inner.app"))
+            Some(PathBuf::from(
+                "/Users/me/Apps/Outer.app/Contents/Frameworks/Inner.app"
+            ))
         );
     }
 
     #[test]
     fn bundle_path_not_in_bundle() {
-        assert_eq!(bundle_path_from_exe(Path::new("/usr/local/bin/token-tracker")), None);
+        assert_eq!(
+            bundle_path_from_exe(Path::new("/usr/local/bin/token-tracker")),
+            None
+        );
         assert_eq!(bundle_path_from_exe(Path::new("/tmp/app/bin")), None);
     }
 

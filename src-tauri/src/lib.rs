@@ -11,6 +11,8 @@ pub mod parsers;
 pub mod pricing;
 pub mod quota;
 pub mod startup;
+#[cfg(target_os = "macos")]
+mod widget_cursor;
 mod widget_state;
 
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -291,6 +293,7 @@ pub fn run() {
             .inner_size(194.0, 100.0)
             .transparent(true)
             .visible(false)
+            .accept_first_mouse(true)
             .decorations(false)
             .resizable(false)
             .always_on_top(true)

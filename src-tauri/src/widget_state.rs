@@ -7,8 +7,8 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{LogicalPosition, LogicalSize};
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{LogicalPosition, LogicalSize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 struct WidgetState {
@@ -83,8 +83,7 @@ struct StoredState {
     collapsed_size: Mutex<(f64, f64)>,
     // Time of the last dock-drag update; `None` when no drag is active.
     drag_at: Mutex<Option<Instant>>,
-    // Unsnapped dock fraction while dragging, so the snapped value follows the
-    // pointer without drift from rounding each small step.
+    // Unsnapped dock fraction while dragging, retained until the drag ends.
     drag_fraction: Mutex<Option<f64>>,
     // Serialises every step that reads the mode and moves the window. Commands
     // and worker threads block on it; main-thread callers must only `try_lock`
@@ -160,7 +159,9 @@ impl StoredState {
             *at = None;
         }
         if let Ok(mut raw) = self.drag_fraction.lock() {
-            *raw = None;
+            if let Some(fraction) = raw.take() {
+                self.update_memory(|state| state.dock_fraction = Some(snap_fraction(fraction)));
+            }
         }
     }
 
@@ -598,7 +599,9 @@ fn place_locked(window: &WebviewWindow, store: Option<&StoredState>) {
         return;
     };
     let size = (rect.width as u32, rect.height as u32);
-    let fraction = dock_fraction(&store.snapshot(), area, Some(rect));
+    let fraction = store
+        .drag_fraction()
+        .unwrap_or_else(|| dock_fraction(&store.snapshot(), area, Some(rect)));
     let center = center_of_fraction(fraction, area);
     let target = docked_position(clamp_center(center, size, area), size, area);
     if target.x != rect.x as i32 || target.y != rect.y as i32 {
@@ -708,6 +711,12 @@ pub fn set_visible(app: &tauri::AppHandle, visible: bool) {
                 state.position_scale = scale;
             }
         });
+    }
+    #[cfg(target_os = "macos")]
+    if !visible {
+        if let Some(window) = app.get_webview_window("widget") {
+            crate::widget_cursor::set_enabled(&window, false);
+        }
     }
 }
 
@@ -935,6 +944,11 @@ pub async fn widget_layout(
             apply_docked(&window, &infos, logical, &store.snapshot());
         }
     }
+    #[cfg(target_os = "macos")]
+    crate::widget_cursor::set_enabled(
+        &window,
+        store.mode() == WidgetMode::Peek && store.snapshot().visible,
+    );
     Ok(())
 }
 
@@ -969,19 +983,16 @@ pub async fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(),
     let area = areas[index];
     let scale = infos[index].scale;
     let size = (rect.width as u32, rect.height as u32);
-    // Track the pointer without snapping, then snap what is shown and stored.
-    // Snapping each step would stall small moves on the same mark.
-    let raw = store.drag_fraction().unwrap_or_else(|| {
-        dock_fraction(&store.snapshot(), area, Some(rect))
-    });
+    // Track and display the unsnapped fraction until the drag finishes.
+    let raw = store
+        .drag_fraction()
+        .unwrap_or_else(|| dock_fraction(&store.snapshot(), area, Some(rect)));
     let raw = (raw - delta_y * scale / area.height as f64).clamp(0.0, 1.0);
     store.set_drag_fraction(raw);
-    let fraction = snap_fraction(raw);
     store.update_memory(|state| {
-        state.dock_fraction = Some(fraction);
         state.dock_scale = Some(scale);
     });
-    let center = clamp_center(center_of_fraction(fraction, area), size, area);
+    let center = clamp_center(center_of_fraction(raw, area), size, area);
     let point = docked_position(center, size, area);
     let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
     Ok(())
@@ -990,8 +1001,12 @@ pub async fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(),
 #[tauri::command]
 pub async fn widget_dock_end(app: tauri::AppHandle) -> Result<(), String> {
     let store = widget_store(&app)?;
+    let _layout = store.lock_layout();
     store.clear_dragging();
     if store.mode() != WidgetMode::Expanded {
+        if let Some(window) = app.get_webview_window("widget") {
+            place_locked(&window, Some(&store));
+        }
         store.persist();
     }
     Ok(())
@@ -1180,8 +1195,7 @@ fn poll_cursor(app: &tauri::AppHandle) {
             continue;
         }
         let current = window_monitor(rect, window_scale, infos, LOGICAL_SPACE);
-        let Some(target) =
-            monitor_at((cursor.x, cursor.y), cursor_scale, infos, LOGICAL_SPACE)
+        let Some(target) = monitor_at((cursor.x, cursor.y), cursor_scale, infos, LOGICAL_SPACE)
         else {
             continue;
         };
@@ -1495,8 +1509,14 @@ mod tests {
         assert_eq!(clamp_center(-9999, size, a), 150);
         assert_eq!(clamp_center(9999, size, a), 1650);
         // Peek drags move the dock centre exactly like collapsed ones.
-        assert_ne!(transition(WidgetMode::Peek, WidgetMode::Peek), Transition::Ignore);
-        assert_eq!(transition(WidgetMode::Peek, WidgetMode::Peek), Transition::Redock);
+        assert_ne!(
+            transition(WidgetMode::Peek, WidgetMode::Peek),
+            Transition::Ignore
+        );
+        assert_eq!(
+            transition(WidgetMode::Peek, WidgetMode::Peek),
+            Transition::Redock
+        );
     }
 
     #[test]
@@ -1529,6 +1549,28 @@ mod tests {
         assert!(close(snap_fraction(0.2), 0.2));
         assert_eq!(snap_fraction(-0.1), 0.0);
         assert_eq!(snap_fraction(1.2), 1.0);
+    }
+
+    #[test]
+    fn dock_drag_keeps_fraction_continuous_until_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = StoredState::new(dir.path().join("w.json"), WidgetState::default());
+        store.mark_dragging();
+        store.set_drag_fraction(0.23);
+        let area = area(0, 0, 1000, 1000);
+        assert_eq!(
+            center_of_fraction(store.drag_fraction().unwrap(), area),
+            770
+        );
+        assert_eq!(store.snapshot().dock_fraction, None);
+
+        store.clear_dragging();
+        store.persist();
+        assert_eq!(store.drag_fraction(), None);
+        assert_eq!(store.snapshot().dock_fraction, Some(0.25));
+        let saved: WidgetState =
+            serde_json::from_slice(&std::fs::read(&store.path).unwrap()).unwrap();
+        assert_eq!(saved.dock_fraction, Some(0.25));
     }
 
     #[test]
@@ -1629,11 +1671,23 @@ mod tests {
     }
 
     fn mac_layout() -> Vec<MonitorInfo> {
-        let m = |bounds, area, scale| MonitorInfo { area, bounds, scale };
+        let m = |bounds, area, scale| MonitorInfo {
+            area,
+            bounds,
+            scale,
+        };
         vec![
             m(area(0, 0, 3600, 2338), area(0, 78, 3600, 2260), 2.0),
-            m(area(-2560, -546, 2560, 1440), area(-2560, -516, 2560, 1410), 1.0),
-            m(area(-4000, -1063, 1440, 2560), area(-4000, -1033, 1440, 2530), 1.0),
+            m(
+                area(-2560, -546, 2560, 1440),
+                area(-2560, -516, 2560, 1410),
+                1.0,
+            ),
+            m(
+                area(-4000, -1063, 1440, 2560),
+                area(-4000, -1033, 1440, 2530),
+                1.0,
+            ),
         ]
     }
 
@@ -1666,8 +1720,16 @@ mod tests {
     #[test]
     fn monitor_at_physical_space_is_unscaled() {
         let infos = vec![
-            MonitorInfo { area: area(0, 0, 1000, 1000), bounds: area(0, 0, 1000, 1000), scale: 1.0 },
-            MonitorInfo { area: area(1000, 0, 1000, 1000), bounds: area(1000, 0, 1000, 1000), scale: 2.0 },
+            MonitorInfo {
+                area: area(0, 0, 1000, 1000),
+                bounds: area(0, 0, 1000, 1000),
+                scale: 1.0,
+            },
+            MonitorInfo {
+                area: area(1000, 0, 1000, 1000),
+                bounds: area(1000, 0, 1000, 1000),
+                scale: 2.0,
+            },
         ];
         assert_eq!(monitor_at((999.0, 5.0), 1.0, &infos, false), Some(0));
         assert_eq!(monitor_at((1000.0, 5.0), 1.0, &infos, false), Some(1));
@@ -1678,11 +1740,20 @@ mod tests {
     fn window_monitor_uses_window_scale_on_macos() {
         let infos = mac_layout();
         // Widget on A: physical = logical * 2.
-        assert_eq!(window_monitor(area(3000, 500, 60, 200), 2.0, &infos, true), Some(0));
+        assert_eq!(
+            window_monitor(area(3000, 500, 60, 200), 2.0, &infos, true),
+            Some(0)
+        );
         // Widget on B (scale 1): physical = logical.
-        assert_eq!(window_monitor(area(-300, 100, 194, 100), 1.0, &infos, true), Some(1));
+        assert_eq!(
+            window_monitor(area(-300, 100, 194, 100), 1.0, &infos, true),
+            Some(1)
+        );
         // Widget on C.
-        assert_eq!(window_monitor(area(-2700, 100, 194, 100), 1.0, &infos, true), Some(2));
+        assert_eq!(
+            window_monitor(area(-2700, 100, 194, 100), 1.0, &infos, true),
+            Some(2)
+        );
     }
 
     #[test]

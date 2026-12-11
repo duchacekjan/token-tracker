@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.7.0
+
+### Added
+
+- Add a dotted drag handle to the widget hover view.
+
+### Changed
+
+- Move the docked widget smoothly while dragging, then snap it to the nearest 5% mark on release.
+- Limit dragging in the hover view to the handle.
+
+### Fixed
+
+- Report no update available when the update manifest has no release for the current platform.
+- Fix the macOS tray menu opening on an external display with a fullscreen Space.
+
 ## 1.6.0
 
 ### Added

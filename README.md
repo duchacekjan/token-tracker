@@ -93,7 +93,7 @@ On startup, the widget shows a moving bar or ring segment matching its visualiza
 
 The tray's **Open Dashboard** command opens the Dashboard session list, even if Settings or session detail was last open.
 
-The tray's **Settings…** command opens Settings directly. The app menu's **Settings…** command does too. The app menu (not the tray) also has **Check for Updates…**, which opens the dashboard and checks for an update right away.
+The tray's **Settings…** command opens Settings directly. The app menu's **Settings…** command does too. The app menu (not the tray) also has **Check for Updates…**, which opens the dashboard and checks for an update right away. If the update manifest has no release for the current platform, the app reports that no update is available. Other update check failures are shown as errors.
 
 After an in-app update on macOS, a detached helper waits for the old app process to exit before opening the updated app bundle, preventing a second Dock icon. It waits up to 60 seconds and skips the automatic relaunch if the old process is still running. Other platforms use the standard Tauri restart.
 
@@ -103,7 +103,7 @@ When a harness has both session and weekly quotas, the widget shows them as two 
 
 **Collapsed widget**
 
-The collapse pill sits on the widget's left edge, half outside it. Click it to collapse the widget to a slim tab docked to the right edge of the screen, at the nearest mark to the widget's vertical position. Drag the tab up or down along the edge to move it. The tab sticks to marks every 5% of the work area height (the screen minus the menu bar or taskbar), counted from the bottom: while dragging it jumps from mark to mark, and where it stops is the mark it keeps. The mark is stored as a share of the work area height, so the tab keeps the same mark when it follows the pointer to another screen. The widget window keeps a transparent strip of about 10 px on its left for the pill.
+The collapse pill sits on the widget's left edge, half outside it. Click it to collapse the widget to a slim tab docked to the right edge of the screen, at the nearest mark to the widget's vertical position. Drag the tab up or down along the edge to move it. The tab moves continuously while dragging, then snaps on release to the nearest mark, spaced every 5% of the work area height (the screen minus the menu bar or taskbar) and counted from the bottom. The mark is stored as a share of the work area height, so the tab keeps the same mark when it follows the pointer to another screen. The widget window keeps a transparent strip of about 10 px on its left for the pill.
 
 The tab stacks one segment per visible harness, separated by a thin divider. Settings sets the look under **Widget**:
 
@@ -111,13 +111,13 @@ The tab stacks one segment per visible harness, separated by a thin divider. Set
 - **Orientation.** Shown for **Percentage** only. **Top to bottom** and **Bottom to top** rotate the whole tab, so the icon sits below the number when it is flipped. **Upright** shows the number without a % sign.
 - **Collapsed value.** **Session** (default) or **Weekly**. A harness with one window shows that window. A harness with several windows of the same kind shows the one with the highest usage. Values follow **Show remaining instead of used** and the threshold colours. A harness without data shows a muted icon and a dash.
 
-Hover the tab and, after about 150 ms, the widget peeks out flush with the screen edge. It hides about 400 ms after the pointer leaves. While it peeks, the pill shows again on its left edge, pointing away from the screen edge: click it (or focus it and press Enter or Space) to restore the widget to where it was. Click the tab to expand it too. Drag the tab, or the body of the peeking widget, up or down to move it along the edge; a plain click on the peeking body does nothing, and the peek stays open during the drag.
+Hover the tab and, after about 150 ms, the widget peeks out flush with the screen edge. It hides about 400 ms after the pointer leaves. While it peeks, the expand pill shows on its left edge, pointing away from the screen edge: click it (or focus it and press Enter or Space) to restore the widget to where it was. The header shows the app version on the left and dashboard button on the right, with a wide, two-row seven-dot drag handle between them, almost flush with the top edge. Only this handle starts a drag from the peeking widget; on macOS, its first press starts dragging even when the widget is inactive, and hovering over it shows an open-hand cursor before clicking. Other controls keep their normal cursors. Its existing spacing stays the same. Drag the tab or handle up or down to move the widget along the edge. Click the tab to expand it too.
 
 The collapsed state and the tab position are remembered across restarts. The tray's **Toggle widget** command only shows or hides the widget and keeps its collapsed state.
 
 **Follow active screen** is on by default. When it is on, the widget, expanded or collapsed, moves to the screen under the mouse pointer at the same relative spot. Turn it off in Settings to keep the widget on its current screen.
 
-On macOS, the widget joins regular Spaces. On macOS 13 and later, it can also join other apps' fullscreen Spaces when eligible. On earlier macOS versions, it can accompany Token Tracker's own fullscreen window, but does not join other apps' fullscreen Spaces. The collapsed tab, peek and expanded widget share one window.
+On macOS, the widget joins regular Spaces. On macOS 13 and later, it can also join other apps' fullscreen Spaces when eligible. On earlier macOS versions, it can accompany Token Tracker's own fullscreen window, but does not join other apps' fullscreen Spaces. The collapsed tab, peek and expanded widget share one window. The tray menu can open when clicked on a secondary display with a fullscreen Space active; this uses a local backport of [tray-icon PR #318](https://github.com/tauri-apps/tray-icon/pull/318).
 
 **Claude sign-in (macOS and Windows)**
 

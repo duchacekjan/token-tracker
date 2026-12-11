@@ -4515,7 +4515,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "token_tracker"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -4525,6 +4525,7 @@ dependencies = [
  "chrono",
  "dirs 6.0.0",
  "libc",
+ "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "pbkdf2",
@@ -4757,8 +4758,6 @@ dependencies = [
 [[package]]
 name = "tray-icon"
 version = "0.25.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2b9c52859a94554803ccd4a24b98f74148ebc73b90676d783f3490b1bff9d72"
 dependencies = [
  "crossbeam-channel",
  "dirs 7.0.0",
