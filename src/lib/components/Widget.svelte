@@ -166,10 +166,9 @@
     startDockDrag(event, true);
   }
 
-  // The peeked card body is a vertical drag handle; interactive children keep their own behaviour.
+  // The peek handle moves the docked widget along the screen edge.
   function onPeekDragStart(event: PointerEvent) {
     if (mode !== "peek") return;
-    if ((event.target as Element | null)?.closest("button, a, input, select, [role=button]")) return;
     startDockDrag(event, false);
   }
 
@@ -393,10 +392,14 @@
   </div>
 {:else}
   <div class="host" bind:this={host}>
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="widget" class:peek={mode === "peek"} bind:this={content} data-tauri-drag-region={drag} onpointerdown={onPeekDragStart}>
+  <div class="widget" class:peek={mode === "peek"} bind:this={content} data-tauri-drag-region={drag}>
     <div class="widget-header" data-tauri-drag-region={drag}>
       <span class="version" data-tauri-drag-region={drag}>v{version}</span>
+      {#if mode === "peek"}
+        <button class="drag-handle" type="button" aria-label="Drag widget" title="Drag widget" onpointerdown={onPeekDragStart}>
+          {#each Array(14) as _, index (index)}<span aria-hidden="true"></span>{/each}
+        </button>
+      {/if}
       <button class="dashboard-button" type="button" title="Open dashboard" aria-label="Open dashboard" onclick={() => void openDashboard()}><img src={trayIcon} alt="" /></button>
     </div>
     <div class="harnesses" data-tauri-drag-region={drag}>
@@ -522,11 +525,14 @@
   /* Top band: the version sits centred between the top edge and the first harness heading. */
   .widget-header { display: flex; align-items: center; justify-content: space-between; height: 22px; }
   .version { color: var(--muted); font-size: 10px; line-height: 1; }
+  .drag-handle { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(7, 2px); grid-template-rows: repeat(2, 2px); place-content: center; gap: 3px; width: 72px; height: 16px; padding: 0; border: 0; border-radius: 8px; background: var(--surface-2); cursor: grab; touch-action: none; }
+  .drag-handle:active { cursor: grabbing; }
+  .drag-handle span { width: 2px; height: 2px; border-radius: 50%; background: var(--muted); pointer-events: none; }
   .dashboard-button { padding: 3px; border: 0; background: transparent; color: var(--muted); }
   .dashboard-button img { display: block; width: 15px; height: 15px; }
   :global(:root[data-theme="dark"]) .dashboard-button img { filter: invert(1); }
   .harnesses { padding-top: 0; }
-  .widget.peek { border-radius: 12px 0 0 12px; cursor: grab; }
+  .widget.peek { border-radius: 12px 0 0 12px; cursor: default; }
   .collapse-pill { position: absolute; z-index: 1; left: 2px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; justify-content: center; width: 16px; height: 44px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--surface), white 12%); color: var(--muted); cursor: pointer; transition: width 120ms ease, height 120ms ease, left 120ms ease, color 120ms ease; }
   .collapse-pill svg { width: 12px; height: 12px; }
   .collapse-pill:hover:not(:disabled), .collapse-pill:focus-visible { left: 1px; background: color-mix(in srgb, var(--surface), white 12%); width: 18px; height: 56px; color: var(--accent); }
