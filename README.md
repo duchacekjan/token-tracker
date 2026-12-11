@@ -87,7 +87,7 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 When **Keep running app in background** is on, a selected harness (Claude or Codex) appears in the floating widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup. In Claude Desktop-only mode (see **Claude sign-in**), it shows **Sign in to Claude Desktop** instead.
 
-The expanded widget and its hover view show the app version to the left of the dashboard button.
+The expanded widget and its hover view show the app version to the left of the dashboard button. The version sits in a top band, centred between the top edge and the first harness heading.
 
 On startup, the widget shows a moving bar or ring segment matching its visualization setting until quota data loads. During refresh, it keeps showing the previous usage values and visuals until new data arrives. The startup loading animation continues even when reduced motion is enabled.
 
@@ -103,7 +103,7 @@ When a harness has both session and weekly quotas, the widget shows them as two 
 
 **Collapsed widget**
 
-The collapse pill sits on the widget's left edge, half outside it. Click it to collapse the widget to a slim tab docked to the right edge of the screen, centred on the widget's vertical position. Drag the tab up or down along the edge to move it. The widget window keeps a transparent strip of about 10 px on its left for the pill.
+The collapse pill sits on the widget's left edge, half outside it. Click it to collapse the widget to a slim tab docked to the right edge of the screen, at the nearest mark to the widget's vertical position. Drag the tab up or down along the edge to move it. The tab sticks to marks every 5% of the work area height (the screen minus the menu bar or taskbar), counted from the bottom: while dragging it jumps from mark to mark, and where it stops is the mark it keeps. The mark is stored as a share of the work area height, so the tab keeps the same mark when it follows the pointer to another screen. The widget window keeps a transparent strip of about 10 px on its left for the pill.
 
 The tab stacks one segment per visible harness, separated by a thin divider. Settings sets the look under **Widget**:
 
