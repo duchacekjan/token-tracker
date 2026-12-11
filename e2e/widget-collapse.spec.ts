@@ -230,6 +230,21 @@ test("peek: dragging handle sends dock deltas, ends drag, stays peek", async ({ 
   const handle = page.getByRole("button", { name: "Drag widget" });
   await expect(handle).toBeVisible();
   const box = (await handle.boundingBox())!;
+  const bodyBox = (await body.boundingBox())!;
+  expect(box.width).toBe(72);
+  expect(box.height).toBe(16);
+  expect(box.y - bodyBox.y).toBeGreaterThanOrEqual(0);
+  expect(box.y - bodyBox.y).toBeLessThanOrEqual(2);
+  const dots = handle.locator("span");
+  await expect(dots).toHaveCount(14);
+  const dotRows = await dots.evaluateAll((elements) =>
+    elements.reduce<Record<string, number>>((rows, element) => {
+      const top = element.getBoundingClientRect().top.toString();
+      rows[top] = (rows[top] ?? 0) + 1;
+      return rows;
+    }, {}),
+  );
+  expect(Object.values(dotRows)).toEqual([7, 7]);
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
