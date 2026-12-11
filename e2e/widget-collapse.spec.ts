@@ -199,20 +199,39 @@ test("peek: clicking body does not expand", async ({ page }) => {
   const body = page.locator(".widget.peek");
   await expect(body).toBeVisible();
   const box = (await body.boundingBox())!;
-  await page.mouse.click(box.x + box.width / 2, box.y + 6);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForTimeout(300);
   expect(await layoutModes(page)).not.toContain("expanded");
   expect(await calls(page, "widget_dock_drag")).toHaveLength(0);
   await expect(body).toBeVisible();
 });
 
-test("peek: dragging body sends dock deltas, ends drag, stays peek", async ({ page }) => {
+test("peek: dragging body does not move widget", async ({ page }) => {
   await openWidget(page, { mode: "peek" });
   const body = page.locator(".widget.peek");
   await expect(body).toBeVisible();
   const box = (await body.boundingBox())!;
   const x = box.x + box.width / 2;
-  const y = box.y + 6;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(x, y + i * 5);
+  await page.mouse.up();
+  expect(await calls(page, "widget_dock_drag")).toHaveLength(0);
+  expect(await calls(page, "widget_dock_end")).toHaveLength(0);
+  expect(await layoutModes(page)).not.toContain("expanded");
+  await expect(body).toBeVisible();
+});
+
+test("peek: dragging handle sends dock deltas, ends drag, stays peek", async ({ page }) => {
+  await openWidget(page, { mode: "peek" });
+  const body = page.locator(".widget.peek");
+  await expect(body).toBeVisible();
+  const handle = page.getByRole("button", { name: "Drag widget" });
+  await expect(handle).toBeVisible();
+  const box = (await handle.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
   for (let i = 1; i <= 8; i++) await page.mouse.move(x, y + i * 5);
