@@ -83,8 +83,7 @@ struct StoredState {
     collapsed_size: Mutex<(f64, f64)>,
     // Time of the last dock-drag update; `None` when no drag is active.
     drag_at: Mutex<Option<Instant>>,
-    // Unsnapped dock fraction while dragging, so the snapped value follows the
-    // pointer without drift from rounding each small step.
+    // Unsnapped dock fraction while dragging, retained until the drag ends.
     drag_fraction: Mutex<Option<f64>>,
     // Serialises every step that reads the mode and moves the window. Commands
     // and worker threads block on it; main-thread callers must only `try_lock`
@@ -160,7 +159,9 @@ impl StoredState {
             *at = None;
         }
         if let Ok(mut raw) = self.drag_fraction.lock() {
-            *raw = None;
+            if let Some(fraction) = raw.take() {
+                self.update_memory(|state| state.dock_fraction = Some(snap_fraction(fraction)));
+            }
         }
     }
 
@@ -598,7 +599,9 @@ fn place_locked(window: &WebviewWindow, store: Option<&StoredState>) {
         return;
     };
     let size = (rect.width as u32, rect.height as u32);
-    let fraction = dock_fraction(&store.snapshot(), area, Some(rect));
+    let fraction = store
+        .drag_fraction()
+        .unwrap_or_else(|| dock_fraction(&store.snapshot(), area, Some(rect)));
     let center = center_of_fraction(fraction, area);
     let target = docked_position(clamp_center(center, size, area), size, area);
     if target.x != rect.x as i32 || target.y != rect.y as i32 {
@@ -969,19 +972,16 @@ pub async fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(),
     let area = areas[index];
     let scale = infos[index].scale;
     let size = (rect.width as u32, rect.height as u32);
-    // Track the pointer without snapping, then snap what is shown and stored.
-    // Snapping each step would stall small moves on the same mark.
-    let raw = store.drag_fraction().unwrap_or_else(|| {
-        dock_fraction(&store.snapshot(), area, Some(rect))
-    });
+    // Track and display the unsnapped fraction until the drag finishes.
+    let raw = store
+        .drag_fraction()
+        .unwrap_or_else(|| dock_fraction(&store.snapshot(), area, Some(rect)));
     let raw = (raw - delta_y * scale / area.height as f64).clamp(0.0, 1.0);
     store.set_drag_fraction(raw);
-    let fraction = snap_fraction(raw);
     store.update_memory(|state| {
-        state.dock_fraction = Some(fraction);
         state.dock_scale = Some(scale);
     });
-    let center = clamp_center(center_of_fraction(fraction, area), size, area);
+    let center = clamp_center(center_of_fraction(raw, area), size, area);
     let point = docked_position(center, size, area);
     let _ = window.set_position(PhysicalPosition::new(point.x, point.y));
     Ok(())
@@ -990,8 +990,12 @@ pub async fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(),
 #[tauri::command]
 pub async fn widget_dock_end(app: tauri::AppHandle) -> Result<(), String> {
     let store = widget_store(&app)?;
+    let _layout = store.lock_layout();
     store.clear_dragging();
     if store.mode() != WidgetMode::Expanded {
+        if let Some(window) = app.get_webview_window("widget") {
+            place_locked(&window, Some(&store));
+        }
         store.persist();
     }
     Ok(())
@@ -1534,6 +1538,28 @@ mod tests {
         assert!(close(snap_fraction(0.2), 0.2));
         assert_eq!(snap_fraction(-0.1), 0.0);
         assert_eq!(snap_fraction(1.2), 1.0);
+    }
+
+    #[test]
+    fn dock_drag_keeps_fraction_continuous_until_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = StoredState::new(dir.path().join("w.json"), WidgetState::default());
+        store.mark_dragging();
+        store.set_drag_fraction(0.23);
+        let area = area(0, 0, 1000, 1000);
+        assert_eq!(
+            center_of_fraction(store.drag_fraction().unwrap(), area),
+            770
+        );
+        assert_eq!(store.snapshot().dock_fraction, None);
+
+        store.clear_dragging();
+        store.persist();
+        assert_eq!(store.drag_fraction(), None);
+        assert_eq!(store.snapshot().dock_fraction, Some(0.25));
+        let saved: WidgetState =
+            serde_json::from_slice(&std::fs::read(&store.path).unwrap()).unwrap();
+        assert_eq!(saved.dock_fraction, Some(0.25));
     }
 
     #[test]
