@@ -1,0 +1,111 @@
+import { test, expect, type Page } from "@playwright/test";
+
+const rows = ["claude", "codex", "gemini", "antigravity"].map((id, i) => ({
+  id,
+  status: i === 3 ? "auth" : "live",
+  last: null,
+  windows: ["Session", "Weekly"].slice(0, i === 2 ? 1 : 2).map((label) => ({
+    label,
+    usedPercent: i === 1 ? 93 : 42,
+    resetsAt: null,
+  })),
+  usage: Object.fromEntries(
+    ["Today", "Week", "Month", "Billing"].map((period, n) => [
+      period,
+      {
+        tokens: i === 3 ? null : (n + 1) * 1e6,
+        cost: i === 3 ? null : 123456.78 + n,
+        coverage: i === 1 ? "partial" : "full",
+      },
+    ]),
+  ),
+}));
+
+async function display(page: Page, count = 4, paired = true) {
+  const snapshot = {
+    version: 1,
+    rows: rows.slice(0, count),
+    remaining: true,
+    updated: new Date().toISOString(),
+  };
+  await page.route("**/snapshot", (route) =>
+    paired ? route.fulfill({ json: snapshot }) : route.fulfill({ status: 401 }),
+  );
+  await page.route("**/events", (route) =>
+    route.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify(snapshot) + "\n\n" }),
+  );
+  await page.route("**/pair", async (route) => {
+    paired = ["001234", "secret"].includes(route.request().postDataJSON());
+    await route.fulfill({ status: paired ? 200 : 403 });
+  });
+}
+
+for (const count of [1, 2, 3, 4]) {
+  test("display preferences with " + count + " harnesses", async ({ page }) => {
+    await display(page, count);
+    await page.goto("/src/display/index.html");
+    await expect(page.locator("article")).toHaveCount(count);
+    await expect(page.locator(".meter b").first()).toHaveText("58%");
+    await page.getByRole("button", { name: "Settings" }).click();
+    if (count > 1) await page.getByLabel("Move codex up").click();
+    for (const [index, period] of ["Today", "Week", "Month", "Billing"].entries()) {
+      await page.getByLabel(period, { exact: true }).check();
+      await expect(page.locator(".usage").first()).toContainText(index + 1 + " MTok");
+      await expect(page.locator(".usage").first()).toContainText("$123,45" + (6 + index) + ".78");
+    }
+    for (const [width, height] of [
+      [768, 1024],
+      [1180, 820],
+    ]) {
+      await page.setViewportSize({ width, height });
+      for (const layout of ["Table", "Rings", "Grid"]) {
+        await page.getByRole("button", { name: layout, exact: true }).click();
+        await expect(page.locator(".usage")).toHaveCount(count);
+        if (layout === "Table")
+          expect(
+            await page
+              .locator("td .usage")
+              .first()
+              .evaluate((el) => getComputedStyle(el).whiteSpace),
+          ).toBe("nowrap");
+        if (layout === "Rings") await expect(page.locator(".ring")).toHaveCount(count);
+        expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBeTruthy();
+      }
+    }
+    await page.getByRole("button", { name: "Dark" }).click();
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(page.locator("article h2").first()).toHaveText(count > 1 ? "Codex" : "Claude");
+    await expect(page.locator(".usage").first()).toContainText("4 MTok");
+  });
+}
+test("manual pairing preserves leading zeros and retries", async ({ page }) => {
+  await display(page, 1, false);
+  await page.goto("/src/display/index.html");
+  await page.getByLabel("Pairing code").fill("111111");
+  await page.getByRole("button", { name: "Pair display" }).click();
+  await expect(page.getByRole("status")).toContainText("expired");
+  await page.getByLabel("Pairing code").fill("001 234");
+  await page.getByRole("button", { name: "Pair display" }).click();
+  await expect(page.locator("article")).toHaveCount(1);
+});
+test("QR fragment clears before pairing", async ({ page }) => {
+  await display(page, 1, false);
+  await page.goto("/src/display/index.html#secret");
+  await expect(page.locator("article")).toHaveCount(1);
+  expect(new URL(page.url()).hash).toBe("");
+});
+
+test("revoked and incompatible streams clear private values", async ({ page }) => {
+  await page.addInitScript(() => (localStorage.paired = "1"));
+  await display(page, 1);
+  await page.goto("/src/display/index.html");
+  await expect(page.locator("article")).toHaveCount(1);
+  await page.route("**/snapshot", (route) => route.fulfill({ status: 401 }));
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByRole("status")).toContainText("revoked");
+  await expect(page.locator("article")).toHaveCount(0);
+  await page.route("**/snapshot", (route) => route.fulfill({ json: { version: 2 } }));
+  await page.reload();
+  await expect(page.getByText(/Incompatible version/)).toBeVisible();
+});

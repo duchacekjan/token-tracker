@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && npm run build:display",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "tauri": "tauri",
     "test": "vitest run src",
     "prices:history": "node scripts/build-price-history.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "build:display": "vite build --config vite.display.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
