@@ -1,4 +1,9 @@
 :root {
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --nav-button-size: 36px;
+  --dialog-title-size: 16px;
   --bg: #f6f7f9;
   --surface: #ffffff;
   --surface-2: #eef0f4;

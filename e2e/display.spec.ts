@@ -109,3 +109,53 @@ test("revoked and incompatible streams clear private values", async ({ page }) =
   await page.reload();
   await expect(page.getByText(/Incompatible version/)).toBeVisible();
 });
+
+test.describe("phone display", () => {
+  test.use({ isMobile: true, hasTouch: true });
+
+  for (const [width, height] of [[320, 568], [390, 844]]) {
+    test(`pair, rotate and switch layouts at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await display(page, 4, false);
+      await page.goto("/src/display/index.html");
+      const fits = async () => {
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        expect(await page.locator("form, dialog[open], .scroll, .usage, article").evaluateAll(
+          elements => elements.every(el => el.scrollWidth <= el.clientWidth + 1),
+        )).toBe(true);
+      };
+      await page.getByLabel("Pairing code").fill("001234");
+      await fits();
+      await page.getByRole("button", { name: "Pair display" }).tap();
+      await expect(page.locator("article")).toHaveCount(4);
+      for (const size of [{ width, height }, { width: height, height: width }]) {
+        await page.setViewportSize(size);
+        for (const layout of ["Grid", "Table", "Rings"]) {
+          await page.getByRole("button", { name: "Settings" }).tap();
+          await fits();
+          await page.getByRole("button", { name: layout, exact: true }).tap();
+          await page.getByLabel("Billing").tap();
+          await page.getByRole("button", { name: "Close" }).tap();
+          await expect(page.locator(".usage")).toHaveCount(4);
+          await expect(page.locator(".usage").first()).toContainText("$123,459.78");
+          await fits();
+          if (layout === "Table") {
+            await expect(page.locator(".column-label")).toHaveCount(8);
+            await expect(page.locator(".column-label").first()).toBeVisible();
+            expect(await page.locator("td .usage").first().evaluate(el => {
+              const range = document.createRange();
+              range.selectNodeContents(el.querySelector("strong")!);
+              return range.getClientRects().length;
+            })).toBe(1);
+          } else {
+            const cards = page.locator("article");
+            const first = await cards.nth(0).boundingBox();
+            const second = await cards.nth(1).boundingBox();
+            expect(first!.x === second!.x).toBe(size.width <= 600);
+            if (layout === "Rings") await expect(page.locator(".ring")).toHaveCount(4);
+          }
+        }
+      }
+    });
+  }
+});
