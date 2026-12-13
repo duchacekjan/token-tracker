@@ -14,22 +14,22 @@ use crate::{discovery, model::Source};
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaWindow {
-    harness: Source,
-    label: String,
-    detail: Option<String>,
-    used_percent: f64,
-    resets_at: Option<DateTime<Utc>>,
+    pub(crate) harness: Source,
+    pub(crate) label: String,
+    pub(crate) detail: Option<String>,
+    pub(crate) used_percent: f64,
+    pub(crate) resets_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaResponse {
-    windows: Vec<QuotaWindow>,
-    auth_required: Vec<Source>,
-    refreshable_auth: Vec<Source>,
-    credentials_found: Vec<Source>,
-    antigravity_cli_available: bool,
-    claude_desktop_only: bool,
+    pub(crate) windows: Vec<QuotaWindow>,
+    pub(crate) auth_required: Vec<Source>,
+    pub(crate) refreshable_auth: Vec<Source>,
+    pub(crate) credentials_found: Vec<Source>,
+    pub(crate) antigravity_cli_available: bool,
+    pub(crate) claude_desktop_only: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -959,6 +959,43 @@ pub async fn refresh_quota_auth(harness: Source) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn get_quota_windows(app: tauri::AppHandle) -> QuotaResponse {
+    shared_windows(&app).await.1
+}
+
+pub(crate) async fn shared_windows(app: &tauri::AppHandle) -> (DateTime<Utc>, QuotaResponse) {
+    app.state::<Refresh>().get(fetch_windows(app.clone())).await
+}
+
+#[derive(Default)]
+pub struct Refresh {
+    slot: tokio::sync::Mutex<Option<(std::time::Instant, DateTime<Utc>, QuotaResponse)>>,
+    pub(crate) active: std::sync::atomic::AtomicBool,
+}
+
+impl Refresh {
+    async fn get(
+        &self,
+        fetch: impl std::future::Future<Output = QuotaResponse>,
+    ) -> (DateTime<Utc>, QuotaResponse) {
+        let requested = std::time::Instant::now();
+        let mut slot = self.slot.lock().await;
+        if let Some((finished, observed, response)) = slot.as_ref() {
+            // Requests already waiting on this fetch share it even without a display.
+            if *finished >= requested
+                || (self.active.load(std::sync::atomic::Ordering::Relaxed)
+                    && finished.elapsed().as_secs() < 55)
+            {
+                return (*observed, response.clone());
+            }
+        }
+        let response = fetch.await;
+        let observed = Utc::now();
+        *slot = Some((std::time::Instant::now(), observed, response.clone()));
+        (observed, response)
+    }
+}
+
+async fn fetch_windows(app: tauri::AppHandle) -> QuotaResponse {
     let desktop_only = tokio::task::spawn_blocking(crate::claude_install::detect_cached)
         .await
         .is_ok_and(|install| install.desktop_only);
@@ -1451,5 +1488,28 @@ mod tests {
         let (r, calls) = run_sources(vec![cred("env", "net")], Some(cred("desktop", "d")), "d");
         assert!(matches!(r, Err(QuotaFailure::Unavailable)));
         assert_eq!(calls, ["net"]);
+    }
+
+    #[tokio::test]
+    async fn concurrent_readers_share_work_only_while_needed() {
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let fetch = || async {
+            calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            tokio::task::yield_now().await;
+            quota_response(vec![], None, Ok(vec![]), false)
+        };
+        let cache = Refresh::default();
+        let (a, b) = tokio::join!(cache.get(fetch()), cache.get(fetch()));
+        assert_eq!(a.0, b.0);
+        cache
+            .active
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        cache.get(fetch()).await;
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
+        cache
+            .active
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        cache.get(fetch()).await;
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 }

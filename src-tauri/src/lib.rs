@@ -10,6 +10,7 @@ pub mod model;
 pub mod parsers;
 pub mod pricing;
 pub mod quota;
+mod snapshot;
 pub mod startup;
 #[cfg(target_os = "macos")]
 mod widget_cursor;
@@ -265,6 +266,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            app.manage(quota::Refresh::default());
             app.manage(quota::AntigravityQuotaState::default());
             app.manage(NavigationRequested(AtomicU8::new(0)));
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
