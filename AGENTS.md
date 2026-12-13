@@ -17,6 +17,13 @@
 - Dashboard shows charts and a monthly harness summary with its own date range. The summary shows six calendar months including current, newest first, from all loaded sessions regardless of Dashboard filter, with dash placeholders for empty months. Each harness uses its own optional billing cycle (Settings) for the **This billing cycle** and **Last billing cycle** presets, the summary's month rows and cycle-preset charts (Day 1..N, daily points, Bucket hidden). Month totals expand to per-harness actuals, compact token values with a space before `Tok`, `KTok`, `MTok` or `BTok`, and known USD cost, treating unpriced cost as zero. The donut legend shows percent share, and token-slice tooltips include known USD cost. Its cumulative token and estimated USD lines aggregate harnesses, with solid actuals and dashed forecasts based on up to four previous matching weekdays, rolling estimates forward. Selected date ranges include both endpoints. Data holds the session table and search, harness and date filters, reload and CSV export controls. Keep forecast and filter behavior documented in README.
 - Bundle harness marks as SVGs in `src/lib/assets/harnesses/`, render them through `src/lib/components/HarnessIcon.svelte`, and record their sources in README.
 
+## Design system
+
+- `design-system/` is the source of truth for all UI: tokens in `design-system/tokens.json`, usage rules in `design-system/README.md`, component guidelines and reference previews in `design-system/components/<Component>/`, and the clickable reference `design-system/components/AppMockup/preview.html`. The published copy is https://claude.ai/artifact/EDMeAjJapZMJvX37drQtR5.
+- Strictly follow the design system for every UI change: use only its colour, type, spacing, radius, shadow and z-index tokens (as CSS custom properties from `src/app.css`), its component patterns, and its copy and number-formatting rules. Never add a hardcoded colour, size, radius or shadow that has no token.
+- Any deviation needs the user's explicit approval before it is made. Record each approved deviation under "Approved deviations" in `design-system/DEVIATIONS.md` (date, what, where, why, who approved) in the same commit as the change. Unapproved deviations are not allowed.
+- When an approved change alters the system itself (a new or changed token, component or rule), update `design-system/` in the same commit: `tokens.json`, `README.md`, and the affected component's `README.md` and `preview.html`. Keep `src/app.css` custom properties and `design-system/tokens.json` in sync.
+
 ## App versioning and pull requests
 
 - Apply Semantic Versioning to the app version. Use major for incompatible changes, minor for backward-compatible features, and patch for backward-compatible fixes.
