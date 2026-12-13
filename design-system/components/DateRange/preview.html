@@ -1,0 +1,25 @@
+<!-- @dsCard group="Forms" height=380 subtitle="Trigger and popup with presets" width=760 -->
+<!doctype html>
+<html><head><meta charset="utf-8"><style>body{padding:16px}</style></head>
+<body>
+<button class="date-trigger">&#x1F4C5;&#xFE0E; This month <span class="muted">▾</span></button>
+<div class="date-popup" style="margin-top:8px">
+  <div class="preset-list">
+    <button>All dates</button><button>Today</button><button>Yesterday</button><button>This week</button><button>Last week</button>
+    <button class="active">This month</button><button>Last month</button><button>This billing cycle</button><button>Last billing cycle</button><button>Custom</button>
+  </div>
+  <div style="flex:1;padding-left:12px">
+  <div class="months">
+    <div class="month"><div class="month-title">December 2026</div>
+      <div class="month-grid" id="g"></div></div>
+  </div>
+  <div class="popup-footer"><span class="muted">Dec 1 – Dec 31, 2026</span><span><button>Cancel</button> <button class="primary">Apply</button></span></div>
+  </div>
+</div>
+<script>
+const g=document.getElementById('g');
+'Mo Tu We Th Fr Sa Su'.split(' ').forEach(d=>{const e=document.createElement('div');e.className='weekday';e.textContent=d;g.appendChild(e)});
+for(let i=0;i<1;i++){g.appendChild(document.createElement('div'))}
+for(let d=1;d<=31;d++){const c=document.createElement('div');c.className='day-cell';if(d>1&&d<13)c.classList.add('in-range');if(d===1)c.classList.add('in-range','range-start');if(d===13)c.classList.add('in-range','range-end');const b=document.createElement('button');b.className='day'+(d===1||d===13?' selected':'');b.textContent=d;c.appendChild(b);g.appendChild(c)}
+</script>
+</body></html>

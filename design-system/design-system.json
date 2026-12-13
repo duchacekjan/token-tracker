@@ -1,0 +1,191 @@
+{
+ "v": 3,
+ "layout": "files",
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-13T16:19:23Z"
+ },
+ "title": "Token Tracker",
+ "namespace": "TokenTracker",
+ "libraries": [],
+ "sections": {},
+ "groups": [
+  "Harnesses",
+  "App"
+ ],
+ "assetGroups": {
+  "Harnesses": {
+   "name": "Harnesses",
+   "tile": "s",
+   "order": [
+    "claude.svg",
+    "codex.svg",
+    "gemini.svg",
+    "antigravity.svg"
+   ],
+   "files": {
+    "claude.svg": {
+     "name": "claude.svg",
+     "blob": "2ebf1a040f0887b6d2dba6270a51d6de",
+     "size": 2585,
+     "type": "image/svg+xml"
+    },
+    "codex.svg": {
+     "name": "codex.svg",
+     "blob": "751c038adffc75e4224af1371950cb92",
+     "size": 1336,
+     "type": "image/svg+xml"
+    },
+    "gemini.svg": {
+     "name": "gemini.svg",
+     "blob": "a291253cd04bd114eb4c392e48e8532d",
+     "size": 2932,
+     "type": "image/svg+xml"
+    },
+    "antigravity.svg": {
+     "name": "antigravity.svg",
+     "blob": "189a0542f3b3839749e6b4d5675975b3",
+     "size": 5581,
+     "type": "image/svg+xml"
+    }
+   }
+  },
+  "App": {
+   "name": "App",
+   "tile": "m",
+   "order": [
+    "app-icon.png",
+    "app-icon-source.png",
+    "32x32.png",
+    "64x64.png",
+    "128x128.png",
+    "128x128@2x.png",
+    "Square30x30Logo.png",
+    "Square44x44Logo.png",
+    "Square71x71Logo.png",
+    "Square89x89Logo.png",
+    "Square107x107Logo.png",
+    "Square142x142Logo.png",
+    "Square150x150Logo.png",
+    "Square284x284Logo.png",
+    "Square310x310Logo.png",
+    "StoreLogo.png",
+    "tray-template.png"
+   ],
+   "files": {
+    "app-icon.png": {
+     "name": "app-icon.png",
+     "blob": "394170c6c786b0b079ffa77920d26e3b",
+     "size": 35521,
+     "type": "image/png"
+    },
+    "tray-template.png": {
+     "name": "tray-template.png",
+     "blob": "cbd847d71ceeb690ff53d588251e28b2",
+     "size": 6645,
+     "type": "image/png"
+    },
+    "32x32.png": {
+     "name": "32x32.png",
+     "blob": "0c2e342b364e66ca254e777e142dab7a",
+     "size": 7202,
+     "type": "image/png"
+    },
+    "64x64.png": {
+     "name": "64x64.png",
+     "blob": "fdce858b062a2547ed249e800b638c62",
+     "size": 8901,
+     "type": "image/png"
+    },
+    "128x128.png": {
+     "name": "128x128.png",
+     "blob": "f2ecc15c9931d3dd9c0395879777b8d0",
+     "size": 12335,
+     "type": "image/png"
+    },
+    "128x128@2x.png": {
+     "name": "128x128@2x.png",
+     "blob": "f12e2317a9516669a236b53a07baae43",
+     "size": 19673,
+     "type": "image/png"
+    },
+    "Square30x30Logo.png": {
+     "name": "Square30x30Logo.png",
+     "blob": "de54aa7c2a17ae956590ac9cdbd4e01a",
+     "size": 7196,
+     "type": "image/png"
+    },
+    "Square44x44Logo.png": {
+     "name": "Square44x44Logo.png",
+     "blob": "e719815d2f8463711a541d03f41365db",
+     "size": 7846,
+     "type": "image/png"
+    },
+    "Square71x71Logo.png": {
+     "name": "Square71x71Logo.png",
+     "blob": "138f8319363f8a39ada03a6f76a0e106",
+     "size": 9279,
+     "type": "image/png"
+    },
+    "Square89x89Logo.png": {
+     "name": "Square89x89Logo.png",
+     "blob": "c41e6db158c3cd0a1f65becd96c40f32",
+     "size": 10112,
+     "type": "image/png"
+    },
+    "Square107x107Logo.png": {
+     "name": "Square107x107Logo.png",
+     "blob": "729438ce5ab7266bb890cb397a580bac",
+     "size": 11105,
+     "type": "image/png"
+    },
+    "Square142x142Logo.png": {
+     "name": "Square142x142Logo.png",
+     "blob": "9cb8f9c905cc1e58e54deaad6fd03155",
+     "size": 12773,
+     "type": "image/png"
+    },
+    "Square150x150Logo.png": {
+     "name": "Square150x150Logo.png",
+     "blob": "7f80a62b6905eb08d41cdf69047ec00b",
+     "size": 13258,
+     "type": "image/png"
+    },
+    "Square284x284Logo.png": {
+     "name": "Square284x284Logo.png",
+     "blob": "de15a1953e82b069d8cb725eb49eb038",
+     "size": 20264,
+     "type": "image/png"
+    },
+    "Square310x310Logo.png": {
+     "name": "Square310x310Logo.png",
+     "blob": "61fce95d451bb8ef90733b292628bc05",
+     "size": 21679,
+     "type": "image/png"
+    },
+    "StoreLogo.png": {
+     "name": "StoreLogo.png",
+     "blob": "aad4ffbb967a8a332113a109a7b9e357",
+     "size": 8170,
+     "type": "image/png"
+    },
+    "app-icon-source.png": {
+     "name": "app-icon-source.png",
+     "blob": "1535f1df61db97491950d37c4c707260",
+     "size": 51487,
+     "type": "image/png"
+    }
+   }
+  }
+ },
+ "blobs": {},
+ "docs": {
+  "sections": []
+ },
+ "lastChange": {
+  "by": "Jan Ducháček",
+  "at": "2026-12-13T16:35:04Z",
+  "via": "GitHub · duchacekjan/token-tracker@595bf2c",
+  "note": "Added ExportModal, SessionDetail, SettingsPanel, Charts, DateInput, AppMockup; app icon sizes"
+ }
+}

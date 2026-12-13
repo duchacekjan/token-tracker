@@ -1,0 +1,36 @@
+<!-- @dsCard group="Feedback" height=760 subtitle="CSV export options" width=800 -->
+<!doctype html>
+<html><head><meta charset="utf-8"><style>body{padding:16px}</style></head>
+<body>
+<div class="backdrop-export" style="padding:16px">
+<div class="export" role="dialog" aria-label="Export CSV">
+  <h2>Export CSV</h2>
+  <div class="body">
+    <fieldset><legend>Sessions</legend>
+      <div class="row">
+        <label><input type="checkbox" checked> Claude</label><label><input type="checkbox" checked> Codex</label><label><input type="checkbox" checked> Gemini</label><label><input type="checkbox"> Antigravity</label>
+        <label>From <input type="text" value="2026-12-01" style="width:110px"></label><label>To <input type="text" value="2026-12-13" style="width:110px"></label>
+      </div>
+      <div class="row"><label class="grow">Search <input type="search" placeholder="project, id, model, worker"></label></div>
+      <div class="row"><label><input type="checkbox" checked> Include workers</label><label><input type="checkbox"> Only priced</label>
+        <label>Min cost USD <input type="text" class="narrow" id="mc" placeholder="none"></label></div>
+    </fieldset>
+    <div class="two">
+      <fieldset><legend>Models <button type="button" class="link">All</button><button type="button" class="link">None</button></legend>
+        <div class="list"><label><input type="checkbox" checked> claude-haiku-5</label><label><input type="checkbox" checked> claude-opus-5</label><label><input type="checkbox" checked> gemini-3-pro</label><label><input type="checkbox" checked> gpt-5-codex</label></div></fieldset>
+      <fieldset><legend>Projects <button type="button" class="link">All</button><button type="button" class="link">None</button></legend>
+        <div class="list"><label><input type="checkbox" checked> (unknown)</label><label><input type="checkbox" checked> api</label><label><input type="checkbox" checked> docs</label><label><input type="checkbox" checked> token-tracker</label></div></fieldset>
+    </div>
+    <fieldset><legend>Level</legend><div class="row"><label><input type="radio" name="l" checked> session</label><label><input type="radio" name="l"> transcript</label><label><input type="radio" name="l"> turn</label></div></fieldset>
+    <fieldset><legend>Fields <button type="button" class="link">Defaults</button><button type="button" class="link">All</button><button type="button" class="link">None</button></legend><div class="fields"><label><input type="checkbox" checked> Source</label><label><input type="checkbox" checked> Session id</label><label><input type="checkbox" checked> Project</label><label><input type="checkbox" checked> Started</label><label><input type="checkbox" checked> Ended</label><label><input type="checkbox" checked> Models</label><label><input type="checkbox" checked> Input</label><label><input type="checkbox" checked> Output</label><label><input type="checkbox" checked> Cache write</label><label><input type="checkbox" checked> Cache read</label><label><input type="checkbox" checked> Reasoning</label><label><input type="checkbox" checked> Total tokens</label><label><input type="checkbox" checked> Cost USD</label><label><input type="checkbox"> Turns</label></div></fieldset>
+    <fieldset><legend>Format</legend>
+      <div class="row"><span>Delimiter</span><label><input type="radio" name="d"> ,</label><label><input type="radio" name="d" checked> ;</label>
+        <span class="sep">Decimal</span><label><input type="radio" name="c"> .</label><label><input type="radio" name="c" checked> ,</label>
+        <label class="sep"><input type="checkbox" checked> UTF-8 BOM</label></div>
+      <div class="warn">Decimal separator equals delimiter: numbers with decimals will be quoted.</div>
+    </fieldset>
+  </div>
+  <div class="foot"><span class="status">96 sessions</span><button type="button">Cancel</button><button type="button" class="primary">Export</button></div>
+</div></div>
+<script>const m=document.getElementById('mc');m.oninput=()=>{const t=m.value.trim().replace(',','.');m.setAttribute('aria-invalid',String(t!==''&&!isFinite(Number(t))))};</script>
+</body></html>

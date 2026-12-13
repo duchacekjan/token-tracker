@@ -1,0 +1,233 @@
+<!-- @dsCard group="Pages" height=780 width=1200 page subtitle="Clickable app: Dashboard, Data, detail, export, Settings, widget" -->
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+body{margin:0}
+.app{display:flex;height:760px;position:relative;overflow:hidden;border:1px solid var(--border)}
+.app-body{flex:1;min-width:0;display:flex;flex-direction:column}
+.content{flex:1;min-height:0;padding:14px 16px 16px;overflow:auto;display:flex;flex-direction:column}
+.content.fill .table-wrap{flex:1;min-height:0}
+.count{color:var(--muted);white-space:nowrap}
+.date-wrap{position:relative}
+.date-wrap .date-popup{position:absolute;top:calc(100% + 6px);right:0;z-index:var(--z-popup);width:600px}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:300}
+.overlay .export{max-height:700px}
+.toast{position:absolute;left:68px;bottom:16px;padding:8px 12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);box-shadow:var(--shadow-toast);z-index:400}
+.widget-host{position:absolute;right:0;top:120px;z-index:250;display:flex;align-items:flex-start}
+.widget-host .widget{margin-left:10px}
+th.sortable{cursor:pointer}
+.spin{animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+.charts .chart{height:260px}
+</style></head><body>
+<div class="app" id="app">
+  <nav class="sidebar" aria-label="Main navigation">
+    <button class="nav-button" data-view="dashboard" title="Dashboard" aria-label="Dashboard"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg></button>
+    <button class="nav-button" data-view="data" title="Data" aria-label="Data"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/></svg></button>
+    <div class="sidebar-bottom"><button class="nav-button" data-view="settings" title="Settings" aria-label="Settings"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+  </nav>
+  <div class="app-body"><main class="content" id="content"></main></div>
+  <div class="widget-host" id="whost"></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+<script>
+const B={claude:'/_blob/2ebf1a040f0887b6d2dba6270a51d6de',codex:'/_blob/751c038adffc75e4224af1371950cb92',gemini:'/_blob/a291253cd04bd114eb4c392e48e8532d',antigravity:'/_blob/189a0542f3b3839749e6b4d5675975b3'};
+const TRAY='/_blob/cbd847d71ceeb690ff53d588251e28b2';
+const LABEL={claude:'Claude',codex:'Codex',gemini:'Gemini',antigravity:'Antigravity'};
+const SV='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">';
+const ICO={reload:SV+'<g><path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9"/><path d="M6 6v3h3"/></g><g transform="rotate(180 12 12)"><path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9"/><path d="M6 6v3h3"/></g></svg>',
+ export:SV+'<path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>',
+ cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:16px;height:16px"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></svg>'};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtInt=n=>new Intl.NumberFormat('en-US').format(Math.round(n));
+const fmtUsd=n=>n==null?'—':'$'+n.toLocaleString('en-US',{minimumFractionDigits:Math.abs(n)>0&&Math.abs(n)<0.01?4:2,maximumFractionDigits:Math.abs(n)>0&&Math.abs(n)<0.01?4:2});
+const fmtCompact=n=>{const a=Math.abs(n);if(a<1000)return String(Math.round(n));const [d,s]=a>=1e9?[1e9,'B']:a>=1e6?[1e6,'M']:[1e3,'K'];const v=n/d;return (Math.abs(v)>=100?v.toFixed(0):v.toFixed(1).replace(/\.0$/,''))+s};
+const fmtTok=n=>{const c=fmtCompact(n);const m=/^(.*?)([KMB])?$/.exec(c);return m[1]+' '+(m[2]?m[2]+'Tok':'Tok')};
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fmtDT=d=>`${MON[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}, ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+// ---- sample sessions (deterministic) ----
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const PROJ=['token-tracker','api','docs','web','infra'];
+const MODELS={claude:['claude-opus-5','claude-haiku-5'],codex:['gpt-5-codex'],gemini:['gemini-3-pro'],antigravity:['gemini-3-flash']};
+const PRICE={'claude-opus-5':6,'claude-haiku-5':1.2,'gemini-3-pro':2.6,'gemini-3-flash':null,'gpt-5-codex':null};
+const TODAY=new Date(2026,11,13,16,0);
+const sessions=[];
+for(let i=0;i<46;i++){const r=rnd();const src=r<.5?'claude':r<.75?'codex':r<.92?'gemini':'antigravity';
+ const start=new Date(TODAY-Math.floor(rnd()*44*864e5)-Math.floor(rnd()*8)*36e5);const dur=(10+Math.floor(rnd()*140))*6e4;
+ const models=src==='claude'&&rnd()<.5?['claude-opus-5','claude-haiku-5']:[MODELS[src][0]];
+ const input=Math.floor(2e4+rnd()*2e5),output=Math.floor(input*(.2+rnd()*.4)),cw=Math.floor(input*(1+rnd())),cr=Math.floor(input*(4+rnd()*10)),rs=src==='codex'?Math.floor(output*.3):0;
+ const total=input+output+cw+cr+rs;const priced=models.every(m=>PRICE[m]!=null);const cost=priced?total/1e6*models.reduce((a,m)=>a+PRICE[m],0)/models.length:null;
+ const workers=src==='claude'&&rnd()<.4?1+Math.floor(rnd()*2):0;
+ sessions.push({id:Array.from({length:4},()=>Math.floor(rnd()*0xffffffff).toString(16).padStart(8,'0')).join('-'),src,project:PROJ[Math.floor(rnd()*PROJ.length)],models,start,end:new Date(+start+dur),input,output,cw,cr,rs,total,cost,unpriced:models.filter(m=>PRICE[m]==null),turns:20+Math.floor(rnd()*180),workers});}
+// ---- state ----
+const S={view:'dashboard',filter:{src:'all',q:''},range:{preset:'all'},dashRange:{preset:'this-month'},sort:{key:'start',dir:-1},open:{},page:0,pageSize:10,detail:null,exportOpen:false,loading:false,widget:'expanded'};
+const PRESETS=[['all','All dates'],['today','Today'],['yesterday','Yesterday'],['this-week','This week'],['last-week','Last week'],['this-month','This month'],['last-month','Last month'],['this-cycle','This billing cycle'],['last-cycle','Last billing cycle']];
+function rangeOf(p){const d0=new Date(TODAY.getFullYear(),TODAY.getMonth(),TODAY.getDate());const day=864e5;const wd=(d0.getDay()+6)%7;
+ switch(p){case 'today':return[d0,new Date(+d0+day)];case 'yesterday':return[new Date(d0-day),d0];case 'this-week':return[new Date(d0-wd*day),new Date(+d0+day)];case 'last-week':return[new Date(d0-(wd+7)*day),new Date(d0-wd*day)];
+ case 'this-month':return[new Date(d0.getFullYear(),d0.getMonth(),1),new Date(+d0+day)];case 'last-month':return[new Date(d0.getFullYear(),d0.getMonth()-1,1),new Date(d0.getFullYear(),d0.getMonth(),1)];
+ case 'this-cycle':return[new Date(2026,11,3),new Date(+d0+day)];case 'last-cycle':return[new Date(2026,10,3),new Date(2026,11,3)];default:return null}}
+const inRange=(s,p)=>{const r=rangeOf(p);return !r||(s.start>=r[0]&&s.start<r[1])};
+const presetName=p=>PRESETS.find(x=>x[0]===p)[1];
+function filtered(){const q=S.filter.q.toLowerCase();return sessions.filter(s=>(S.filter.src==='all'||s.src===S.filter.src)&&inRange(s,S.range.preset)&&(!q||[s.project,s.id,...s.models].some(v=>v.toLowerCase().includes(q))))}
+// ---- render ----
+const C=document.getElementById('content');
+function nav(){document.querySelectorAll('.nav-button').forEach(b=>{const on=b.dataset.view===S.view||(S.view==='detail'&&b.dataset.view==='data');b.classList.toggle('active',on);on?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')})}
+function dateRangeHtml(which){const r=S[which];return `<div class="date-wrap"><button class="date-trigger" data-dr="${which}">${ICO.cal} ${presetName(r.preset)} <span class="muted">▾</span></button>
+ <div class="date-popup" data-pop="${which}" hidden><div class="preset-list">${PRESETS.map(([k,n])=>`<button data-preset="${k}" data-for="${which}" class="${k===r.preset?'active':''}">${n}</button>`).join('')}</div>
+ <div style="flex:1;padding-left:12px;display:flex;flex-direction:column"><div class="muted">${(()=>{const x=rangeOf(r.preset);return x?`${MON[x[0].getMonth()]} ${x[0].getDate()} – ${MON[new Date(x[1]-1).getMonth()]} ${new Date(x[1]-1).getDate()}, ${x[0].getFullYear()}`:'All loaded sessions'})()}</div>
+ <p class="muted" style="margin-top:auto">Both endpoints are included. Billing-cycle presets use each harness's cycle start (Settings).</p></div></div></div>`}
+function renderData(){const list=filtered();const k=S.sort.key,d=S.sort.dir;list.sort((a,b)=>{const x=a[k],y=b[k];return (x==null)-(y==null)||(x<y?-1:x>y?1:0)*d});
+ const pages=Math.max(1,Math.ceil(list.length/S.pageSize));S.page=Math.min(S.page,pages-1);const rows=list.slice(S.page*S.pageSize,(S.page+1)*S.pageSize);
+ const th=(key,label,num)=>`<th class="sortable${num?' num':''}" data-sort="${key}">${label}${S.sort.key===key?(S.sort.dir<0?' ▾':' ▴'):''}</th>`;
+ const tot=list.reduce((a,s)=>a+s.total,0),cost=list.reduce((a,s)=>a+(s.cost||0),0);
+ const byH={};list.forEach(s=>{byH[s.src]=byH[s.src]||{t:0,c:0,n:0};byH[s.src].t+=s.total;byH[s.src].c+=s.cost||0;byH[s.src].n++});
+ C.className='content fill';
+ C.innerHTML=`<div class="toolbar dashboard-toolbar">
+  <select id="src" aria-label="Source filter"><option value="all">All sources</option>${Object.keys(LABEL).map(k=>`<option value="${k}" ${S.filter.src===k?'selected':''}>${LABEL[k]}</option>`).join('')}</select>
+  <input class="grow" id="q" type="search" placeholder="Search project, session id, model, worker…" aria-label="Search sessions" value="${esc(S.filter.q)}">
+  ${dateRangeHtml('range')}
+  <span class="count">${list.length} of ${sessions.length} sessions</span>
+  <button class="dashboard-icon-button" id="reload" aria-label="Reload" title="${S.loading?'Loading…':'Reload'}" ${S.loading?'disabled':''}>${S.loading?ICO.reload.replace('<svg','<svg class="spin"'):ICO.reload}</button>
+  <button class="dashboard-icon-button" id="exp" aria-label="Export CSV" title="Export CSV">${ICO.export}</button></div>
+ ${list.length===0?'<div class="state">No sessions match the filters.</div>':`<div class="table-wrap"><table>
+ <thead><tr>${th('src','Harness')}${th('project','Project')}<th>Models</th>${th('start','Started')}${th('turns','Turns',1)}${th('total','Total tokens',1)}${th('cost','Cost USD',1)}</tr></thead>
+ <tbody>${rows.map(s=>`<tr class="clickable" data-id="${s.id}"><td>${s.workers?`<button class="chevron" data-tog="${s.id}" aria-expanded="${!!S.open[s.id]}" aria-label="Show transcripts">${S.open[s.id]?'▾':'▸'}</button>`:'<span style="display:inline-block;width:24px"></span>'}<span class="badge ${s.src}">${LABEL[s.src]}</span>${s.workers?`<span class="badge workers">${s.workers+1}</span>`:''}</td>
+  <td>${s.project}</td><td class="ellipsis" title="${s.models.join(', ')}">${s.models.join(', ')}</td><td>${fmtDT(s.start)}</td><td class="num">${fmtInt(s.turns)}</td><td class="num">${fmtInt(s.total)}</td><td class="num">${s.cost==null?`<span class="muted" title="No price for ${s.unpriced.join(', ')}">—</span>`:fmtUsd(s.cost)}</td></tr>
+  ${S.open[s.id]?[['Main',.8],...Array.from({length:s.workers},(_,i)=>['worker-'+(i+1),.2/s.workers])].map(([n,f])=>`<tr class="sub"><td class="sub-label">${n}</td><td></td><td>${s.models[s.models.length-1]}</td><td></td><td class="num">${fmtInt(s.turns*f)}</td><td class="num">${fmtInt(s.total*f)}</td><td class="num">${s.cost==null?'—':fmtUsd(s.cost*f)}</td></tr>`).join(''):''}`).join('')}</tbody>
+ <tfoot><tr><td colspan="5" id="foot">Total (${list.length} sessions)</td><td class="num">${fmtInt(tot)}</td><td class="num">${fmtUsd(cost)}</td></tr></tfoot></table></div>
+ <div class="harness-tooltip" id="tip" style="position:absolute;display:none"><b>Total (${list.length} sessions)</b><div class="harness-rows">${Object.entries(byH).map(([k,v])=>`<img class="hicon ${k}" src="${B[k]}" width="14" height="14" alt=""><span class="dot" style="background:var(--${k})"></span><span>${LABEL[k]} · ${v.n}</span><span>${fmtTok(v.t)}</span><span>${fmtUsd(v.c)}</span>`).join('')}</div></div>
+ <div class="pagination"><label>Rows <select id="ps">${[10,25,50].map(n=>`<option ${n===S.pageSize?'selected':''}>${n}</option>`).join('')}</select></label>
+ <div class="page-controls"><button class="control" data-pg="${S.page-1}" ${S.page===0?'disabled':''} aria-label="Previous page">‹</button>${Array.from({length:pages},(_,i)=>`<button data-pg="${i}" class="${i===S.page?'current':''}">${i+1}</button>`).join('')}<button class="control" data-pg="${S.page+1}" ${S.page>=pages-1?'disabled':''} aria-label="Next page">›</button></div>
+ <span class="range">${S.page*S.pageSize+1}–${Math.min((S.page+1)*S.pageSize,list.length)} of ${list.length}</span></div>`}`;
+ bindDate();
+ const q=document.getElementById('q');q.oninput=()=>{S.filter.q=q.value;S.page=0;renderData();const n=document.getElementById('q');n.focus();n.setSelectionRange(n.value.length,n.value.length)};
+ document.getElementById('src').onchange=e=>{S.filter.src=e.target.value;S.page=0;renderData()};
+ document.getElementById('reload').onclick=()=>{S.loading=true;renderData();setTimeout(()=>{S.loading=false;if(S.view==='data')renderData()},900)};
+ document.getElementById('exp').onclick=()=>openExport(list);
+ C.querySelectorAll('[data-sort]').forEach(h=>h.onclick=()=>{const k=h.dataset.sort;S.sort=S.sort.key===k?{key:k,dir:-S.sort.dir}:{key:k,dir:-1};renderData()});
+ C.querySelectorAll('[data-tog]').forEach(b=>b.onclick=e=>{e.stopPropagation();S.open[b.dataset.tog]=!S.open[b.dataset.tog];renderData()});
+ C.querySelectorAll('tr.clickable').forEach(r=>r.onclick=()=>{S.detail=sessions.find(s=>s.id===r.dataset.id);S.view='detail';render()});
+ C.querySelectorAll('[data-pg]').forEach(b=>b.onclick=()=>{S.page=+b.dataset.pg;renderData()});
+ const ps=document.getElementById('ps');if(ps)ps.onchange=()=>{S.pageSize=+ps.value;S.page=0;renderData()};
+ const foot=document.getElementById('foot'),tip=document.getElementById('tip');
+ if(foot){foot.onmouseenter=()=>{const r=foot.getBoundingClientRect(),a=document.getElementById('app').getBoundingClientRect();tip.style.display='block';tip.style.left=(r.left-a.left)+'px';tip.style.top=(r.top-a.top-tip.offsetHeight-6)+'px'};foot.onmouseleave=()=>tip.style.display='none'}}
+function renderDetail(){const s=S.detail;C.className='content';
+ const trs=[['Main',s.workers?.8:1,null],...Array.from({length:s.workers},(_,i)=>['worker-'+(i+1),.2/s.workers,'Explore'])];
+ C.innerHTML=`<div class="toolbar"><button id="back">← Back</button><strong>${s.project}</strong><span class="badge ${s.src}"><img class="hicon ${s.src}" src="${B[s.src]}" alt="">${LABEL[s.src]}</span></div>
+ <div class="cards">${[['Input',s.input],['Output',s.output],['Cache write',s.cw],['Cache read',s.cr],['Reasoning',s.rs],['Total tokens',s.total]].map(([l,v])=>`<div class="card"><div class="label">${l}</div><div class="value">${fmtInt(v)}</div></div>`).join('')}
+ <div class="card"><div class="label">Cost</div><div class="value" title="${s.unpriced.length?'No price for '+s.unpriced.join(', '):''}">${fmtUsd(s.cost)}</div></div>
+ <div class="card"><div class="label">Turns</div><div class="value">${fmtInt(s.turns)}</div></div>
+ <div class="card wide"><div class="label">Started</div><div class="value small">${fmtDT(s.start)}</div></div>
+ <div class="card wide"><div class="label">Ended · Duration</div><div class="value small">${fmtDT(s.end)} · ${Math.floor((s.end-s.start)/36e5)?Math.floor((s.end-s.start)/36e5)+'h ':''}${Math.round((s.end-s.start)/6e4)%60}m</div></div>
+ <div class="card full"><div class="label">Models</div><div class="value small">${s.models.join(', ')} ${s.unpriced.length?`<span class="badge warn">unpriced: ${s.unpriced.join(', ')}</span>`:''}</div></div>
+ <div class="identity-fields"><div class="card"><div class="label">Session id</div><div class="value small mono">${s.id}</div></div><div class="card"><div class="label">Project</div><div class="value small">${s.project}</div></div></div></div>
+ <h2>Transcripts</h2><div class="table-wrap" style="flex:none"><table><thead><tr><th>Transcript</th><th>Agent type</th><th>Models</th><th class="num">Turns</th><th class="num">Input</th><th class="num">Output</th><th class="num">Cost USD</th><th class="num">Share</th></tr></thead>
+ <tbody>${trs.map(([n,f,t])=>`<tr><td>${n}</td><td>${t?`<span class="tag nomargin">${t}</span>`:'<span class="muted">—</span>'}</td><td>${s.models.join(', ')}</td><td class="num">${fmtInt(s.turns*f)}</td><td class="num">${fmtInt(s.input*f)}</td><td class="num">${fmtInt(s.output*f)}</td><td class="num">${s.cost==null?'—':fmtUsd(s.cost*f)}</td><td class="num">${s.cost==null?'<span class="muted">—</span>':(f*100).toFixed(1)+'%'}</td></tr>`).join('')}</tbody></table></div>`;
+ document.getElementById('back').onclick=()=>{S.view='data';render()}}
+let A,P;
+function renderDash(){C.className='content';const list=sessions.filter(s=>inRange(s,S.dashRange.preset));
+ C.innerHTML=`<div class="toolbar dashboard-toolbar" style="margin-bottom:0">${dateRangeHtml('dashRange')}<span class="count">${list.length} sessions</span></div>
+ <div class="charts"><div class="controls"><label>Metric <select id="metric"><option value="tokens">Tokens</option><option value="cost">USD</option></select></label><label>Pie by <select id="dim"><option value="src">Harness</option><option value="model">Model</option><option value="project">Project</option></select></label></div>
+ <div class="grid"><section class="card wide"><h3>Usage over time</h3><div class="chart" id="ca"></div></section>
+ <section class="card pie-card"><h3 id="pt">Tokens by harness</h3><div class="chart" id="cb"></div></section>
+ <section class="card"><h3>Monthly harness summary</h3><div class="table-wrap"><table><thead><tr><th>Month</th><th>Harness</th><th>Tokens</th><th>Cost</th></tr></thead><tbody id="mb"></tbody></table></div></section></div></div>`;
+ bindDate();
+ // monthly: six months newest first, all sessions
+ const mb=document.getElementById('mb');for(let i=0;i<6;i++){const m=new Date(TODAY.getFullYear(),TODAY.getMonth()-i,1),key=`${m.getFullYear()}-${String(m.getMonth()+1).padStart(2,'0')}`;
+  const ss=sessions.filter(s=>s.start.getFullYear()===m.getFullYear()&&s.start.getMonth()===m.getMonth());const hs={};ss.forEach(s=>{hs[s.src]=hs[s.src]||[0,0];hs[s.src][0]+=s.total;hs[s.src][1]+=s.cost||0});
+  const tr=document.createElement('tr');tr.innerHTML=ss.length?`<td><button class="month-toggle" aria-expanded="false"><span>▸</span> ${key}</button></td><td>Total</td><td>${fmtTok(ss.reduce((a,s)=>a+s.total,0))}</td><td>${fmtUsd(ss.reduce((a,s)=>a+(s.cost||0),0))}</td>`:`<td>${key}</td><td>—</td><td>—</td><td>—</td>`;mb.appendChild(tr);
+  const subs=Object.entries(hs).map(([k,v])=>{const r=document.createElement('tr');r.className='harness-row';r.hidden=true;r.innerHTML=`<td></td><td>${LABEL[k]}</td><td>${fmtTok(v[0])}</td><td>${fmtUsd(v[1])}</td>`;mb.appendChild(r);return r});
+  const b=tr.querySelector('button');if(b)b.onclick=()=>{const o=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',o);b.firstChild.textContent=o?'▾':'▸';subs.forEach(r=>r.hidden=!o)}}
+ if(!window.echarts){document.getElementById('ca').innerHTML=document.getElementById('cb').innerHTML='<div class="state">Charts need ECharts (CDN unavailable).</div>';return}
+ A=echarts.init(document.getElementById('ca'));P=echarts.init(document.getElementById('cb'));
+ const draw=()=>drawCharts(list);draw();document.getElementById('metric').onchange=draw;document.getElementById('dim').onchange=draw}
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim();
+function drawCharts(list){if(!A||!document.getElementById('ca'))return;const t={text:css('text'),muted:css('muted'),border:css('border'),surface:css('surface'),accent:css('accent'),pal:[1,2,3,4,5,6,7,8,9,10].map(i=>css('chart-'+i))};
+ const metric=document.getElementById('metric').value,dim=document.getElementById('dim').value;const r=rangeOf(S.dashRange.preset)||[new Date(Math.min(...sessions.map(s=>s.start))),new Date(+TODAY+864e5)];
+ const r0=new Date(r[0].getFullYear(),r[0].getMonth(),r[0].getDate());const cyc=S.dashRange.preset.endsWith('cycle');let endD=r[1];if(S.dashRange.preset==='this-month')endD=new Date(TODAY.getFullYear(),TODAY.getMonth()+1,1);if(S.dashRange.preset==='this-cycle')endD=new Date(2027,0,3);
+ const nDays=Math.max(1,Math.round((endD-r0)/864e5));const labels=[],tA=[],tF=[],cA=[],cF=[];let ct=0,cc=0,last=-1;const perDay=[];
+ for(let i=0;i<nDays;i++){const d0=new Date(+r0+i*864e5),d1=new Date(+d0+864e5);labels.push(cyc?'Day '+(i+1):`${MON[d0.getMonth()]} ${d0.getDate()}`);const ss=list.filter(s=>s.start>=d0&&s.start<d1);perDay.push([ss.reduce((a,s)=>a+s.total,0),ss.reduce((a,s)=>a+(s.cost||0),0)]);if(d0<=TODAY)last=i}
+ const avg=[0,1].map(j=>{const w=perDay.slice(Math.max(0,last-27),last+1);return w.length?w.reduce((a,x)=>a+x[j],0)/w.length:0});
+ for(let i=0;i<nDays;i++){if(i<=last){ct+=perDay[i][0];cc+=perDay[i][1];tA.push(ct);cA.push(+cc.toFixed(2));tF.push(i===last?ct:null);cF.push(i===last?+cc.toFixed(2):null)}else{ct+=avg[0];cc+=avg[1];tA.push(null);cA.push(null);tF.push(ct);cF.push(+cc.toFixed(2))}}
+ const tip={backgroundColor:t.surface,borderColor:t.border,textStyle:{color:t.text}};
+ const line=(n,v,ax,c,f)=>({name:n,type:'line',yAxisIndex:ax,data:v,showSymbol:v.filter(x=>x!==null).length<2,lineStyle:{color:c,type:f?'dashed':'solid'},itemStyle:{color:c}});
+ const ya=(fmt,o={})=>Object.assign({type:'value',axisLabel:{color:t.muted,formatter:fmt},splitLine:{lineStyle:{color:t.border}}},o);
+ A.setOption({grid:{left:8,right:12,top:36,bottom:8,containLabel:true},xAxis:{type:'category',data:labels,axisLine:{lineStyle:{color:t.border}},axisLabel:{color:t.muted}},legend:{top:0,textStyle:{color:t.muted},type:'scroll'},
+  tooltip:Object.assign({trigger:'axis',formatter:it=>{const s=new Set();return [it[0]?.axisValueLabel,...it.filter(i=>i.value!=null&&!s.has(i.seriesName)&&s.add(i.seriesName)).map(i=>`${i.marker}${i.seriesName}: <b>${i.seriesName==='Tokens'?fmtInt(i.value):fmtUsd(+i.value)}</b>`)].join('<br/>')}},tip),
+  yAxis:[ya(fmtCompact),ya(v=>fmtUsd(v),{splitLine:{show:false}})],series:[line('Tokens',tA,0,t.accent,false),line('Tokens',tF,0,t.accent,true),line('Cost (USD)',cA,1,t.pal[2],false),line('Cost (USD)',cF,1,t.pal[2],true)]},true);
+ const agg={};list.forEach(s=>{const ks=dim==='src'?[LABEL[s.src]]:dim==='model'?s.models:[s.project];ks.forEach(k=>{agg[k]=agg[k]||[0,0];agg[k][0]+=s.total/ks.length;agg[k][1]+=(s.cost||0)/ks.length})});
+ const vi=metric==='tokens'?0:1;const data=Object.entries(agg).sort((a,b)=>b[1][vi]-a[1][vi]);const total=data.reduce((a,d)=>a+d[1][vi],0),share=v=>total?(v/total*100).toFixed(1):'0.0';
+ const H={Claude:'claude',Codex:'codex',Gemini:'gemini',Antigravity:'antigravity'};
+ document.getElementById('pt').textContent=(metric==='tokens'?'Tokens':'Cost')+' by '+(dim==='src'?'harness':dim);
+ if(!data.length){P.clear();return}
+ P.setOption({tooltip:Object.assign({trigger:'item',formatter:p=>`${p.marker}${p.name}<br/><b>${metric==='tokens'?fmtInt(p.value):fmtUsd(p.value)}</b> (${share(p.value)}%)${metric==='tokens'?`<br/>Cost: ${fmtUsd(agg[p.name][1])}`:''}`},tip),
+  legend:{type:'scroll',orient:'vertical',right:0,top:8,textStyle:{color:t.muted},formatter:n=>`${n} ${share(agg[n][vi])}%`},
+  series:[{type:'pie',radius:['40%','70%'],center:['38%','50%'],label:{show:false},itemStyle:{borderColor:t.surface,borderWidth:2},data:data.map(([n,v],i)=>({name:n,value:v[vi],itemStyle:{color:H[n]?css(H[n]):t.pal[i%10]}}))}]},true)}
+function bindDate(){C.querySelectorAll('[data-dr]').forEach(b=>b.onclick=e=>{e.stopPropagation();const p=C.querySelector(`[data-pop="${b.dataset.dr}"]`);p.hidden=!p.hidden});
+ C.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{S[b.dataset.for]={preset:b.dataset.preset};S.page=0;render()})}
+document.addEventListener('click',e=>{if(!e.target.closest('.date-wrap'))C.querySelectorAll('[data-pop]').forEach(p=>p.hidden=true)});
+function renderSettings(){C.className='content';const theme=document.documentElement.dataset.themeChoice||'system';
+ C.innerHTML=`<div class="settings-layout"><nav class="settings-nav"><a href="#" data-jump="sg">General</a><a href="#" data-jump="sw">Widget</a><a href="#" data-jump="sp">Pricing</a></nav><div class="settings-content">
+ <h2 id="sg">General</h2><div class="section preferences"><label class="preference"><span>Theme</span><select id="theme">${['system','light','dark'].map(v=>`<option value="${v}" ${v===theme?'selected':''}>${v[0].toUpperCase()+v.slice(1)}</option>`).join('')}</select></label>
+ <label class="preference"><span class="update-label"><span>Check for updates</span><span class="version muted">v1.7.0</span></span><select><option>Every hour</option><option>Every 6 hours</option><option selected>Daily</option><option>Off</option></select></label>
+ <div class="preference end"><button type="button" id="cu">Check for updates</button></div></div>
+ <h2 id="sw">Widget</h2><div class="section preferences">
+ <label class="preference"><span>Show widget</span><input class="switch" type="checkbox" role="switch" id="sw-show" ${S.widget!=='hidden'?'checked':''}></label>
+ <div class="preference visualization-preference"><span>Visualization</span><div class="visualization-options" role="radiogroup"><label><input type="radio" name="vs" value="bar" ${S.vis!=='donut'?'checked':''}><span class="visualization-segment"><span class="progress-preview"><span></span></span><span>Bar</span></span></label><label><input type="radio" name="vs" value="donut" ${S.vis==='donut'?'checked':''}><span class="visualization-segment"><span class="donut-preview"></span><span>Donut</span></span></label></div></div>
+ <div class="preference visualization-preference"><span>Collapsed style</span><div class="visualization-options" role="radiogroup">${['ring','bar','percentage'].map(v=>`<label><input type="radio" name="cs" value="${v}" ${(S.cstyle||'ring')===v?'checked':''}><span class="visualization-segment"><span>${v[0].toUpperCase()+v.slice(1)}</span></span></label>`).join('')}</div></div>
+ <label class="preference"><span>Show remaining instead of used</span><input class="switch" type="checkbox" role="switch" id="sw-rem" ${S.remaining?'checked':''}></label></div>
+ <h2 id="sp">Pricing</h2><div class="section"><dl class="kv"><dt>Source</dt><dd><span class="badge codex">online</span></dd><dt>Updated</dt><dd>${fmtDT(new Date(2026,11,13,8,0))}</dd><dt>Models</dt><dd>412</dd></dl><button class="primary" id="rp">Refresh prices</button></div></div></div>`;
+ document.getElementById('theme').onchange=e=>{const v=e.target.value;document.documentElement.dataset.themeChoice=v;document.documentElement.dataset.theme=v==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):v};
+ document.getElementById('sw-show').onchange=e=>{S.widget=e.target.checked?'expanded':'hidden';renderWidget()};
+ document.getElementById('sw-rem').onchange=e=>{S.remaining=e.target.checked;renderWidget()};
+ C.querySelectorAll('[name=vs]').forEach(r=>r.onchange=()=>{S.vis=r.value;renderWidget()});C.querySelectorAll('[name=cs]').forEach(r=>r.onchange=()=>{S.cstyle=r.value;S.widget='collapsed';renderWidget()});
+ C.querySelectorAll('[data-jump]').forEach(a=>a.onclick=e=>{e.preventDefault();document.getElementById(a.dataset.jump).scrollIntoView({block:'start'})});
+ document.getElementById('rp').onclick=e=>{e.target.disabled=true;e.target.textContent='Refreshing…';setTimeout(()=>{if(document.getElementById('rp')){e.target.disabled=false;e.target.textContent='Refresh prices'}},900)};
+ document.getElementById('cu').onclick=()=>showDialog()}
+function showDialog(){const o=document.createElement('div');o.className='overlay';o.style.background='#0009';o.innerHTML=`<div class="dialog" role="dialog" aria-modal="true"><h2>Update ready</h2><p>Version 1.8.0 is ready. Restart and install the update now?</p><div class="actions"><button>Later</button><button class="primary">Restart and install</button></div></div>`;
+ document.getElementById('app').appendChild(o);o.querySelectorAll('button').forEach(b=>b.onclick=()=>{o.remove();if(b.classList.contains('primary'))toast('Restarting…')});o.querySelector('.primary').focus()}
+function toast(t){const e=document.createElement('div');e.className='toast';e.textContent=t;document.getElementById('app').appendChild(e);setTimeout(()=>e.remove(),1800)}
+function openExport(list){const o=document.createElement('div');o.className='overlay backdrop-export';
+ o.innerHTML=`<div class="export" role="dialog" aria-modal="true" aria-label="Export CSV"><h2>Export CSV</h2><div class="body">
+ <fieldset><legend>Sessions</legend><div class="row">${Object.keys(LABEL).map(k=>`<label><input type="checkbox" data-s="${k}" ${S.filter.src==='all'||S.filter.src===k?'checked':''}> ${LABEL[k]}</label>`).join('')}</div>
+ <div class="row"><label><input type="checkbox" checked> Include workers</label><label><input type="checkbox" id="op"> Only priced</label><label>Min cost USD <input type="text" class="narrow" id="mc" placeholder="none"></label></div></fieldset>
+ <fieldset><legend>Level</legend><div class="row">${['session','transcript','turn'].map((l,i)=>`<label><input type="radio" name="lv" value="${l}" ${i?'':'checked'}> ${l}</label>`).join('')}</div></fieldset>
+ <fieldset><legend>Format</legend><div class="row"><span>Delimiter</span><label><input type="radio" name="dl" value="," checked> ,</label><label><input type="radio" name="dl" value=";"> ;</label><span class="sep">Decimal</span><label><input type="radio" name="dc" value="." checked> .</label><label><input type="radio" name="dc" value=","> ,</label><label class="sep"><input type="checkbox" id="bom"> UTF-8 BOM</label></div><div class="warn" id="clash" hidden>Decimal separator equals delimiter: numbers with decimals will be quoted.</div></fieldset>
+ </div><div class="foot"><span class="status" id="st"></span><button type="button" id="xc">Cancel</button><button type="button" class="primary" id="xg">Export</button></div></div>`;
+ document.getElementById('app').appendChild(o);
+ const upd=()=>{const srcs=[...o.querySelectorAll('[data-s]')].filter(c=>c.checked).map(c=>c.dataset.s);const only=o.querySelector('#op').checked;const mcT=o.querySelector('#mc').value.trim().replace(',','.');const bad=mcT!==''&&!isFinite(Number(mcT));o.querySelector('#mc').setAttribute('aria-invalid',bad);
+  const sel=list.filter(s=>srcs.includes(s.src)&&(!only||s.cost!=null)&&(mcT===''||bad||(s.cost||0)>=Number(mcT)));const lv=o.querySelector('[name=lv]:checked').value;
+  const n=lv==='session'?sel.length:lv==='transcript'?sel.reduce((a,s)=>a+1+s.workers,0):sel.reduce((a,s)=>a+s.turns,0);
+  o.querySelector('#st').textContent=lv==='turn'?`~${fmtInt(n)} turns`:`${fmtInt(n)} ${lv==='session'?'sessions':'transcripts'}`;o.querySelector('#xg').disabled=!n||bad;
+  const dl=o.querySelector('[name=dl]:checked').value,dc=o.querySelector('[name=dc]:checked').value;o.querySelector('#clash').hidden=dl!==dc};
+ o.querySelectorAll('[name=dl]').forEach(r=>r.addEventListener('change',()=>{const semi=r.value===';';o.querySelector(`[name=dc][value="${semi?',':'.'}"]`).checked=true;o.querySelector('#bom').checked=semi;upd()}));
+ o.addEventListener('input',upd);o.addEventListener('change',upd);upd();
+ const close=()=>o.remove();o.onclick=e=>{if(e.target===o)close()};o.querySelector('#xc').onclick=close;
+ o.querySelector('#xg').onclick=()=>{const b=o.querySelector('#xg');b.disabled=true;b.textContent='Exporting…';o.querySelector('#st').textContent='Building CSV…';setTimeout(()=>{close();toast('Saved sessions.csv')},800)}}
+// ---- widget ----
+const Q={claude:[42,78],codex:[92,64],gemini:[18,null]};
+function qClass(p){return p>=100?'q-blocked':p>=90?'q-critical':p>=75?'q-warning':''}
+function renderWidget(){const h=document.getElementById('whost');h.innerHTML='';if(S.widget==='hidden')return;const rem=!!S.remaining;
+ const val=p=>rem?100-p:p;
+ const seg=(k,p)=>S.vis==='donut'?`<svg class="ring" viewBox="0 0 22 22"><circle class="ring-bg" cx="11" cy="11" r="8.5"/><circle class="ring-fg ${qClass(p)}" cx="11" cy="11" r="8.5" pathLength="100" stroke-dasharray="${val(p)} 100" transform="rotate(-90 11 11)"/></svg>`:`<span class="track"><span class="${qClass(p)}" style="width:${val(p)}%"></span></span>`;
+ if(S.widget==='collapsed'){const st=S.cstyle||'ring';const t=document.createElement('div');t.className='collapsed-tab style-'+st;t.title='Expand';t.style.cursor='pointer';
+  t.innerHTML=Object.entries(Q).map(([k,[s]],i)=>`${i?'<div class="divider"></div>':''}<div class="seg ${k}">${st==='ring'?`<svg class="ring" viewBox="0 0 22 22"><circle class="ring-bg" cx="11" cy="11" r="8.5"/><circle class="ring-fg ${qClass(s)}" cx="11" cy="11" r="8.5" pathLength="100" stroke-dasharray="${val(s)} 100" transform="rotate(-90 11 11)"/></svg>`:st==='bar'?`<span class="bar-track"><span class="${qClass(s)}" style="height:${val(s)}%"></span></span>`:`<span class="num">${val(s)}</span>`}</div>`).join('');
+  let peek;t.onmouseenter=()=>{peek=setTimeout(()=>{S.widget='peek';renderWidget()},150)};t.onmouseleave=()=>clearTimeout(peek);t.onclick=()=>{S.widget='expanded';renderWidget()};h.appendChild(t);return}
+ const w=document.createElement('div');w.className='widget'+(S.widget==='peek'?' peek':'');
+ w.innerHTML=`${S.widget==='expanded'?'<button class="collapse-pill" title="Collapse to edge" aria-label="Collapse to edge">›</button>':''}<div class="widget-header" style="padding-top:2px"><span class="version">v1.7.0</span>
+ <button class="drag-handle" title="Drag widget" aria-label="Drag widget">${'<span></span>'.repeat(14)}</button><button class="dashboard-button" title="Open dashboard" aria-label="Open dashboard"><img src="${TRAY}" alt=""></button></div>
+ ${Object.entries(Q).map(([k,[s,wk]])=>`<div class="harness-section ${k}"><div class="harness-heading"><img class="hicon ${k}" src="${B[k]}" alt="">${LABEL[k]}</div>
+ <div class="quota-row"><span>Session</span>${seg(k,s)}<span class="pct">${val(s)}%</span></div>${wk!=null?`<div class="quota-row"><span>Weekly</span>${seg(k,wk)}<span class="pct">${val(wk)}%</span></div>`:''}</div>`).join('')}`;
+ h.appendChild(w);
+ if(S.widget==='peek'){let hide;w.onmouseleave=()=>{hide=setTimeout(()=>{S.widget='collapsed';renderWidget()},400)};w.onmouseenter=()=>clearTimeout(hide)}
+ const cp=w.querySelector('.collapse-pill');if(cp)cp.onclick=()=>{S.widget='collapsed';renderWidget()};
+ w.querySelector('.dashboard-button').onclick=()=>{S.view='dashboard';render()};
+ const dh=w.querySelector('.drag-handle');dh.onpointerdown=e=>{dh.setPointerCapture(e.pointerId);const app=document.getElementById('app').getBoundingClientRect();const y0=e.clientY,t0=h.offsetTop;
+  dh.onpointermove=m=>{h.style.top=Math.max(0,Math.min(app.height-h.offsetHeight,t0+m.clientY-y0))+'px'};
+  dh.onpointerup=()=>{dh.onpointermove=null;const step=app.height*.05;h.style.top=Math.round(h.offsetTop/step)*step+'px'}}}
+function render(){nav();if(S.view==='data')renderData();else if(S.view==='detail')renderDetail();else if(S.view==='settings')renderSettings();else renderDash()}
+document.querySelectorAll('.nav-button').forEach(b=>b.onclick=()=>{S.view=b.dataset.view;render()});
+new MutationObserver(()=>{if(S.view==='dashboard'&&A){const list=sessions.filter(s=>inRange(s,S.dashRange.preset));drawCharts(list)}}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+addEventListener('resize',()=>{A&&A.resize();P&&P.resize()});
+render();renderWidget();
+</script></body></html>
