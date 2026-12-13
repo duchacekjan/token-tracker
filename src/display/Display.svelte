@@ -275,7 +275,7 @@
       </label>
       <button class="primary" disabled={pending || code.length !== 6}>Pair display</button>
       <p role="status">{status}</p>
-      <small>Or scan the desktop QR code with the iPad Camera.</small>
+      <small>Or scan the desktop QR code with your camera.</small>
     </form>
   {:else if data}
     {#if !rows.length}<p>No visible harnesses</p>
@@ -289,6 +289,7 @@
                 <td>{@render name(row)}{@render usage(row)}</td>
                 {#each ["Session", "Weekly"] as label}
                   <td>
+                    <span class="column-label" aria-hidden="true">{label}</span>
                     {#each row.windows.filter((w) => w.label === label) as w}{@render meter(w)}{:else}—{/each}
                   </td>
                 {/each}
@@ -425,7 +426,7 @@
   }
   .display {
     padding: max(2vw, env(safe-area-inset-top)) max(2vw, env(safe-area-inset-left))
-      max(2vw, env(safe-area-inset-bottom));
+      max(2vw, env(safe-area-inset-bottom)) max(2vw, env(safe-area-inset-right));
     display: flex;
     flex-direction: column;
     min-height: 100dvh;
@@ -671,15 +672,100 @@
       min-width: 7em;
     }
   }
-  @media (max-width: 600px) {
-    .cards {
-      grid-template-columns: 1fr;
+  .column-label {
+    display: none;
+  }
+  @media (pointer: coarse) {
+    button, .prefs label {
+      min-height: calc(var(--nav-button-size) + var(--space-2));
     }
-    header {
+    button {
+      min-width: calc(var(--nav-button-size) + var(--space-2));
+    }
+  }
+  @media (max-width: 600px), (max-height: 480px) {
+    .display {
+      padding: max(var(--space-3), env(safe-area-inset-top))
+        max(var(--space-3), env(safe-area-inset-right))
+        max(var(--space-3), env(safe-area-inset-bottom))
+        max(var(--space-3), env(safe-area-inset-left));
+    }
+    form, dialog {
+      font-size: var(--dialog-title-size);
+      padding: var(--space-4);
+    }
+    form label, form input, .segments button {
+      min-width: 0;
+    }
+    dialog {
+      max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--space-4));
+      overflow: auto;
+    }
+    .segments button, .order button {
+      padding-inline: var(--space-2);
+    }
+    header, footer {
       flex-wrap: wrap;
     }
-    .display {
-      padding: 12px;
+    .cards, .rings {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .usage {
+      flex-wrap: wrap;
+    }
+    article strong {
+      margin-left: auto;
+    }
+    .ring svg {
+      max-height: none;
+      max-width: 50%;
+    }
+    .ring span {
+      font-size: inherit;
+      width: 20%;
+    }
+    .ring span :global(img) {
+      width: 100%;
+      height: auto;
+    }
+    .scroll, table, tbody {
+      display: block;
+    }
+    thead {
+      position: absolute;
+      clip-path: inset(100%);
+    }
+    tr {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    td, td + td {
+      width: auto;
+      min-width: 0;
+      padding: var(--space-2) var(--space-3);
+      white-space: normal;
+    }
+    td:first-child {
+      grid-column: 1 / -1;
+    }
+    td .usage {
+      flex-wrap: nowrap;
+    }
+    .column-label {
+      display: block;
+      color: var(--muted);
+    }
+  }
+  @media (max-width: 600px) {
+    .cards {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .display header span {
+      order: 1;
+      flex-basis: 100%;
+    }
+    .prefs > div {
+      width: 100%;
     }
   }
 </style>

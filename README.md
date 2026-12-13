@@ -8,6 +8,7 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 
 - **Data.** Lists sessions found in the log directories, with token totals and estimated cost. Claude Code worker transcripts are grouped under their parent session. Search, harness and date filters, reload and CSV export are available on this page.
 - **Dashboard.** Shows charts and a monthly harness summary for its independent date range. Its billing cycle presets filter each harness by its own cycle. See [Charts](#charts).
+- **Remote Display.** Open the read-only display on a phone or tablet. On narrow screens Grid and Rings stack vertically, and Table places each harness and its usage above the Session and Weekly columns. Rotate the phone to use the extra width.
 - **CSV export.** Writes the filtered sessions, transcripts or turns to a CSV file. See [CSV export](#csv-export).
 - **Session detail.** Shows the token usage of one session, broken down by transcript.
 - **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity, and sets an optional billing cycle start date per harness with a calendar date input. See **Billing cycle** under [Where logs are read from](#where-logs-are-read-from).
