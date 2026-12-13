@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.0
+
+### Added
+
+- Share a read-only Remote Display on trusted Wi-Fi over local HTTPS. Pair by QR or one-time code, approve requests on desktop and revoke devices in Settings.
+- View live quotas, reset countdowns, token usage and estimated USD cost in Grid, Table or Rings. Each display remembers its usage period, theme and harness order.
+- Keep quota updates running while a display is connected, even when the desktop widget is hidden.
+
 ## 1.7.0
 
 ### Added
