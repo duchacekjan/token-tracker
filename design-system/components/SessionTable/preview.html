@@ -1,0 +1,17 @@
+<!-- @dsCard group="Data" height=230 subtitle="Sortable sessions, sub-row, totals" -->
+<!doctype html>
+<html><head><meta charset="utf-8"><style>body{padding:16px}.chevron-gap{display:inline-block;width:24px}</style></head>
+<body>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Harness</th><th class="sortable">Project</th><th>Model</th><th class="sortable num">Total tokens ▾</th><th class="num">Cost USD</th></tr></thead>
+  <tbody>
+    <tr class="clickable"><td><button class="chevron">▸</button><span class="badge claude">Claude</span></td><td>token-tracker</td><td class="mono">claude-opus-5</td><td class="num">812,400</td><td class="num">$12.06</td></tr>
+    <tr class="sub"><td class="sub-label">Transcript 2</td><td></td><td class="mono">claude-haiku-5</td><td class="num">40,120</td><td class="num">$0.08</td></tr>
+    <tr class="clickable"><td><span class="chevron-gap"></span><span class="badge codex">Codex</span></td><td>api</td><td class="mono">gpt-5-codex</td><td class="num">301,900</td><td class="num muted" title="No price for gpt-5-codex">—</td></tr>
+    <tr class="clickable"><td><span class="badge gemini">Gemini</span></td><td>docs</td><td class="mono">gemini-3-pro</td><td class="num">95,300</td><td class="num">$0.41</td></tr>
+  </tbody>
+  <tfoot><tr><td colspan="3">Total (3 sessions)</td><td class="num">1,209,600</td><td class="num">$12.47</td></tr></tfoot>
+</table>
+</div>
+</body></html>

@@ -1,0 +1,58 @@
+<!-- @dsCard group="Settings" height=900 subtitle="Navigation, preferences, harness panel" width=900 -->
+<!doctype html>
+<html><head><meta charset="utf-8"><style>body{padding:16px}</style></head>
+<body>
+<div class="settings-layout">
+<nav class="settings-nav" aria-label="Settings sections">
+  <a href="#settings-general"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9"/><path d="M6 6v3h3"/><g transform="rotate(180 12 12)"><path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9"/><path d="M6 6v3h3"/></g></svg>General</a>
+  <a href="#settings-widget"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5"/><path d="M4 19h17"/><path d="m7 15 4-4 3 2 5-6"/></svg>Widget</a>
+  <div><button class="harness-group-label" type="button" aria-expanded="true" onclick="const u=document.getElementById('hl');u.hidden=!u.hidden;this.setAttribute('aria-expanded',String(!u.hidden));this.querySelector('.disclosure').textContent=u.hidden?'▸':'▾'"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.5h7l2 2H21v8.8a1.7 1.7 0 0 1-1.7 1.7H4.7A1.7 1.7 0 0 1 3 18.3z"/><path d="M3 10h18"/></svg><span>Harness</span><span class="disclosure">▾</span></button>
+  <ul class="harness-links" id="hl"><li><a href="#settings-claude"><img class="nav-icon hicon " src="/_blob/2ebf1a040f0887b6d2dba6270a51d6de" alt="">Claude</a></li><li><a href="#settings-codex"><img class="nav-icon hicon codex" src="/_blob/751c038adffc75e4224af1371950cb92" alt="">Codex</a></li><li><a href="#settings-gemini"><img class="nav-icon hicon " src="/_blob/a291253cd04bd114eb4c392e48e8532d" alt="">Gemini</a></li><li><a href="#settings-antigravity"><img class="nav-icon hicon " src="/_blob/189a0542f3b3839749e6b4d5675975b3" alt="">Antigravity</a></li></ul></div>
+  <a href="#settings-pricing"><svg class="nav-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 13.5 13 21l-9-9V4h8z"/><circle cx="8" cy="8" r="1"/></svg>Pricing</a>
+</nav>
+<div class="settings-content">
+  <h2 id="settings-general">General</h2>
+  <div class="section preferences">
+    <label class="preference"><span>Theme</span><select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    <label class="preference"><span class="update-label"><span>Check for updates</span><span class="version muted">v1.7.0</span></span><select><option>Every hour</option><option>Every 6 hours</option><option selected>Daily</option><option>Off</option></select></label>
+    <div class="preference end"><button type="button">Check for updates</button></div>
+  </div>
+  <h2 id="settings-widget">Widget</h2>
+  <div class="section preferences">
+    <label class="preference"><span>Keep running app in background</span><input class="switch" type="checkbox" role="switch" checked></label>
+    <div class="preference visualization-preference"><span>Visualization</span><div class="visualization-options" role="radiogroup">
+      <label><input type="radio" name="vs" checked><span class="visualization-segment"><span class="progress-preview"><span></span></span><span>Bar</span></span></label>
+      <label><input type="radio" name="vs"><span class="visualization-segment"><span class="donut-preview"></span><span>Donut</span></span></label></div></div>
+    <div class="preference visualization-preference"><span>Collapsed style</span><div class="visualization-options" role="radiogroup">
+      <label><input type="radio" name="cs" checked><span class="visualization-segment"><span>Ring</span></span></label><label><input type="radio" name="cs"><span class="visualization-segment"><span>Bar</span></span></label><label><input type="radio" name="cs"><span class="visualization-segment"><span>Percentage</span></span></label></div></div>
+    <div class="preference visualization-preference"><span>Collapsed value</span><div class="visualization-options" role="radiogroup">
+      <label><input type="radio" name="cv" checked><span class="visualization-segment"><span>Session</span></span></label><label><input type="radio" name="cv"><span class="visualization-segment"><span>Weekly</span></span></label></div></div>
+    <label class="preference"><span>Follow active screen</span><input class="switch" type="checkbox" role="switch" checked></label>
+    <label class="preference"><span>Show remaining instead of used</span><input class="switch" type="checkbox" role="switch"></label>
+    <fieldset class="harness-picker"><legend>Visible harnesses</legend><label><input class="switch" type="checkbox" role="switch" checked> Claude</label><label><input class="switch" type="checkbox" role="switch" checked> Codex</label><label><input class="switch" type="checkbox" role="switch" checked> Gemini</label><label><input class="switch" type="checkbox" role="switch" checked> Antigravity</label></fieldset>
+    <fieldset class="thresholds"><legend>Usage color thresholds (%)</legend><div class="threshold-inputs">
+      <label>Warning <input type="text" value="75" id="tw"></label><label>Critical <input type="text" value="90" id="tc"></label><label>Blocked <input type="text" value="100" id="tb"></label><button type="button" id="ta">Apply</button></div>
+      <p class="threshold-error" id="te" role="alert" hidden>Enter whole numbers from 0 to 100 in increasing order.</p></fieldset>
+  </div>
+  <h2 id="settings-claude">Claude</h2>
+  <div class="section harness-panel">
+    <h3>Billing cycle</h3>
+    <span class="cycle-controls"><button type="button" class="date-field"><span>Dec 3, 2026</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18"/></svg></button><button type="button">Clear</button></span>
+    <p class="muted">Cycle repeats monthly from this date. A cycle is named after the month it starts in. Unset = calendar month.</p>
+    <div class="panel-divider" role="presentation"></div>
+    <h3>Directories</h3>
+    <p class="muted">Effective directories (read-only)</p>
+    <ul class="dirlist"><li><span class="path mono">~/.claude/projects</span></li></ul>
+    <p class="muted">Extra directories</p>
+    <p class="muted">Folder containing .jsonl session files (scanned recursively).</p>
+    <ul class="dirlist"><li><span class="path mono">/Volumes/Work/.claude/projects</span><button>Remove</button></li></ul>
+    <form class="addrow" onsubmit="return false"><input type="text" placeholder="/path/to/.claude/projects"><button type="button">Browse</button><button class="primary" disabled>Add</button></form>
+  </div>
+  <h2 id="settings-pricing">Pricing</h2>
+  <div class="section"><dl class="kv"><dt>Source</dt><dd><span class="badge codex">online</span></dd><dt>Updated</dt><dd>Dec 13, 2026, 08:00</dd><dt>Models</dt><dd>412</dd></dl><button class="primary">Refresh prices</button></div>
+</div></div>
+<script>
+document.getElementById('theme').onchange=e=>{const v=e.target.value;document.documentElement.dataset.theme=v==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):v};
+document.getElementById('ta').onclick=()=>{const v=['tw','tc','tb'].map(i=>document.getElementById(i).value.trim());const n=v.map(Number);const ok=v.every(x=>/^\d+$/.test(x))&&n.every(x=>x<=100)&&n[0]<n[1]&&n[1]<n[2];document.getElementById('te').hidden=ok;['tw','tc','tb'].forEach(i=>document.getElementById(i).setAttribute('aria-invalid',String(!ok)))};
+</script>
+</body></html>

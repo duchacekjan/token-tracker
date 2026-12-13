@@ -1,0 +1,34 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:var(--bg)}
+.cover{position:relative;width:960px;height:288px;overflow:hidden;background:var(--bg)}
+svg{position:absolute;left:0;top:0}
+.accent{fill:var(--accent)}.claude{fill:var(--claude)}.codex{fill:var(--codex)}.gemini{fill:var(--gemini)}.antigravity{fill:var(--antigravity)}
+.blk{rx:var(--radius-xl)}
+.ring{fill:none;stroke:var(--accent-text);stroke-width:10}
+.text{position:absolute;left:24px;bottom:24px;max-width:440px}
+.name{margin:0;font:700 100px/.95 var(--font-sans);color:var(--text);letter-spacing:-.02em}
+.tagline{margin:14px 0 0;font:400 14px/1.4 var(--font-sans);color:var(--muted)}
+</style></head><body><div class="cover">
+<svg width="960" height="288" viewBox="0 0 960 288">
+<!-- blocks: accent 208x300 slab (bleeds top/bottom); claude 256x112; codex 128x176; gemini 112x80; antigravity 112x72 — radius-xl corners
+     arrangement: one tall slab with four harness satellites, right of x=480
+     pattern: literal motif — the widget's split quota ring (two halves with a gap), 6 rings in accent-text on the accent slab; chosen because the README names the ring as the widget's signature
+     scales: gaps space-4 (16px); ring stroke 10 (widget stroke 5 x2), r 28; radius-xl 12 -->
+<rect class="accent blk" x="480" y="-12" width="208" height="312"/>
+<rect class="claude blk" x="704" y="-12" width="268" height="124"/>
+<rect class="codex blk" x="704" y="128" width="128" height="172"/>
+<rect class="gemini blk" x="848" y="128" width="124" height="80"/>
+<rect class="antigravity blk" x="848" y="224" width="124" height="76"/>
+<g transform="rotate(-90)">
+<circle class="ring" cx="-56" cy="536" r="28" pathLength="100" stroke-dasharray="46 4"/>
+<circle class="ring" cx="-56" cy="632" r="28" pathLength="100" stroke-dasharray="46 4"/>
+<circle class="ring" cx="-144" cy="536" r="28" pathLength="100" stroke-dasharray="46 4"/>
+<circle class="ring" cx="-144" cy="632" r="28" pathLength="100" stroke-dasharray="70 30"/>
+<circle class="ring" cx="-232" cy="536" r="28" pathLength="100" stroke-dasharray="100 0"/>
+<circle class="ring" cx="-232" cy="632" r="28" pathLength="100" stroke-dasharray="46 4"/>
+</g>
+</svg>
+<div class="text"><p class="name">Token<br>Tracker</p><p class="tagline">Token use and cost across your AI coding harnesses.</p></div>
+</div></body></html>

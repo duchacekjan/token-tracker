@@ -1,0 +1,22 @@
+<!-- @dsCard group="Widget" height=150 subtitle="Ring, bar, percentage styles" -->
+<!doctype html>
+<html><head><meta charset="utf-8"><style>body{padding:16px}</style></head>
+<body>
+<div style="display:flex;gap:24px;align-items:flex-start;justify-content:flex-end">
+  <div class="collapsed-tab style-ring">
+    <div class="seg claude"><svg class="ring" viewBox="0 0 22 22"><circle class="ring-bg" cx="11" cy="11" r="8.5"/><circle class="ring-fg" cx="11" cy="11" r="8.5" pathLength="100" stroke-dasharray="42 100" transform="rotate(-90 11 11)"/></svg></div>
+    <div class="divider"></div>
+    <div class="seg codex"><svg class="ring" viewBox="0 0 22 22"><circle class="ring-bg" cx="11" cy="11" r="8.5"/><circle class="ring-fg q-critical" cx="11" cy="11" r="8.5" pathLength="100" stroke-dasharray="92 100" transform="rotate(-90 11 11)"/></svg></div>
+  </div>
+  <div class="collapsed-tab style-bar">
+    <div class="seg claude"><span class="bar-track"><span style="height:42%"></span></span></div>
+    <div class="divider"></div>
+    <div class="seg codex"><span class="bar-track"><span class="q-critical" style="height:92%"></span></span></div>
+  </div>
+  <div class="collapsed-tab style-percentage">
+    <div class="seg claude"><span class="num">42</span></div>
+    <div class="divider"></div>
+    <div class="seg codex"><span class="num">92</span></div>
+  </div>
+</div>
+</body></html>
