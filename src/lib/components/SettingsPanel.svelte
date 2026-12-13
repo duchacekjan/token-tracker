@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RemoteSettings from "./RemoteSettings.svelte";
   import { getClaudeInstall, getSettings, pickDirectory, refreshPricing, saveSettings } from "../api";
   import DateInput from "./DateInput.svelte";
   import HarnessIcon from "./HarnessIcon.svelte";
@@ -217,6 +218,7 @@
           {/each}
         </ul>
       </div>
+      <a href="#settings-display">Remote Display</a>
       <a href="#settings-pricing">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
           <path d="M20.5 13.5 13 21l-9-9V4h8z" />
@@ -400,6 +402,7 @@
         </div>
       {/each}
 
+      <RemoteSettings />
       <h2 id="settings-pricing">Pricing</h2>
       <div class="section">
         <dl class="kv">
