@@ -324,7 +324,65 @@ async fn identity(dir: &Path, name: &str) -> anyhow::Result<(RustlsConfig, Strin
     let _ = rustls::crypto::ring::default_provider().install_default();
     Ok((RustlsConfig::from_der(vec![cert], key).await?, digest(root)))
 }
+
+fn fixture_mode() -> bool {
+    cfg!(debug_assertions) && std::env::var("TOKEN_TRACKER_DISPLAY_FIXTURE").as_deref() == Ok("1")
+}
+
+// Exercise the normal TLS, approval, asset and SSE paths without publishing desktop data.
+#[cfg(debug_assertions)]
+async fn stream_fixture(s: Shared) {
+    use crate::{
+        model::Source,
+        quota::{QuotaResponse, QuotaWindow},
+    };
+    let mut stop = s.stopped.subscribe();
+    let mut percent = 35;
+    while !*stop.borrow() {
+        if s.data.receiver_count() > 0 {
+            let now = chrono::Utc::now();
+            let q = QuotaResponse {
+                windows: ["Session", "Weekly"]
+                    .map(|label| QuotaWindow {
+                        harness: Source::Claude,
+                        label: label.into(),
+                        detail: None,
+                        used_percent: if label == "Weekly" {
+                            78.
+                        } else {
+                            percent as f64
+                        },
+                        resets_at: Some(now + chrono::Duration::hours(2)),
+                    })
+                    .to_vec(),
+                auth_required: vec![],
+                credentials_found: vec![],
+                refreshable_auth: vec![],
+                antigravity_cli_available: true,
+                claude_desktop_only: false,
+            };
+            s.data.send_replace(crate::snapshot::build(
+                &Default::default(),
+                &q,
+                now,
+                Some(&[]),
+                &Value::Null,
+                now,
+            ));
+            percent = (percent + 1) % 101;
+        }
+        tokio::select! {
+            _=stop.changed()=>break,
+            _=tokio::time::sleep(Duration::from_secs(5))=>{}
+        }
+    }
+}
+
 async fn refresh(s: Shared, app: tauri::AppHandle) {
+    #[cfg(debug_assertions)]
+    if fixture_mode() {
+        return stream_fixture(s).await;
+    }
     let mut last = None;
     let mut day = chrono::Local::now().date_naive();
     let changes = app.state::<Remote>();
@@ -410,7 +468,11 @@ async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow:
     let dir = app
         .path()
         .app_config_dir()?
-        .join("display")
+        .join(if fixture_mode() {
+            "display-fixture"
+        } else {
+            "display"
+        })
         .join(format!("origin-{name}"));
     let (tls, fingerprint) = identity(&dir, &name).await?;
     let listener = TcpListener::bind((ip, PORT))?;
@@ -618,6 +680,12 @@ mod tests {
             .timeout(Duration::from_secs(6))
             .build()
             .unwrap();
+        #[cfg(display_assets)]
+        for path in ["", "display.webmanifest", "icon.png"] {
+            let asset = client.get(format!("{url}/{path}")).send().await.unwrap();
+            assert_eq!(asset.status(), 200);
+            assert_eq!(asset.headers()["cache-control"], "no-store");
+        }
         for path in ["snapshot", "events"] {
             assert_eq!(
                 client
