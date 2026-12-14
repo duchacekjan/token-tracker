@@ -526,6 +526,9 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   await expect(qr).toBeVisible();
   await expect(dialog.getByRole("timer")).toHaveText("Expires in 2:00");
   await expect(dialog.getByRole("group")).toHaveText("0AZ1-B2C3");
+  const copyCode = dialog.getByRole("button", { name: "Copy pairing code" });
+  await copyCode.click();
+  expect(await page.evaluate(() => (window as any).copied)).toBe("0AZ1-B2C3");
   await dialog.getByText("Pair manually").click();
   const codeBox = await dialog.getByRole("group").boundingBox();
   const addressBox = await dialog.getByRole("textbox").boundingBox();
@@ -536,9 +539,12 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   await expect(dialog.getByLabel("Display address", { exact: true })).toHaveValue("http://192.168.1.5:8743");
   await dialog.getByRole("button", { name: "Copy display address" }).click();
   expect(await page.evaluate(() => (window as any).copied)).toBe("http://192.168.1.5:8743");
+  await copyCode.click();
+  expect(await page.evaluate(() => (window as any).copied)).toBe("0AZ1-B2C3");
   await page.evaluate(() => { (window as any).expire = true; });
   await expect(dialog.getByRole("alert")).toContainText("expired");
   await expect(dialog.getByRole("group")).toHaveCount(0);
+  await expect(copyCode).toHaveCount(0);
   await dialog.getByText("Regenerate").click();
   await expect(dialog.getByRole("timer")).toBeVisible();
   await dialog.getByText("Show QR code").click();

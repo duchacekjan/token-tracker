@@ -138,10 +138,13 @@
         {#if !manual}
           <img alt="Display pairing QR code" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(invite.qr)} />
         {/if}
-        <div class="code" role="group" aria-label={invite.code}>
-          {#each invite.code.split("") as char}
-            {#if char === "-"}-{:else}<strong>{char}</strong>{/if}
-          {/each}
+        <div class="code-row">
+          <div class="code" role="group" aria-label={invite.code}>
+            {#each invite.code.split("") as char}
+              {#if char === "-"}-{:else}<strong>{char}</strong>{/if}
+            {/each}
+          </div>
+          <CopyButton label="Copy pairing code" value={invite.code} />
         </div>
         {#if manual}
           <div class="inline address">
@@ -183,6 +186,8 @@
   img { max-width: 100%; max-height: 50vh; object-fit: contain; }
   .address { width: 100%; }
   .address input { flex: 1; min-width: 0; }
+  .code-row { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+  .code-row :global([role="status"]) { grid-column: 1 / -1; text-align: center; }
   .code { display: flex; gap: var(--space-1); align-items: center; width: 100%; justify-content: center; }
   .code strong {
     display: grid;
