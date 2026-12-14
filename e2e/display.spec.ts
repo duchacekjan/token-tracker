@@ -91,7 +91,17 @@ test("manual pairing preserves leading zeros and retries", async ({ page }) => {
 });
 test("QR fragment clears before pairing", async ({ page }) => {
   await display(page, 1, false);
+  let approve!: () => void;
+  const waiting = new Promise<void>(resolve => { approve = resolve; });
+  await page.route("**/pair", async route => {
+    await waiting;
+    await route.fallback();
+  });
   await page.goto("/src/display/index.html#secret");
+  await expect(page.getByRole("status")).toContainText("Waiting for desktop approval");
+  await expect(page.getByLabel("Pairing code")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Pair display" })).toHaveCount(0);
+  approve();
   await expect(page.locator("article")).toHaveCount(1);
   expect(new URL(page.url()).hash).toBe("");
 });

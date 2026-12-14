@@ -34,10 +34,10 @@
       const result = await invoke<Status>("remote_display", { action, value, hostname: hostname.trim() });
       if (current !== request || !result) return;
       status = result;
-      if (!result.url || result.pending || action === "cancel") {
+      if (!result.url || action === "cancel" || action === "approve" || action === "decline") {
         pairing = false;
         dialog.close();
-      } else if (result.invite && !pairing) {
+      } else if ((result.invite || result.pending) && !pairing) {
         manual = false;
         pairing = true;
         dialog.showModal();
@@ -94,13 +94,7 @@
         </div>
       </details>
     {/if}
-    {#if status.pending}
-      <p>
-        Allow the display at {status.pending.ip} to read quotas and usage? Approve only a request you just made.
-      </p>
-      <button onclick={() => run("approve", status?.pending?.id)}>Approve</button>
-      <button onclick={() => run("decline", status?.pending?.id)}>Decline</button>
-    {:else}
+    {#if !pairing}
       <div class="preference">
         <span>Pair with a QR code or manual code</span>
         <button class="primary" disabled={busy} onclick={() => run("invite")}>Pair a display</button>
@@ -132,24 +126,28 @@
 </div>
 
 <dialog class="app-dialog" bind:this={dialog} aria-labelledby="pair-title"
-  oncancel={(event) => { event.preventDefault(); run("cancel"); }}>
+  oncancel={(event) => { event.preventDefault(); if (!status?.pending) run("cancel"); }}>
   <h2 id="pair-title">Pair a display</h2>
   {#if pairing && status?.url}
-    {#if status.invite && status.invite.left > 0}
+    {#if status.pending}
+      {@const pending = status.pending}
+      <p role="status">Allow the display at {pending.ip} to read quotas and usage? Approve only a request you just made.</p>
+    {:else if status.invite && status.invite.left > 0}
       {@const invite = status.invite}
       <div class="content">
+        {#if !manual}
+          <img alt="Display pairing QR code" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(invite.qr)} />
+        {/if}
+        <div class="code" role="group" aria-label={invite.code}>
+          {#each invite.code.split("") as char}
+            {#if char === "-"}-{:else}<strong>{char}</strong>{/if}
+          {/each}
+        </div>
         {#if manual}
           <div class="inline address">
             <input type="text" aria-label="Display address" readonly value={status.url} />
             <CopyButton label="Copy display address" value={status.url} />
           </div>
-          <div class="code" role="group" aria-label={invite.code}>
-            {#each invite.code.split("") as char}
-              {#if char === "-"}-{:else}<strong>{char}</strong>{/if}
-            {/each}
-          </div>
-        {:else}
-          <img alt="Display pairing QR code" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(invite.qr)} />
         {/if}
         <span role="timer">Expires in {Math.floor(invite.left / 60)}:{String(invite.left % 60).padStart(2, "0")}</span>
       </div>
@@ -158,11 +156,17 @@
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}
     <div class="inline actions">
-      <button disabled={busy} onclick={() => run("cancel")}>Cancel</button>
-      {#if status.invite && status.invite.left > 0}
-        <button class="primary" onclick={() => manual = !manual}>{manual ? "Show QR code" : "Pair manually"}</button>
+      {#if status.pending}
+        {@const pending = status.pending}
+        <button disabled={busy} onclick={() => run("decline", pending.id)}>Decline</button>
+        <button class="primary" disabled={busy} onclick={() => run("approve", pending.id)}>Approve</button>
       {:else}
-        <button class="primary" disabled={busy} onclick={() => run("invite")}>Regenerate</button>
+        <button disabled={busy} onclick={() => run("cancel")}>Cancel</button>
+        {#if status.invite && status.invite.left > 0}
+          <button class="primary" onclick={() => manual = !manual}>{manual ? "Show QR code" : "Pair manually"}</button>
+        {:else}
+          <button class="primary" disabled={busy} onclick={() => run("invite")}>Regenerate</button>
+        {/if}
       {/if}
     </div>
   {/if}

@@ -254,31 +254,33 @@
     <form
       onsubmit={(e) => {
         e.preventDefault();
-        pair(code);
+        if (!pending && code.length === 9) pair(code);
       }}
     >
       <h2>Pair display</h2>
-      <p>
-        Open Settings → Remote Display on your computer. For Home Screen use, install first and enter a fresh
-        code in the app.
-      </p>
-      <label>
-        Pairing code<input
-          type="text"
-          autocapitalize="characters"
-          spellcheck="false"
-          placeholder="AB12-CD34"
-          autocomplete="one-time-code"
-          value={code}
-          oninput={(e) => {
-            const raw = e.currentTarget.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 8);
-            code = e.currentTarget.value = raw.length > 4 ? raw.slice(0, 4) + "-" + raw.slice(4) : raw;
-          }}
-        />
-      </label>
-      <button class="primary" disabled={pending || code.length !== 9}>Pair display</button>
+      {#if !pending}
+        <p>
+          Open Settings → Remote Display on your computer. For Home Screen use, install first and enter a fresh
+          code in the app.
+        </p>
+        <label>
+          Pairing code<input
+            type="text"
+            autocapitalize="characters"
+            spellcheck="false"
+            placeholder="AB12-CD34"
+            autocomplete="one-time-code"
+            value={code}
+            oninput={(e) => {
+              const raw = e.currentTarget.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 8);
+              code = e.currentTarget.value = raw.length > 4 ? raw.slice(0, 4) + "-" + raw.slice(4) : raw;
+            }}
+          />
+        </label>
+        <button class="primary" disabled={code.length !== 9}>Pair display</button>
+        <small>Or scan the desktop QR code with your camera.</small>
+      {/if}
       <p role="status">{status}</p>
-      <small>Or scan the desktop QR code with your camera.</small>
     </form>
   {:else if data}
     {#if !rows.length}<p>No visible harnesses</p>

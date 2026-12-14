@@ -7,7 +7,7 @@ Token Tracker is a quiet, dense desktop utility: a session table, a dashboard of
 - Name things by what they are: "sessions", "tokens", "cost", "harness". Harness names are proper nouns: Claude, Codex, Gemini, Antigravity. Group the rest as "Other".
 - Progress copy ends with the ellipsis character `…`: "Loading sessions…", "Loading turns…".
 - Empty and error copy says what happened and, when useful, what to do: "No sessions match the filters.", "No sessions found. Add extra directories in Settings if your logs live elsewhere.", "Failed to load sessions: {error}".
-- Pairing dialogs open on QR. Manual mode uses the stat value size in bordered, rounded character cells. Both views share a countdown and use danger text on expiry.
+- Pairing dialogs show the code below the QR or above the manual URL, then present approval in place. Manual mode uses the stat value size in bordered, rounded character cells. Both views share a countdown and use danger text on expiry.
 - Dialogs ask one question and label buttons with verbs: "Version {version} is ready. Restart and install the update now?" → Later · Restart and install.
 - Counts read "{matched} of {total} sessions"; footers read "Total ({n} sessions)".
 

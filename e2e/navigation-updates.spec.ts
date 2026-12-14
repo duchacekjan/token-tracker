@@ -493,10 +493,16 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
       if (args.action === "disable") enabled = false;
       if (args.action === "invite") inviting = true;
       if (args.action === "cancel" || (window as any).expire) inviting = false;
+      if (["approve", "decline"].includes(args.action) && args.value === "request-id") {
+        (window as any).decision = args.action;
+        (window as any).scanned = false;
+      }
+      if ((window as any).scanned) inviting = false;
       (window as any).expire = false;
       return enabled ? {
         url: "http://192.168.1.5:8743", fallback: true, devices: {},
         https: false,
+        pending: (window as any).scanned ? { id: "request-id", ip: "192.168.1.6" } : null,
         invite: inviting ? { code: "0AZ1-B2C3", left: 120, qr: '<svg xmlns="http://www.w3.org/2000/svg"/>' } : null,
       } : { https: false, interfaces: [["en0", "192.168.1.5"]] };
     };
@@ -519,7 +525,11 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   const qr = dialog.getByAltText("Display pairing QR code");
   await expect(qr).toBeVisible();
   await expect(dialog.getByRole("timer")).toHaveText("Expires in 2:00");
+  await expect(dialog.getByRole("group")).toHaveText("0AZ1-B2C3");
   await dialog.getByText("Pair manually").click();
+  const codeBox = await dialog.getByRole("group").boundingBox();
+  const addressBox = await dialog.getByRole("textbox").boundingBox();
+  expect(codeBox!.y + codeBox!.height).toBeLessThan(addressBox!.y);
   await expect(qr).toHaveCount(0);
   await expect(dialog.getByRole("group")).toHaveText("0AZ1-B2C3");
   await expect(dialog.locator("strong")).toHaveCount(8);
@@ -535,6 +545,17 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   await expect(qr).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  for (const decision of ["Decline", "Approve"]) {
+    await page.getByRole("button", { name: "Pair a display" }).click();
+    await expect(qr).toBeVisible();
+    await page.evaluate(() => { (window as any).scanned = true; });
+    await expect(dialog.getByRole("status")).toContainText("192.168.1.6");
+    await expect(qr).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: decision }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).decision)).toBe(decision.toLowerCase());
+  }
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await expect(page.getByLabel("LAN address")).toBeVisible();
