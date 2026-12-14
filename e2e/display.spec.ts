@@ -43,6 +43,25 @@ async function display(page: Page, count = 4, paired = true, remaining = true) {
   });
 }
 
+test("clicking outside Settings closes it while inside clicks keep it open", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await display(page, 1);
+  await page.goto("/src/display/index.html");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const box = (await dialog.boundingBox())!;
+  expect(box.x).toBeGreaterThan(0);
+  await page.mouse.click(box.x + 3, box.y + 3);
+  await expect(dialog).toBeVisible();
+  await page.mouse.move(box.x + 3, box.y + 3);
+  await page.mouse.down();
+  await page.mouse.move(1, 1);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(1, 1);
+  await expect(dialog).toBeHidden();
+});
+
 for (const count of [1, 2, 3, 4]) {
   test("display preferences with " + count + " harnesses", async ({ page }) => {
     if (count === 1) await page.addInitScript(() => { localStorage.layout = "Grid"; });
@@ -149,6 +168,20 @@ test("quota cards leave extra viewport height below the content", async ({ page 
 
 test.describe("phone display", () => {
   test.use({ isMobile: true, hasTouch: true });
+
+  test("tapping outside Settings closes it", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await display(page, 1);
+    await page.goto("/src/display/index.html");
+    await page.getByRole("button", { name: "Settings" }).tap();
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    const box = (await dialog.boundingBox())!;
+    expect(box.x).toBeGreaterThan(0);
+    await page.touchscreen.tap(box.x + 3, box.y + 3);
+    await expect(dialog).toBeVisible();
+    await page.touchscreen.tap(1, 1);
+    await expect(dialog).toBeHidden();
+  });
 
   test("mobile connection dot stays beside Settings and reports offline", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
