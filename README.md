@@ -32,7 +32,9 @@ Remote Display serves a read-only web app from the desktop installer. Sharing st
 
 If you previously paired through a local name or the old IP fallback, pair again with the displayed address and update any bookmarks or Home Screen shortcuts. To keep the address stable, reserve the desktop’s IP in the router’s DHCP settings.
 
-The QR and code share one invitation and countdown. Switch views without resetting the timer. After expiration, choose **Regenerate** for a fresh invitation. Cancel or press Escape to invalidate it. It expires after one minute or five failed attempts. The first valid submission consumes both methods. Cancel, regenerate or decline to discard it. Never share the QR, code or invitation link. Verify the requesting IP and timing before approval. **Disconnect** removes this browser's session. **Revoke** on desktop removes a paired device and ends its stream. Turning off **Enable sharing** stops the server while retaining pairings. Token Tracker remembers the switch across restarts and resumes sharing only on a previously trusted network. Reload or relaunch to load updated assets.
+The QR and code share one invitation and countdown. Switch views without resetting the timer. After expiration, choose **Regenerate** for a fresh invitation. Cancel or press Escape to invalidate it. It expires after one minute or five failed attempts. The first valid submission consumes both methods. Cancel, regenerate or decline to discard it. Never share the QR, code or invitation link. Verify the requesting IP and timing before approval. **Disconnect** removes this browser's session. **Revoke** on desktop removes a paired device and ends its stream. Turning off **Enable sharing** stops the server while retaining pairings. Token Tracker remembers the switch across restarts and resumes sharing only on a previously trusted network.
+
+After a desktop update, a paired display automatically reloads on reconnect if the desktop version or bundled web interface changed. A suspended Home Screen app checks when it returns to the foreground. Restarting the same build keeps the page open. Pairing and saved preferences stay intact at the same address. If the page was already open before automatic updates were introduced, close and reopen it once.
 
 ### Moving between networks
 
@@ -71,7 +73,7 @@ For a reproducible test, run `TOKEN_TRACKER_DISPLAY_FIXTURE=1 npm run tauri dev`
 
 - Test QR in Safari, install, relaunch and check authentication. Separately install first, pair by code without Camera, and reopen both Safari and the installed app. Check portrait, landscape, larger text, screen coverage, wake lock and Auto-Lock.
 - Disconnect internet while keeping Wi-Fi active. Test Wi-Fi loss, host sleep, resume, revocation, restart, pairing at a new IP after a DHCP change, an untrusted LAN and a return to a trusted LAN. For HTTPS builds, remove fixture trust afterward.
-- Restart without the fixture flag and repeat pairing for live data. Compare every visible window against the expanded widget for two refreshes, hide the widget, minimize to tray and confirm two further updates. Upgrade the desktop, enable the same origin, relaunch and verify the current assets, saved preferences and pairing.
+- Restart without the fixture flag and repeat pairing for live data. Compare every visible window against the expanded widget for two refreshes, hide the widget, minimize to tray and confirm two further updates. Upgrade the desktop while the display stays open. Verify automatic refresh at the same address, saved preferences and pairing. Repeat with the Home Screen app suspended and then resume it.
 
 `npm run build` builds both frontends. `npm run build:display` regenerates only the standalone bundle under `dist/remote`. Tauri embeds it when compiling Rust. Rebuild the display and restart Tauri after changing standalone assets during development.
 

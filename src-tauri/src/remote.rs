@@ -356,12 +356,27 @@ async fn disconnect(State(s): State<Shared>, h: HeaderMap) -> Result<Code, Code>
     a.save(&s.dir).map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
     Ok(Code::NO_CONTENT)
 }
-async fn snapshot(State(s): State<Shared>, h: HeaderMap) -> Result<Json<Value>, Code> {
+#[cfg(not(display_assets))]
+static FILES: include_dir::Dir = include_dir::Dir::new("", &[]);
+#[cfg(display_assets)]
+static FILES: include_dir::Dir = include_dir::include_dir!("$CARGO_MANIFEST_DIR/../dist/remote");
+
+// Vite's entry HTML references content-hashed scripts and styles. Include the
+// desktop version so an upgrade also refreshes unchanged display assets.
+static DISPLAY_BUILD: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let index = FILES
+        .get_file("index.html")
+        .map(|f| f.contents())
+        .unwrap_or_default();
+    digest([env!("CARGO_PKG_VERSION").as_bytes(), index].concat())
+});
+
+async fn snapshot(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code> {
     if !s.authorized(&key(&s, &h)?) {
         return Err(Code::UNAUTHORIZED);
     }
     let value = s.data.borrow().clone();
-    Ok(Json(value))
+    Ok(([("x-display-build", DISPLAY_BUILD.as_str())], Json(value)).into_response())
 }
 async fn events(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code> {
     let key = key(&s, &h)?;
@@ -387,11 +402,6 @@ async fn events(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code>
         .into_response())
 }
 async fn asset(uri: axum::http::Uri) -> Response {
-    #[cfg(not(display_assets))]
-    static FILES: include_dir::Dir = include_dir::Dir::new("", &[]);
-    #[cfg(display_assets)]
-    static FILES: include_dir::Dir =
-        include_dir::include_dir!("$CARGO_MANIFEST_DIR/../dist/remote");
     let path = match uri.path() {
         "/" => "index.html",
         p => &p[1..],
@@ -400,7 +410,16 @@ async fn asset(uri: axum::http::Uri) -> Response {
         return Code::NOT_FOUND.into_response();
     };
     let kind = match path.rsplit('.').next().unwrap() {
-        "html" => "text/html; charset=utf-8",
+        "html" => {
+            let Some(html) = file.contents_utf8() else {
+                return Code::INTERNAL_SERVER_ERROR.into_response();
+            };
+            let marker = format!(
+                r#"<head><meta name="display-build" content="{}">"#,
+                DISPLAY_BUILD.as_str()
+            );
+            return axum::response::Html(html.replacen("<head>", &marker, 1)).into_response();
+        }
         "css" => "text/css",
         "js" => "text/javascript",
         "png" => "image/png",
@@ -950,6 +969,20 @@ mod tests {
             .unwrap()
             .devices
             .insert(hash.clone(), "device".into());
+        let snapshot = client
+            .get(format!("{url}/snapshot"))
+            .header("cookie", cookie.split(';').next().unwrap())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(snapshot.status(), 200);
+        let build = snapshot.headers()["x-display-build"].to_str().unwrap();
+        assert_eq!(build, DISPLAY_BUILD.as_str());
+        #[cfg(display_assets)]
+        {
+            let html = client.get(&url).send().await.unwrap().text().await.unwrap();
+            assert!(html.contains(&format!(r#"<meta name="display-build" content="{build}">"#)));
+        }
         let mut stream = client
             .get(format!("{url}/events"))
             .header("cookie", cookie.split(';').next().unwrap())

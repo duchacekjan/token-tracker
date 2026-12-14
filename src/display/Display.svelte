@@ -75,6 +75,7 @@
   let retry: number;
   let watchdog: number;
   let generation = 0;
+  const loadedBuild = document.querySelector<HTMLMetaElement>('meta[name="display-build"]')?.content;
   const media = matchMedia("(prefers-color-scheme: dark)");
   let dark = $state(media.matches);
   let theme = $state(localStorage.theme || "System");
@@ -153,6 +154,17 @@
         return;
       }
       if (!response.ok) throw Error();
+      const serverBuild = response.headers.get("x-display-build");
+      if (loadedBuild && serverBuild && loadedBuild !== serverBuild) {
+        // Guard against a stale document being returned repeatedly on reload.
+        if (sessionStorage.displayReload !== serverBuild) {
+          sessionStorage.displayReload = serverBuild;
+          location.reload();
+          return;
+        }
+      } else if (loadedBuild && loadedBuild === serverBuild) {
+        sessionStorage.removeItem("displayReload");
+      }
       const value = await response.json();
       if (id !== generation) return;
       receive(value);

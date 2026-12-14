@@ -262,3 +262,43 @@ test("offline reconnect button retries before the automatic timer", async ({ pag
   await reconnect.click();
   await expect(page.getByRole("button", { name: "Settings" }).locator("svg")).toBeVisible();
 });
+
+test("reconnect reloads only a changed display build and keeps preferences", async ({ page }) => {
+  let build = "original";
+  let loads = 0;
+  let snapshots = 0;
+  await page.route("**/src/display/index.html", async (route) => {
+    loads++;
+    const response = await route.fetch();
+    const html = await response.text();
+    await route.fulfill({
+      response,
+      body: html.replace("<head>", `<head><meta name="display-build" content="${build}">`),
+    });
+  });
+  await page.route("**/snapshot", (route) => {
+    snapshots++;
+    return route.fulfill({
+      headers: { "x-display-build": build },
+      json: { version: 1, remaining: true, rows, updated: new Date().toISOString() },
+    });
+  });
+  await page.addInitScript(() => {
+    (window as any).EventSource = class { close() {} };
+  });
+  await page.goto("/src/display/index.html");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Rings" }).click();
+  await page.getByRole("button", { name: "Close" }).click();
+  const reconnect = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await reconnect();
+  await expect.poll(() => snapshots).toBe(2);
+  expect(loads).toBe(1);
+  build = "updated";
+  await reconnect();
+  await expect.poll(() => loads).toBe(2);
+  await expect(page.locator('meta[name="display-build"]')).toHaveAttribute("content", "updated");
+  await expect(page.locator(".cards.rings")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("displayReload"))).toBeNull();
+  expect(loads).toBe(2);
+});
