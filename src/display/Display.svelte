@@ -26,7 +26,48 @@
   let status = $state("Loading");
   let pairing = $state(false);
   let pending = $state(false);
-  let code = $state("");
+  let characters = $state<string[]>(Array(8).fill(""));
+  const fields: HTMLInputElement[] = [];
+  const code = $derived(characters.every(Boolean)
+    ? characters.slice(0, 4).join("") + "-" + characters.slice(4).join("")
+    : "");
+
+  function focusField(index: number) {
+    const field = fields[Math.max(0, Math.min(7, index))];
+    field.focus();
+    field.select();
+  }
+
+  function replaceCode(text: string) {
+    const raw = text.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 8);
+    characters = Array.from({ length: 8 }, (_, i) => raw[i] ?? "");
+    focusField(raw.length);
+  }
+
+  function removeCharacter(index: number, backward: boolean) {
+    const target = backward && !characters[index] ? Math.max(0, index - 1) : index;
+    characters[target] = "";
+    focusField(index - 1);
+  }
+
+  function enterCharacter(index: number, field: HTMLInputElement, event: Event) {
+    const input = event as InputEvent;
+    if (input.inputType?.startsWith("delete") || !field.value) {
+      removeCharacter(index, input.inputType !== "deleteContentForward");
+      return;
+    }
+    const value = input.data ?? field.value;
+    if (value.length > 1) {
+      replaceCode(value);
+      field.value = characters[index];
+      return;
+    }
+    if (/^[a-zA-Z0-9]$/.test(value)) {
+      characters[index] = value.toUpperCase();
+      focusField(index + 1);
+    }
+    field.value = characters[index];
+  }
   let now = $state(Date.now());
   let dialog: HTMLDialogElement;
   let stream: EventSource | undefined;
@@ -148,7 +189,7 @@
       status = "Invalid, expired or declined. Request a new code and try again.";
     } finally {
       pending = false;
-      code = "";
+      characters = Array(8).fill("");
     }
   }
   async function disconnect() {
@@ -263,20 +304,42 @@
           Open Settings → Remote Display on your computer. For Home Screen use, install first and enter a fresh
           code in the app.
         </p>
-        <label>
-          Pairing code<input
-            type="text"
-            autocapitalize="characters"
-            spellcheck="false"
-            placeholder="AB12-CD34"
-            autocomplete="one-time-code"
-            value={code}
-            oninput={(e) => {
-              const raw = e.currentTarget.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 8);
-              code = e.currentTarget.value = raw.length > 4 ? raw.slice(0, 4) + "-" + raw.slice(4) : raw;
-            }}
-          />
-        </label>
+        <div role="group" aria-labelledby="pairing-label">
+          <div id="pairing-label">Pairing code</div>
+          <div class="pairing-code">
+            {#each characters as char, i}
+              {#if i === 4}<span aria-hidden="true">-</span>{/if}
+              <input
+                bind:this={fields[i]}
+                aria-label={`Character ${i + 1} of 8`}
+                type="text"
+                autocapitalize="characters"
+                spellcheck="false"
+                autocomplete={i === 0 ? "one-time-code" : "off"}
+                value={char}
+                onfocus={(e) => e.currentTarget.select()}
+                onkeydown={(e) => {
+                  if (e.key === "Backspace" || e.key === "Delete") {
+                    e.preventDefault();
+                    removeCharacter(i, e.key === "Backspace");
+                  }
+                }}
+                onbeforeinput={(e) => {
+                  if (e.cancelable && e.inputType.startsWith("delete")) {
+                    e.preventDefault();
+                    removeCharacter(i, e.inputType !== "deleteContentForward");
+                  }
+                }}
+                oninput={(e) => enterCharacter(i, e.currentTarget, e)}
+                onpaste={(e) => {
+                  if (!e.clipboardData) return;
+                  e.preventDefault();
+                  replaceCode(e.clipboardData.getData("text/plain"));
+                }}
+              />
+            {/each}
+          </div>
+        </div>
         <button class="primary" disabled={code.length !== 9}>Pair display</button>
         <small>Or scan the desktop QR code with your camera.</small>
       {/if}
@@ -608,15 +671,28 @@
   }
   form {
     width: min(100%, 29em);
+    grid-template-columns: minmax(0, 1fr);
     margin: auto;
     display: grid;
     gap: 1em;
   }
-  form input {
-    display: block;
-    width: 100%;
-    margin-top: 0.4em;
-    font-size: 1.4em;
+  .pairing-code {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
+  }
+  .pairing-code input {
+    width: var(--nav-button-size);
+    min-width: 0;
+    height: var(--nav-button-size);
+    padding: 0;
+    text-align: center;
+    font-size: var(--stat-value-size);
+    font-weight: bold;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
   }
   dialog {
     width: min(94vw, 36em);
@@ -699,7 +775,7 @@
       font-size: var(--dialog-title-size);
       padding: var(--space-4);
     }
-    form label, form input, .segments button {
+    .segments button {
       min-width: 0;
     }
     dialog {

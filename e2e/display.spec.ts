@@ -82,10 +82,10 @@ for (const count of [1, 2, 3, 4]) {
 test("manual pairing preserves leading zeros and retries", async ({ page }) => {
   await display(page, 1, false);
   await page.goto("/src/display/index.html");
-  await page.getByLabel("Pairing code").fill("11111111");
+  await page.getByRole("textbox").first().fill("11111111");
   await page.getByRole("button", { name: "Pair display" }).click();
   await expect(page.getByRole("status")).toContainText("expired");
-  await page.getByLabel("Pairing code").fill("00az 12b3");
+  await page.getByRole("textbox").first().fill("00az 12b3");
   await page.getByRole("button", { name: "Pair display" }).click();
   await expect(page.locator("article")).toHaveCount(1);
 });
@@ -99,7 +99,7 @@ test("QR fragment clears before pairing", async ({ page }) => {
   });
   await page.goto("/src/display/index.html#secret");
   await expect(page.getByRole("status")).toContainText("Waiting for desktop approval");
-  await expect(page.getByLabel("Pairing code")).toHaveCount(0);
+  await expect(page.getByRole("textbox").first()).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Pair display" })).toHaveCount(0);
   approve();
   await expect(page.locator("article")).toHaveCount(1);
@@ -134,7 +134,27 @@ test.describe("phone display", () => {
           elements => elements.every(el => el.scrollWidth <= el.clientWidth + 1),
         )).toBe(true);
       };
-      await page.getByLabel("Pairing code").fill("00AZ-12B3");
+      const fields = page.getByRole("textbox");
+      await expect(fields).toHaveCount(8);
+      await fields.first().tap();
+      await page.keyboard.type("abc");
+      await expect(fields.nth(3)).toBeFocused();
+      await page.keyboard.press("Backspace");
+      await expect(fields.nth(2)).toBeFocused();
+      await expect(fields.nth(2)).toHaveValue("");
+      await fields.nth(1).tap();
+      await page.keyboard.press("Delete");
+      await expect(fields.first()).toBeFocused();
+      await expect(fields.nth(1)).toHaveValue("");
+      await page.keyboard.type("abcdefgh");
+      await expect(fields.last()).toBeFocused();
+      await fields.nth(5).tap();
+      await fields.nth(5).evaluate(field => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", "00az-12b3");
+        field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      });
+      expect(await fields.evaluateAll(nodes => nodes.map(n => (n as HTMLInputElement).value).join(""))).toBe("00AZ12B3");
       await fits();
       await page.getByRole("button", { name: "Pair display" }).tap();
       await expect(page.locator("article")).toHaveCount(4);

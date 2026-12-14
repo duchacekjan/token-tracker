@@ -1,4 +1,4 @@
-<!-- @dsCard group="Feedback" height=520 subtitle="Update and manual pairing" -->
+<!-- @dsCard group="Feedback" height=760 subtitle="Update, desktop and web pairing" -->
 <!doctype html>
 <html><head><meta charset="utf-8"><style>body{padding:16px}</style></head>
 <body>
@@ -14,12 +14,29 @@
   <p style="text-align:center">Expires in 1:42</p>
   <div class="actions"><button>Cancel</button><button class="primary">Show QR code</button></div>
 </div></div>
+<div class="scrim"><div class="dialog">
+  <h2>Pair display</h2>
+  <div>Pairing code</div>
+  <div id="web-code" style="display:flex;align-items:center;justify-content:center;gap:var(--space-1);margin-block:var(--space-2)"></div>
+  <button class="primary">Pair display</button>
+</div></div>
 <script>
 for (const char of "0AZ1-B2C3") {
   const cell = document.createElement("strong");
   cell.textContent = char;
   if (char !== "-") cell.style.cssText = "display:grid;place-items:center;width:var(--nav-button-size);height:var(--nav-button-size);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);font-size:17px";
   document.querySelector("#pair-code button").before(cell);
+  const row = document.getElementById("web-code");
+  if (char === "-") row.append("-");
+  else {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = 1;
+    input.value = char;
+    input.setAttribute("aria-label", "Character " + (row.children.length + 1));
+    input.style.cssText = cell.style.cssText + ";min-width:0;padding:0;text-align:center;font-weight:bold";
+    row.append(input);
+  }
 }
 </script>
 </body></html>
