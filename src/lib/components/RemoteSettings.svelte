@@ -91,7 +91,7 @@
         </div>
       {:else}
         <div class="preference">
-          <span>Use a QR code or six-digit code</span>
+          <span>Use a QR code or eight-character code</span>
           <button class="primary" disabled={busy} onclick={() => run("invite")}>Pair a display</button>
         </div>
       {/if}

@@ -57,7 +57,17 @@ struct Invite {
 impl Invite {
     fn new() -> Self {
         Self {
-            code: format!("{:06}", OsRng.gen_range(0..1000000)),
+            code: {
+                const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+                let mut code = String::with_capacity(9);
+                for i in 0..8 {
+                    if i == 4 {
+                        code.push('-');
+                    }
+                    code.push(ALPHABET[OsRng.gen_range(0..ALPHABET.len())] as char);
+                }
+                code
+            },
             token: secret(),
             expires: Instant::now() + Duration::from_secs(120),
             attempts: 5,
@@ -648,6 +658,12 @@ mod tests {
         for manual in [true, false] {
             let mut i = Invite::new();
             let (code, qr) = (i.code.clone(), i.token.clone());
+            assert_eq!(code.len(), 9);
+            assert_eq!(&code[4..5], "-");
+            assert!(code.split('-').all(|part| part.len() == 4
+                && part
+                    .bytes()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())));
             assert!(i.accept(if manual { &code } else { &qr }));
             assert!(!i.accept(&code));
             assert!(!i.accept(&qr));

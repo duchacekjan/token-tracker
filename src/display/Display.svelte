@@ -265,15 +265,18 @@
       <label>
         Pairing code<input
           type="text"
-          inputmode="numeric"
+          autocapitalize="characters"
+          spellcheck="false"
+          placeholder="AB12-CD34"
           autocomplete="one-time-code"
           value={code}
           oninput={(e) => {
-            code = e.currentTarget.value = e.currentTarget.value.replace(/[^0-9]/g, "").slice(0, 6);
+            const raw = e.currentTarget.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 8);
+            code = e.currentTarget.value = raw.length > 4 ? raw.slice(0, 4) + "-" + raw.slice(4) : raw;
           }}
         />
       </label>
-      <button class="primary" disabled={pending || code.length !== 6}>Pair display</button>
+      <button class="primary" disabled={pending || code.length !== 9}>Pair display</button>
       <p role="status">{status}</p>
       <small>Or scan the desktop QR code with your camera.</small>
     </form>

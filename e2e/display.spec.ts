@@ -35,7 +35,7 @@ async function display(page: Page, count = 4, paired = true) {
     route.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify(snapshot) + "\n\n" }),
   );
   await page.route("**/pair", async (route) => {
-    paired = ["001234", "secret"].includes(route.request().postDataJSON());
+    paired = ["00AZ-12B3", "secret"].includes(route.request().postDataJSON());
     await route.fulfill({ status: paired ? 200 : 403 });
   });
 }
@@ -82,10 +82,10 @@ for (const count of [1, 2, 3, 4]) {
 test("manual pairing preserves leading zeros and retries", async ({ page }) => {
   await display(page, 1, false);
   await page.goto("/src/display/index.html");
-  await page.getByLabel("Pairing code").fill("111111");
+  await page.getByLabel("Pairing code").fill("11111111");
   await page.getByRole("button", { name: "Pair display" }).click();
   await expect(page.getByRole("status")).toContainText("expired");
-  await page.getByLabel("Pairing code").fill("001 234");
+  await page.getByLabel("Pairing code").fill("00az 12b3");
   await page.getByRole("button", { name: "Pair display" }).click();
   await expect(page.locator("article")).toHaveCount(1);
 });
@@ -124,7 +124,7 @@ test.describe("phone display", () => {
           elements => elements.every(el => el.scrollWidth <= el.clientWidth + 1),
         )).toBe(true);
       };
-      await page.getByLabel("Pairing code").fill("001234");
+      await page.getByLabel("Pairing code").fill("00AZ-12B3");
       await fits();
       await page.getByRole("button", { name: "Pair display" }).tap();
       await expect(page.locator("article")).toHaveCount(4);
