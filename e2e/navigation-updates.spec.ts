@@ -462,3 +462,41 @@ test("restart failure retries relaunch without reinstalling or redownloading", a
   expect(calls.filter(c => c === "plugin:updater|download")).toHaveLength(1);
   expect(calls.filter(c => c === "plugin:updater|install")).toHaveLength(1);
 });
+
+test("sharing switch shows IP fallback and both pairing methods", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const bridge = (window as any).__TAURI_INTERNALS__;
+    const invoke = bridge.invoke;
+    let enabled = false;
+    let inviting = false;
+    bridge.invoke = async (command: string, args: any) => {
+      if (command !== "remote_display") return invoke(command, args);
+      if (args.action === "enable") enabled = args.value === "192.168.1.5" && args.hostname === "mac.local";
+      if (args.action === "disable") enabled = false;
+      if (args.action === "invite") inviting = true;
+      if (args.action === "cancel") inviting = false;
+      return enabled ? {
+        url: "https://192.168.1.5:8443", fallback: true, devices: {},
+        invite: inviting ? { code: "012345", left: 120, qr: '<svg xmlns="http://www.w3.org/2000/svg"/>' } : null,
+      } : { interfaces: [["en0", "192.168.1.5"]] };
+    };
+  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  const toggle = page.getByRole("switch", { name: "Enable sharing" });
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toHaveCSS("width", "36px");
+  await page.getByLabel("Local hostname (optional)").fill("mac.local");
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByText(/Couldn’t resolve/)).toContainText("https://192.168.1.5:8443");
+  await page.getByRole("button", { name: "Pair a display" }).click();
+  await expect(page.getByAltText("Display pairing QR code")).toBeVisible();
+  await expect(page.getByText("012345")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByText("012345")).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByLabel("LAN address")).toBeVisible();
+});

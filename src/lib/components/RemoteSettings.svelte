@@ -16,20 +16,25 @@
   let hostname = $state("");
   let ip = $state("");
   let error = $state("");
-  let busy = false;
+  let active = $state("");
+  const busy = $derived(!!active && active !== "status");
+  let request = 0;
 
   async function run(action: string, value = "") {
-    if (busy && action === "status") return;
-    busy = true;
+    if (busy || (active && action === "status")) return;
+    const current = ++request;
+    active = action;
     if (action !== "status") error = "";
     try {
-      status = await invoke<Status>("remote_display", { action, value, hostname: hostname.trim() });
+      const result = await invoke<Status>("remote_display", { action, value, hostname: hostname.trim() });
+      if (current !== request || !result) return;
+      status = result;
       if (status.interfaces && !status.interfaces.some((i) => i[1] === ip))
         ip = status.interfaces[0]?.[1] ?? "";
     } catch (e) {
-      error = String(e);
+      if (current === request) error = String(e);
     } finally {
-      busy = false;
+      if (current === request) active = "";
     }
   }
   onMount(() => {
@@ -41,9 +46,18 @@
 </script>
 
 <h2 id="settings-display">Remote Display</h2>
-<div class="remote">
+<div class="section preferences">
+  <label class="preference">
+    <span>Enable sharing</span>
+    <input class="switch" type="checkbox" role="switch" checked={!!status?.url}
+      disabled={busy || (!status?.url && !ip)}
+      onchange={(event) => {
+        event.currentTarget.checked = !!status?.url;
+        run(status?.url ? "disable" : "enable", ip);
+      }} />
+  </label>
   {#if status?.url}
-    <div><strong>{status.url}</strong> <button onclick={() => run("disable")}>Disable sharing</button></div>
+    <div class="preference"><span>Display address</span><strong>{status.url}</strong></div>
     {#if status.fallback}
       <p role="status">Couldn’t resolve the local hostname. Sharing at {status.url}. This address uses a separate certificate and pairings.</p>
     {/if}
@@ -60,15 +74,27 @@
       <button onclick={() => run("decline", status?.pending?.id)}>Decline</button>
     {:else}
       {#if status.invite}
-        <img
-          alt="Pair display"
-          width="180"
-          src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(status.invite.qr)}
-        />
-        <strong class="code">{status.invite.code}</strong> · {status.invite.left}s
-        <button onclick={() => run("cancel")}>Cancel</button>
+        <div class="preference">
+          <span>Scan QR code</span>
+          <img alt="Display pairing QR code" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(status.invite.qr)} />
+        </div>
+        <div class="preference">
+          <span>Pair manually<br />Open {status.url} and enter this code.</span>
+          <strong>{status.invite.code}</strong>
+        </div>
+        <div class="preference">
+          <span>Expires in {status.invite.left}s</span>
+          <div>
+            <button disabled={busy} onclick={() => run("cancel")}>Cancel</button>
+            <button disabled={busy} onclick={() => run("invite")}>Regenerate</button>
+          </div>
+        </div>
+      {:else}
+        <div class="preference">
+          <span>Use a QR code or six-digit code</span>
+          <button class="primary" disabled={busy} onclick={() => run("invite")}>Pair a display</button>
+        </div>
       {/if}
-      <button onclick={() => run("invite")}>{status.invite ? "Regenerate" : "Pair a display"}</button>
     {/if}
     {#each Object.entries(status.devices) as [id, label]}
       <p>{label} <button onclick={() => run("revoke", id)}>Revoke</button></p>
@@ -78,37 +104,28 @@
       Share read-only quotas and usage on trusted Wi-Fi. Reserve this address in your router. Sharing stops
       when Token Tracker quits.
     </p>
-    <select aria-label="LAN address" bind:value={ip}>
-      {#each status?.interfaces ?? [] as [name, address]}
-        <option value={address}>{name} · {address}</option>
-      {:else}<option value="">No private address available</option>{/each}
-    </select>
-    <input
-      type="text"
-      aria-label="Optional local hostname"
-      placeholder="Optional computer.local"
-      bind:value={hostname}
-    />
-    <button disabled={!ip} onclick={() => run("enable", ip)}>Enable sharing</button>
+    <label class="preference">
+      <span>LAN address</span>
+      <select disabled={busy} bind:value={ip}>
+        {#each status?.interfaces ?? [] as [name, address]}
+          <option value={address}>{name} · {address}</option>
+        {:else}<option value="">No private address available</option>{/each}
+      </select>
+    </label>
+    <label class="preference">
+      <span>Local hostname (optional)</span>
+      <input type="text" disabled={busy} placeholder="computer.local" bind:value={hostname} />
+    </label>
+    {#if active === "enable"}<p role="status">Starting sharing…</p>{/if}
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
 </div>
 
 <style>
-  .remote {
-    background: var(--surface);
-    padding: 16px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-  }
-  code,
-  img {
-    display: block;
-    overflow-wrap: anywhere;
-    margin: 8px 0;
-  }
-  .code {
-    font: bold 22px monospace;
-    letter-spacing: 3px;
-  }
+  .preference { flex-wrap: wrap; }
+  code { display: block; margin: var(--space-2) 0; }
+  code, strong, span { overflow-wrap: anywhere; }
+  img { max-width: 100%; height: auto; }
+  strong { font-variant-numeric: tabular-nums; }
+  [role="alert"] { color: var(--danger); }
 </style>
