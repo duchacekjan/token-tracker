@@ -463,6 +463,33 @@ impl TrayTarget {
     }
 }
 
+// A regular app's popup can track clicks in an inactive Space even when
+// the status button itself is visible. Use accessory mode only while the
+// menu tracks on a secondary display. The menu bar may already be revealed,
+// so visibleFrame cannot distinguish a fullscreen Space here.
+fn show_secondary_menu(event: &NSEvent, menu: &NSMenu, mtm: MainThreadMarker) -> bool {
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy as Policy};
+    let Some(window) = event.window(mtm) else {
+        return false;
+    };
+    let Some(screen) = window.screen() else {
+        return false;
+    };
+    if screen.frame().origin == CGPoint::new(0.0, 0.0) {
+        return false;
+    }
+    let app = NSApplication::sharedApplication(mtm);
+    let restore = app.activationPolicy() == Policy::Regular;
+    if restore && !app.setActivationPolicy(Policy::Accessory) {
+        return false;
+    }
+    let _ = menu.popUpMenuPositioningItem_atLocation_inView(None, window.frame().origin, None);
+    if restore {
+        app.setActivationPolicy(Policy::Regular);
+    }
+    true
+}
+
 fn on_tray_click(this: &TrayTarget, event: &NSEvent, button: MouseButton) {
     let mtm = MainThreadMarker::from(this);
     let ns_button = this.ivars().status_item.button(mtm).unwrap();
@@ -472,11 +499,12 @@ fn on_tray_click(this: &TrayTarget, event: &NSEvent, button: MouseButton) {
     if (menu_on_right_click && button == MouseButton::Right)
         || (menu_on_left_click && button == MouseButton::Left)
     {
-        // The overlay is an NSView, not the status button. Forward the original
-        // event to its parent button so AppKit tracks the clicked display/Space.
         // Release the borrow before the menu's nested loop can call set_menu.
         let menu = this.ivars().menu.borrow().clone();
         if let Some(menu) = menu.filter(|menu| menu.numberOfItems() > 0) {
+            if show_secondary_menu(event, &menu, mtm) {
+                return;
+            }
             let item = &this.ivars().status_item;
             item.setMenu(Some(&menu));
             if button == MouseButton::Right {
