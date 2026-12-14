@@ -2,7 +2,7 @@ import type { QuotaWindow, Settings } from "./types";
 
 export type WidgetThresholds = NonNullable<Settings["widgetThresholds"]>;
 
-const DEFAULT_THRESHOLDS: WidgetThresholds = { warning: 75, critical: 90, blocked: 100 };
+export const DEFAULT_THRESHOLDS: WidgetThresholds = { warning: 75, critical: 90, blocked: 100 };
 
 export function amount(usedPercent: number, showRemaining: boolean): number {
   const value = Math.max(0, Math.min(100, usedPercent));

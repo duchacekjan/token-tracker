@@ -270,6 +270,16 @@ test("visible display reconnects after desktop restart and shows quota used", as
   await expect(page.locator("footer")).not.toContainText("Quota");
 });
 
+test("quota percentage colours follow the bar state", async ({ page }) => {
+  await display(page, 2, true, false);
+  await page.goto("/src/display/index.html");
+  const labels = page.locator(".meter b");
+  const colors = await labels.evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
+  const text = await page.evaluate(() => getComputedStyle(document.body).color);
+  expect(colors[0]).toBe(text);
+  expect(colors[2]).toBe("rgb(230, 126, 34)");
+});
+
 test("offline reconnect button retries before the automatic timer", async ({ page }) => {
   await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
   await page.clock.pauseAt(new Date("2026-01-01T00:00:01Z"));
