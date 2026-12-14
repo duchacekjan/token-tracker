@@ -76,6 +76,7 @@
   let retry: number;
   let watchdog: number;
   let generation = 0;
+  const shownVersion = document.querySelector<HTMLMetaElement>('meta[name="display-version"]')?.content || version;
   const loadedBuild = document.querySelector<HTMLMetaElement>('meta[name="display-build"]')?.content;
   const media = matchMedia("(prefers-color-scheme: dark)");
   let dark = $state(media.matches);
@@ -473,7 +474,7 @@
       </div>
     {/if}
     <footer>
-      <span class="version">v{version}</span>
+      <span class="version">v{shownVersion}</span>
       <span>Updated {clock(data.updated)}</span>
     </footer>
   {/if}

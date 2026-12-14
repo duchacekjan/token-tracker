@@ -25,6 +25,9 @@ export const getSession = (source: Source, id: string): Promise<SessionDetail> =
 export const getSettings = (): Promise<SettingsView> =>
   inTauri ? invoke<SettingsView>("get_settings") : mockApi.getSettings();
 
+export const getVersionLabel = (): Promise<string | null> =>
+  inTauri ? invoke<string | null>("get_version_label") : Promise.resolve(null);
+
 export const getQuotaWindows = (): Promise<QuotaResult> =>
   inTauri ? invoke<QuotaResult>("get_quota_windows") : Promise.resolve({ windows: [], authRequired: [] });
 

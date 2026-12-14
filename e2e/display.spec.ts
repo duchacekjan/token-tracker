@@ -384,6 +384,23 @@ test("manual reload keeps the page offline and fetches the same build when avail
   await expect(page.getByRole("dialog")).toBeHidden();
 });
 
+test("footer shows the desktop-reported version, including -dev", async ({ page }) => {
+  await display(page);
+  await page.route("**/src/display/index.html", async (route) => {
+    const response = await route.fetch();
+    const html = (await response.text()).replace("<head>", '<head><meta name="display-version" content="9.9.9-dev">');
+    await route.fulfill({ response, body: html });
+  });
+  await page.goto("/src/display/index.html");
+  await expect(page.locator("footer .version")).toHaveText("v9.9.9-dev");
+});
+
+test("footer falls back to the bundled version without the meta tag", async ({ page }) => {
+  await display(page);
+  await page.goto("/src/display/index.html");
+  await expect(page.locator("footer .version")).toHaveText("v" + version);
+});
+
 for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone", { width: 390, height: 844 }]] as const) {
   test("footer shows version left and update time right on " + name, async ({ page }) => {
     await page.addInitScript(() => {

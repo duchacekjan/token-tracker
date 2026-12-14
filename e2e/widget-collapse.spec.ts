@@ -10,6 +10,7 @@ type Cfg = {
   windows?: Win[];
   mode?: "expanded" | "collapsed" | "peek";
   deferDockDrag?: boolean;
+  versionLabel?: string;
 };
 
 const DEFAULT_WINDOWS: Win[] = [
@@ -48,6 +49,7 @@ async function openWidget(page: Page, cfg: Cfg = {}) {
           widgetFollowActiveScreen: true,
         } };
         if (command === "get_quota_windows") return { windows: cfg.windows.map((x: any) => ({ ...x, resetsAt: null })), authRequired: [], antigravityCliAvailable: true };
+        if (command === "get_version_label") return cfg.versionLabel ?? null;
         if (command === "widget_mode") return cfg.mode ?? "expanded";
         if (command === "plugin:window|is_visible") return true;
         if (command === "plugin:event|listen") { w.__listeners[args.event] = args.handler; return args.handler; }
@@ -63,6 +65,11 @@ const calls = (page: Page, cmd: string) =>
 const layoutModes = async (page: Page) => (await calls(page, "widget_layout")).map((a: any) => a.mode);
 const tab = (page: Page) => page.getByTestId("collapsed-tab");
 const segText = (page: Page, harness: string) => page.locator(`[data-testid=collapsed-segment][data-harness=${harness}]`).textContent();
+
+test("version shows the label reported by the desktop", async ({ page }) => {
+  await openWidget(page, { versionLabel: "9.9.9-dev" });
+  await expect(page.locator(".version")).toHaveText("v9.9.9-dev");
+});
 
 test("expanded: pill collapses into tab with one segment per enabled harness", async ({ page }) => {
   await openWidget(page, { harnesses: ["claude", "codex"] });

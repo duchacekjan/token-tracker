@@ -6,7 +6,7 @@
   import CollapsedTab from "./CollapsedTab.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { openDashboard, getQuotaWindows, getSettings, getWidgetMode, refreshQuotaAuth, widgetDockDrag, widgetDockEnd, widgetLayout } from "../api";
+  import { openDashboard, getQuotaWindows, getSettings, getVersionLabel, getWidgetMode, refreshQuotaAuth, widgetDockDrag, widgetDockEnd, widgetLayout } from "../api";
   import { SOURCE_LABEL } from "../sourceLabels";
   import { amount as amountFor, quotaColor as quotaColorFor, quotaTextColor as quotaTextColorFor, selectCollapsedWindow, showClaudeDesktopHint } from "../widgetQuota";
   import type { QuotaWindow, Settings, Source, WidgetMode } from "../types";
@@ -17,6 +17,7 @@
     { id: "gemini", name: SOURCE_LABEL.gemini },
     { id: "antigravity", name: SOURCE_LABEL.antigravity },
   ];
+  let versionLabel = $state(version);
   let windows = $state<QuotaWindow[]>([]);
   let authRequired = $state<Source[]>([]);
   let refreshableAuth = $state<Source[]>([]);
@@ -329,6 +330,7 @@
     document.documentElement.classList.add("widget-host");
     const syncMode = () => getWidgetMode().then((value) => { if (active) { clearHoverTimers(); mode = value; } }).catch(() => {});
     mounted = true;
+    getVersionLabel().then((value) => { if (active && value) versionLabel = value; }).catch(() => {});
     syncMode().finally(() => { if (active) { modeKnown = true; void relayout(); } });
     const root = document.documentElement;
     root.addEventListener("pointerenter", hoverEnter);
@@ -398,7 +400,7 @@
   <div class="host" bind:this={host}>
   <div class="widget" class:peek={mode === "peek"} bind:this={content} data-tauri-drag-region={drag}>
     <div class="widget-header" data-tauri-drag-region={drag}>
-      <span class="version" data-tauri-drag-region={drag}>v{version}</span>
+      <span class="version" data-tauri-drag-region={drag}>v{versionLabel}</span>
       {#if mode === "peek"}
         <button class="drag-handle" type="button" aria-label="Drag widget" title="Drag widget" onpointerdown={onPeekDragStart}>
           {#each Array(14) as _, index (index)}<span aria-hidden="true"></span>{/each}

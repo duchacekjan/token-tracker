@@ -45,6 +45,24 @@ impl AppState {
     }
 }
 
+/// App version for display; debug builds (`tauri dev`, `cargo build`) get a `-dev` suffix.
+pub fn version_label() -> String {
+    version_label_for(env!("CARGO_PKG_VERSION"), cfg!(debug_assertions))
+}
+
+fn version_label_for(version: &str, debug: bool) -> String {
+    if debug {
+        format!("{version}-dev")
+    } else {
+        version.to_string()
+    }
+}
+
+#[tauri::command]
+pub fn get_version_label() -> String {
+    version_label()
+}
+
 #[tauri::command]
 pub fn get_db_warning(state: State<'_, AppState>) -> Option<String> {
     state.db_warning.clone()
@@ -427,6 +445,13 @@ pub async fn relaunch_after_update(app: tauri::AppHandle) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn version_label_marks_debug_builds() {
+        assert_eq!(super::version_label_for("1.2.3", true), "1.2.3-dev");
+        assert_eq!(super::version_label_for("1.2.3", false), "1.2.3");
+        assert_eq!(super::version_label().ends_with("-dev"), cfg!(debug_assertions));
+    }
+
     use super::*;
     use std::sync::Arc;
 

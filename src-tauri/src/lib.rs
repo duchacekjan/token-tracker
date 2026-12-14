@@ -386,6 +386,7 @@ pub fn run() {
             commands::refresh_pricing,
             commands::relaunch_after_update,
             commands::get_db_warning,
+            commands::get_version_label,
             quota::get_quota_windows,
             remote::remote_display,
             quota::refresh_antigravity_quota,

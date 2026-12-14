@@ -151,7 +151,7 @@ Use the same `--config` override with `npm run tauri build --` for a local bundl
 
 When **Keep running app in background** is on, a selected harness (Claude or Codex) appears in the floating widget whenever the app finds its credentials. If its quota is unavailable, the widget shows a **Refresh** button that retries the quota lookup. In Claude Desktop-only mode (see **Claude sign-in**), it shows **Sign in to Claude Desktop** instead.
 
-The expanded widget and its hover view show the app version to the left of the dashboard button. The widget window cannot be resized by dragging its edges; its size follows the content. The version sits in a top band, centred between the top edge and the first harness heading.
+The expanded widget and its hover view show the app version to the left of the dashboard button. Debug builds (`tauri dev`, `cargo build`) append `-dev` (for example `v1.8.1-dev`); release builds show the plain version. The same label appears in the Remote Display footer, which reads it from a `display-version` meta tag the desktop injects into the served page and falls back to the bundled version without it. The widget window cannot be resized by dragging its edges; its size follows the content. The version sits in a top band, centred between the top edge and the first harness heading.
 
 On startup, the widget shows a moving bar or ring segment matching its visualization setting until quota data loads. During refresh, it keeps showing the previous usage values and visuals until new data arrives. The startup loading animation continues even when reduced motion is enabled.
 
