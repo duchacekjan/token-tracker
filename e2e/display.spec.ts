@@ -62,12 +62,20 @@ for (const count of [1, 2, 3, 4]) {
     }
     for (const [width, height] of [
       [768, 1024],
+      [1280, 1600],
+      [390, 1600],
       [1180, 820],
     ]) {
       await page.setViewportSize({ width, height });
       for (const layout of ["Table", "Rings", "Card"]) {
         await page.getByRole("button", { name: layout, exact: true }).click();
         await expect(page.locator(".usage")).toHaveCount(count);
+        if (layout === "Table") {
+          const rowBox = (await page.locator("tbody tr").first().boundingBox())!;
+          const footerBox = (await page.locator("footer").boundingBox())!;
+          expect(rowBox.height).toBeLessThan(height / 4);
+          if (height >= 1000) expect(footerBox.y + footerBox.height).toBeLessThan(height * 0.85);
+        }
         if (layout === "Table")
           expect(
             await page

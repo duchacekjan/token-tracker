@@ -685,8 +685,9 @@
   }
   .scroll {
     overflow: auto;
-    flex: 1;
+    flex: none;
     display: grid;
+    align-items: start;
   }
   table {
     width: 100%;
