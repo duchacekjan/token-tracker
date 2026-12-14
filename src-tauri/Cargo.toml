@@ -21,13 +21,13 @@ tray-icon = { path = "vendor/tray-icon" }
 [dependencies]
 axum = "0.8"
 axum-server = { version = "0.8", features = ["tls-rustls-no-provider"] }
-rustls = {version="0.23", default-features=false, features=["ring","std","tls12"]}
+rustls = {version="0.23", default-features=false, features= ["ring", "std", "tls12"] }
 rcgen = "0.13"
 time = "0.3"
 rand = "0.8"
 sha2 = "0.10"
 netdev = { version = "0.48", default-features = false, features = ["gateway"] }
-qrcode = {version="0.14",default-features=false, features=["svg"]}
+qrcode = {version="0.14",default-features=false, features= ["svg"] }
 async-stream = "0.3"
 include_dir = "0.7"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
