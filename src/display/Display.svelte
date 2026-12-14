@@ -72,6 +72,12 @@
   }
   let now = $state(Date.now());
   let dialog: HTMLDialogElement;
+  let backdropPress = false;
+  function outsideDialog(event: MouseEvent | PointerEvent) {
+    const bounds = dialog.getBoundingClientRect();
+    return event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom;
+  }
   let stream: EventSource | undefined;
   let retry: number;
   let watchdog: number;
@@ -480,7 +486,13 @@
   {/if}
 </div>
 
-<dialog bind:this={dialog} aria-label="Settings">
+<dialog bind:this={dialog} aria-label="Settings"
+  onpointerdown={(event) => { backdropPress = outsideDialog(event); }}
+  onpointercancel={() => { backdropPress = false; }}
+  onclick={(event) => {
+    if (backdropPress && outsideDialog(event)) dialog.close();
+    backdropPress = false;
+  }}>
   <header>
     <h2>Settings</h2>
     <button aria-label="Close" onclick={() => dialog.close()}>×</button>
