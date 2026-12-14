@@ -415,8 +415,9 @@ async fn asset(uri: axum::http::Uri) -> Response {
                 return Code::INTERNAL_SERVER_ERROR.into_response();
             };
             let marker = format!(
-                r#"<head><meta name="display-build" content="{}">"#,
-                DISPLAY_BUILD.as_str()
+                r#"<head><meta name="display-build" content="{}"><meta name="display-version" content="{}">"#,
+                DISPLAY_BUILD.as_str(),
+                crate::commands::version_label()
             );
             return axum::response::Html(html.replacen("<head>", &marker, 1)).into_response();
         }
@@ -982,6 +983,10 @@ mod tests {
         {
             let html = client.get(&url).send().await.unwrap().text().await.unwrap();
             assert!(html.contains(&format!(r#"<meta name="display-build" content="{build}">"#)));
+            assert!(html.contains(&format!(
+                r#"<meta name="display-version" content="{}">"#,
+                crate::commands::version_label()
+            )));
         }
         let mut stream = client
             .get(format!("{url}/events"))

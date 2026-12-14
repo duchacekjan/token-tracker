@@ -13,6 +13,7 @@ import type {
   WidgetMode,
 } from "./types";
 import { mockApi } from "./mock";
+import { version } from "../../package.json";
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -24,6 +25,13 @@ export const getSession = (source: Source, id: string): Promise<SessionDetail> =
 
 export const getSettings = (): Promise<SettingsView> =>
   inTauri ? invoke<SettingsView>("get_settings") : mockApi.getSettings();
+
+export const getVersionLabel = (): Promise<string | null> =>
+  inTauri ? invoke<string | null>("get_version_label") : Promise.resolve(null);
+
+/** Display version: the desktop label (with -dev in debug builds), else the bundled package version. */
+export const resolveVersionLabel = (): Promise<string> =>
+  getVersionLabel().then((value) => value || version).catch(() => version);
 
 export const getQuotaWindows = (): Promise<QuotaResult> =>
   inTauri ? invoke<QuotaResult>("get_quota_windows") : Promise.resolve({ windows: [], authRequired: [] });

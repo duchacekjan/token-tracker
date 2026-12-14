@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1
+
+### Fixed
+
+- Remote Display Table layout sizes rows to their contents instead of stretching to fill the screen.
+
 ## 1.8.0
 
 ### Added

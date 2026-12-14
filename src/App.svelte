@@ -1,7 +1,7 @@
 <script lang="ts">
   import "./app.css";
   import { version } from "../package.json";
-  import { getDbWarning, getSettings, listSessions, relaunchAfterUpdate } from "./lib/api";
+  import { getDbWarning, getSettings, listSessions, relaunchAfterUpdate, resolveVersionLabel } from "./lib/api";
   import type { BillingCycleStarts, SessionFilter, SessionSummary, Settings } from "./lib/types";
   import { applyDashboardRange, applyFilter, defaultFilter } from "./lib/filters";
   import { defaultDateRange, parseDateRange, resolveDateRange, type DateRange } from "./lib/dateRange";
@@ -20,6 +20,7 @@
   const isWidget = new URLSearchParams(window.location.search).get("view") === "widget";
 
   let sessions = $state<SessionSummary[]>([]);
+  let versionLabel = $state(version);
   let loading = $state(true);
   let error = $state<string | null>(null);
   let view = $state<"dashboard" | "data" | "detail" | "settings">("dashboard");
@@ -144,6 +145,7 @@
   }
 
   onMount(() => {
+    if (!isWidget) void resolveVersionLabel().then((value) => (versionLabel = value));
     if (isWidget || !isTauri()) return;
     let disposed = false;
     let unlistenPeriodic: UnlistenFn | undefined;
@@ -262,7 +264,7 @@
   }
 </script>
 
-<svelte:head><title>{isWidget ? "Token Tracker" : `Token Tracker v${version}`}</title></svelte:head>
+<svelte:head><title>{isWidget ? "Token Tracker" : `Token Tracker v${versionLabel}`}</title></svelte:head>
 
 {#if isWidget}
   <Widget />

@@ -33,6 +33,25 @@ test("shows the app version in the window title", async ({ page }) => {
   await expect(page.getByLabel("App version")).toHaveCount(0);
 });
 
+test("window title shows the desktop-reported -dev version label", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    (window as any).__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: "main" } },
+      transformCallback: () => 1,
+      invoke: async (command: string) => {
+        if (command === "get_version_label") return "9.9.9-dev";
+        if (command === "list_sessions") return [];
+        return null;
+      },
+    };
+  });
+  await page.goto("/");
+  await expect(page).toHaveTitle("Token Tracker v9.9.9-dev");
+  await context.close();
+});
+
 test("paginates sessions and adapts to narrow screens", async ({ page }) => {
   const sessions = await page.evaluate(async () => {
     const { mockApi } = await import("../src/lib/mock");

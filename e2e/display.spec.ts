@@ -62,12 +62,20 @@ for (const count of [1, 2, 3, 4]) {
     }
     for (const [width, height] of [
       [768, 1024],
+      [1280, 1600],
+      [390, 1600],
       [1180, 820],
     ]) {
       await page.setViewportSize({ width, height });
       for (const layout of ["Table", "Rings", "Card"]) {
         await page.getByRole("button", { name: layout, exact: true }).click();
         await expect(page.locator(".usage")).toHaveCount(count);
+        if (layout === "Table") {
+          const rowBox = (await page.locator("tbody tr").first().boundingBox())!;
+          const footerBox = (await page.locator("footer").boundingBox())!;
+          expect(rowBox.height).toBeLessThan(height / 4);
+          if (height >= 1000) expect(footerBox.y + footerBox.height).toBeLessThan(height * 0.85);
+        }
         if (layout === "Table")
           expect(
             await page
@@ -374,6 +382,23 @@ test("manual reload keeps the page offline and fetches the same build when avail
   await Promise.all([page.waitForEvent("framenavigated", frame => frame === page.mainFrame()), reload.click()]);
   await expect(page.locator(".cards.rings")).toBeVisible();
   await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+test("footer shows the desktop-reported version, including -dev", async ({ page }) => {
+  await display(page);
+  await page.route("**/src/display/index.html", async (route) => {
+    const response = await route.fetch();
+    const html = (await response.text()).replace("<head>", '<head><meta name="display-version" content="9.9.9-dev">');
+    await route.fulfill({ response, body: html });
+  });
+  await page.goto("/src/display/index.html");
+  await expect(page.locator("footer .version")).toHaveText("v9.9.9-dev");
+});
+
+test("footer falls back to the bundled version without the meta tag", async ({ page }) => {
+  await display(page);
+  await page.goto("/src/display/index.html");
+  await expect(page.locator("footer .version")).toHaveText("v" + version);
 });
 
 for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone", { width: 390, height: 844 }]] as const) {
