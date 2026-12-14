@@ -596,10 +596,11 @@
     border-radius: 0.7em;
   }
   .cards {
-    flex: 1;
+    flex: none;
     display: grid;
+    align-items: start;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1em;
+    gap: var(--space-2);
   }
   .cards.single {
     grid-template-columns: 1fr;
@@ -607,9 +608,8 @@
   article {
     display: flex;
     flex-direction: column;
-    justify-content: space-evenly;
-    gap: 0.85em;
-    padding: 1.1em;
+    gap: var(--space-2);
+    padding: var(--space-3);
   }
   b {
     font-size: 1.25em;
@@ -666,9 +666,6 @@
   .rings {
     grid-template-columns: repeat(auto-fit, minmax(20%, 1fr));
     text-align: center;
-  }
-  .rings article {
-    padding: 0.8em;
   }
   .rings h2 {
     font-size: 1.05em;
@@ -858,18 +855,16 @@
     header, footer {
       flex-wrap: wrap;
     }
-    .display, .cards {
+    .display {
       gap: var(--space-2);
     }
     .cards, .rings {
-      flex: none;
-      align-items: start;
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .cards article {
       width: 100%;
       padding: var(--space-2) var(--space-3);
-      gap: var(--space-2);
+      gap: var(--space-1);
     }
     .cards h2, .cards .meter b {
       font-size: var(--stat-value-size);

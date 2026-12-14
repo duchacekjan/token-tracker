@@ -122,6 +122,18 @@ test("revoked and incompatible streams clear private values", async ({ page }) =
   await expect(page.getByText(/Incompatible version/)).toBeVisible();
 });
 
+test("quota cards leave extra viewport height below the content", async ({ page }) => {
+  await display(page, 1);
+  await page.setViewportSize({ width: 820, height: 768 });
+  await page.goto("/src/display/index.html");
+  const card = page.locator("article");
+  await expect(card).toHaveCSS("row-gap", "8px");
+  const height = (await card.boundingBox())!.height;
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect.poll(async () => (await card.boundingBox())!.height).toBe(height);
+  expect((await page.locator(".cards").boundingBox())!.height).toBe(height);
+});
+
 test.describe("phone display", () => {
   test.use({ isMobile: true, hasTouch: true });
 
@@ -228,6 +240,7 @@ test.describe("phone display", () => {
             })).toBe(1);
           } else {
             const cards = page.locator("article");
+            await expect(cards.first()).toHaveCSS("row-gap", "4px");
             const first = await cards.nth(0).boundingBox();
             const second = await cards.nth(1).boundingBox();
             const meter = cards.first().locator(".meter").first();
