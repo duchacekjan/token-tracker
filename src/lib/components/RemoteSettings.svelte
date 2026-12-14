@@ -1,10 +1,12 @@
 <script lang="ts">
+  import CopyButton from "./CopyButton.svelte";
   import { onMount } from "svelte";
   import { invoke, isTauri } from "@tauri-apps/api/core";
 
   type Status = {
     interfaces?: [string, string, string][];
     url?: string;
+    ip: string;
     fallback?: boolean;
     cert: string;
     fingerprint: string;
@@ -19,6 +21,9 @@
   let active = $state("");
   const busy = $derived(!!active && active !== "status");
   let request = 0;
+  let dialog: HTMLDialogElement;
+  let manual = $state(false);
+  let pairing = $state(false);
 
   async function run(action: string, value = "") {
     if (busy || (active && action === "status")) return;
@@ -29,6 +34,14 @@
       const result = await invoke<Status>("remote_display", { action, value, hostname: hostname.trim() });
       if (current !== request || !result) return;
       status = result;
+      if (!result.url || result.pending || action === "cancel") {
+        pairing = false;
+        dialog.close();
+      } else if (result.invite && !pairing) {
+        manual = false;
+        pairing = true;
+        dialog.showModal();
+      }
       if (status.interfaces && !status.interfaces.some((i) => i[1] === ip))
         ip = status.interfaces[0]?.[1] ?? "";
     } catch (e) {
@@ -57,15 +70,22 @@
       }} />
   </label>
   {#if status?.url}
-    <div class="preference"><span>Display address</span><strong>{status.url}</strong></div>
+    <div class="preference">
+      <div class="inline">
+        <code>{status.fingerprint.slice(0, 2)}****{status.fingerprint.slice(-5)}</code>
+        <CopyButton label="Copy full SHA-256 fingerprint" value={status.fingerprint} />
+      </div>
+      <strong>{status.ip}</strong>
+    </div>
     {#if status.fallback}
       <p role="status">Couldn’t resolve the local hostname. Sharing at {status.url}. This address uses a separate certificate and pairings.</p>
     {/if}
-    <p>
-      Transfer only this public certificate over a trusted channel. Verify its SHA-256 fingerprint before
-      enabling full trust on iPad.
-    </p>
-    <code>{status.cert}</code><code>{status.fingerprint}</code>
+    <details>
+      <summary>Certificate setup</summary>
+      <p>Transfer only the public certificate over a trusted channel. Compare the full SHA-256 fingerprint before enabling trust.</p>
+      <div class="inline">TokenTracker.cer <CopyButton label="Copy certificate path" value={status.cert} /></div>
+      <code>{status.fingerprint}</code>
+    </details>
     {#if status.pending}
       <p>
         Allow the display at {status.pending.ip} to read quotas and usage? Approve only a request you just made.
@@ -73,28 +93,10 @@
       <button onclick={() => run("approve", status?.pending?.id)}>Approve</button>
       <button onclick={() => run("decline", status?.pending?.id)}>Decline</button>
     {:else}
-      {#if status.invite}
-        <div class="preference">
-          <span>Scan QR code</span>
-          <img alt="Display pairing QR code" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(status.invite.qr)} />
-        </div>
-        <div class="preference">
-          <span>Pair manually<br />Open {status.url} and enter this code.</span>
-          <strong>{status.invite.code}</strong>
-        </div>
-        <div class="preference">
-          <span>Expires in {status.invite.left}s</span>
-          <div>
-            <button disabled={busy} onclick={() => run("cancel")}>Cancel</button>
-            <button disabled={busy} onclick={() => run("invite")}>Regenerate</button>
-          </div>
-        </div>
-      {:else}
-        <div class="preference">
-          <span>Use a QR code or eight-character code</span>
-          <button class="primary" disabled={busy} onclick={() => run("invite")}>Pair a display</button>
-        </div>
-      {/if}
+      <div class="preference">
+        <span>Pair with a QR code or manual code</span>
+        <button class="primary" disabled={busy} onclick={() => run("invite")}>Pair a display</button>
+      </div>
     {/if}
     {#each Object.entries(status.devices) as [id, label]}
       <p>{label} <button onclick={() => run("revoke", id)}>Revoke</button></p>
@@ -118,14 +120,68 @@
     </label>
     {#if active === "enable"}<p role="status">Starting sharing…</p>{/if}
   {/if}
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if error && !pairing}<p role="alert">{error}</p>{/if}
 </div>
+
+<dialog class="app-dialog" bind:this={dialog} aria-labelledby="pair-title"
+  oncancel={(event) => { event.preventDefault(); run("cancel"); }}>
+  <h2 id="pair-title">Pair a display</h2>
+  {#if pairing && status?.url}
+    {#if status.invite && status.invite.left > 0}
+      {@const invite = status.invite}
+      <div class="content">
+        {#if manual}
+          <div class="inline address">
+            <input type="text" aria-label="Display address" readonly value={status.url} />
+            <CopyButton label="Copy display address" value={status.url} />
+          </div>
+          <div class="code" role="group" aria-label={invite.code}>
+            {#each invite.code.split("") as char}
+              {#if char === "-"}-{:else}<strong>{char}</strong>{/if}
+            {/each}
+          </div>
+        {:else}
+          <img alt="Display pairing QR code" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(invite.qr)} />
+        {/if}
+        <span role="timer">Expires in {Math.floor(invite.left / 60)}:{String(invite.left % 60).padStart(2, "0")}</span>
+      </div>
+    {:else}
+      <p role="alert">Pairing invitation expired.</p>
+    {/if}
+    {#if error}<p role="alert">{error}</p>{/if}
+    <div class="inline actions">
+      <button disabled={busy} onclick={() => run("cancel")}>Cancel</button>
+      {#if status.invite && status.invite.left > 0}
+        <button class="primary" onclick={() => manual = !manual}>{manual ? "Show QR code" : "Pair manually"}</button>
+      {:else}
+        <button class="primary" disabled={busy} onclick={() => run("invite")}>Regenerate</button>
+      {/if}
+    </div>
+  {/if}
+</dialog>
 
 <style>
   .preference { flex-wrap: wrap; }
-  code { display: block; margin: var(--space-2) 0; }
-  code, strong, span { overflow-wrap: anywhere; }
-  img { max-width: 100%; height: auto; }
-  strong { font-variant-numeric: tabular-nums; }
+  summary { cursor: pointer; color: var(--muted); }
+  details { padding-block: var(--space-2); }
+  details > code { display: block; margin-top: var(--space-2); overflow-wrap: anywhere; }
+  .inline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+  .content { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--space-4); margin-block: var(--space-4); }
+  img { max-width: 100%; max-height: 50vh; object-fit: contain; }
+  .address { width: 100%; }
+  .address input { flex: 1; min-width: 0; }
+  .code { display: flex; gap: var(--space-1); align-items: center; width: 100%; justify-content: center; }
+  .code strong {
+    display: grid;
+    place-items: center;
+    width: var(--nav-button-size);
+    height: var(--nav-button-size);
+    font-size: var(--stat-value-size);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+  }
+  .code, [role="timer"] { font-variant-numeric: tabular-nums; }
+  .actions { justify-content: flex-end; margin-top: var(--space-4); }
   [role="alert"] { color: var(--danger); }
 </style>

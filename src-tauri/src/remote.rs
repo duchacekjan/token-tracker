@@ -614,11 +614,12 @@ pub async fn remote_display(
         json!({
             "code": i.code,
             "qr": qr,
-            "left": i.expires.saturating_duration_since(Instant::now()).as_secs()
+            "left": i.expires.saturating_duration_since(Instant::now()).as_millis().div_ceil(1000)
         })
     });
     Ok(json!({
         "url": url,
+        "ip": s.interface.1,
         "fallback": s.fallback,
         "cert": s.dir.join("TokenTracker.cer"),
         "fingerprint": s.fingerprint,

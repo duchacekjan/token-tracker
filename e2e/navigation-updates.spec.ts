@@ -484,15 +484,20 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
     const invoke = bridge.invoke;
     let enabled = false;
     let inviting = false;
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (value: string) => { (window as any).copied = value; } },
+    });
     bridge.invoke = async (command: string, args: any) => {
       if (command !== "remote_display") return invoke(command, args);
       if (args.action === "enable") enabled = args.value === "192.168.1.5" && args.hostname === "mac.local";
       if (args.action === "disable") enabled = false;
       if (args.action === "invite") inviting = true;
-      if (args.action === "cancel") inviting = false;
+      if (args.action === "cancel" || (window as any).expire) inviting = false;
+      (window as any).expire = false;
       return enabled ? {
         url: "https://192.168.1.5:8443", fallback: true, devices: {},
-        invite: inviting ? { code: "012345", left: 120, qr: '<svg xmlns="http://www.w3.org/2000/svg"/>' } : null,
+        ip: "192.168.1.5", fingerprint: "ef" + "0".repeat(57) + "bb948", cert: "/private/TokenTracker.cer",
+        invite: inviting ? { code: "0AZ1-B2C3", left: 120, qr: '<svg xmlns="http://www.w3.org/2000/svg"/>' } : null,
       } : { interfaces: [["en0", "192.168.1.5"]] };
     };
   });
@@ -506,11 +511,31 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   await toggle.click();
   await expect(toggle).toBeChecked();
   await expect(page.getByText(/Couldn’t resolve/)).toContainText("https://192.168.1.5:8443");
+  await expect(page.getByText("ef****bb948")).toBeVisible();
+  await expect(page.getByText("/private/TokenTracker.cer")).toHaveCount(0);
+  await page.getByRole("button", { name: "Copy full SHA-256 fingerprint" }).click();
+  expect(await page.evaluate(() => (window as any).copied)).toBe("ef" + "0".repeat(57) + "bb948");
   await page.getByRole("button", { name: "Pair a display" }).click();
-  await expect(page.getByAltText("Display pairing QR code")).toBeVisible();
-  await expect(page.getByText("012345")).toBeVisible();
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByText("012345")).toHaveCount(0);
+  const dialog = page.getByRole("dialog", { name: "Pair a display" });
+  const qr = dialog.getByAltText("Display pairing QR code");
+  await expect(qr).toBeVisible();
+  await expect(dialog.getByRole("timer")).toHaveText("Expires in 2:00");
+  await dialog.getByText("Pair manually").click();
+  await expect(qr).toHaveCount(0);
+  await expect(dialog.getByRole("group")).toHaveText("0AZ1-B2C3");
+  await expect(dialog.locator("strong")).toHaveCount(8);
+  await expect(dialog.getByLabel("Display address", { exact: true })).toHaveValue("https://192.168.1.5:8443");
+  await dialog.getByRole("button", { name: "Copy display address" }).click();
+  expect(await page.evaluate(() => (window as any).copied)).toBe("https://192.168.1.5:8443");
+  await page.evaluate(() => { (window as any).expire = true; });
+  await expect(dialog.getByRole("alert")).toContainText("expired");
+  await expect(dialog.getByRole("group")).toHaveCount(0);
+  await dialog.getByText("Regenerate").click();
+  await expect(dialog.getByRole("timer")).toBeVisible();
+  await dialog.getByText("Show QR code").click();
+  await expect(qr).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await expect(page.getByLabel("LAN address")).toBeVisible();

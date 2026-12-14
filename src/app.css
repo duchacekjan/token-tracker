@@ -1,4 +1,7 @@
 :root {
+  --space-1: 4px;
+  --radius-md: 6px;
+  --stat-value-size: 17px;
   --control-height: 32px;
   --space-2: 8px;
   --space-3: 12px;
@@ -468,3 +471,7 @@ dl.kv dd {
 .section-head h2 {
   margin-right: auto;
 }
+
+.app-dialog { width: min(400px, calc(100vw - 32px)); padding: 22px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px #0005; }
+.app-dialog::backdrop { background: #0009; }
+.app-dialog h2 { margin: 0 0 8px; font-size: 16px; }
