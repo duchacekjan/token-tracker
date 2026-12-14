@@ -153,6 +153,7 @@ test.describe("phone display", () => {
     const settings = page.getByRole("button", { name: "Settings" });
     await expect(dot).toHaveText("Connected");
     await expect(page.locator(".display")).toHaveCSS("padding-top", "12px");
+    let connectedGap = 0;
     const checkDot = async (token: string) => {
       await expect(dot).toHaveCSS("width", "8px");
       await expect(dot).toHaveCSS("height", "8px");
@@ -165,6 +166,7 @@ test.describe("phone display", () => {
       const box = (await dot.boundingBox())!;
       const gear = (await settings.boundingBox())!;
       expect(box.x + box.width).toBeLessThan(gear.x);
+      connectedGap = gear.x - box.x - box.width;
       expect(Math.abs(box.y + box.height / 2 - gear.y - gear.height / 2)).toBeLessThan(1);
     };
     await checkDot("--codex");
@@ -189,6 +191,7 @@ test.describe("phone display", () => {
     const button = (await reconnect.boundingBox())!;
     const gear = (await settings.boundingBox())!;
     expect(button.x + button.width).toBeLessThanOrEqual(gear.x);
+    expect(gear.x - button.x - button.width).toBeCloseTo(connectedGap, 1);
     expect(Math.abs(button.y + button.height / 2 - gear.y - gear.height / 2)).toBeLessThan(1);
     await page.setViewportSize({ width: 844, height: 390 });
     await expect(dot).toHaveCSS("width", "0px");

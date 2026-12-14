@@ -875,6 +875,7 @@
       background: var(--warn);
     }
     .connection .compact.offline {
+      position: absolute;
       width: 0;
       height: 0;
       background: transparent;
