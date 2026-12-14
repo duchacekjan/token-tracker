@@ -27,7 +27,23 @@ use tauri::Manager;
 use tokio::sync::{oneshot, watch};
 
 const PORT: u16 = 8743;
-const COOKIE: &str = "__Host-display";
+// Source-only choice. A build serves exactly one transport, with no runtime downgrade.
+const USE_HTTPS: bool = false;
+
+fn scheme(https: bool) -> &'static str {
+    if https {
+        "https"
+    } else {
+        "http"
+    }
+}
+fn cookie_name(https: bool) -> &'static str {
+    if https {
+        "__Host-display"
+    } else {
+        "tt-display-http"
+    }
+}
 fn secret() -> String {
     format!("{:032x}", OsRng.gen::<u128>())
 }
@@ -127,7 +143,7 @@ struct Server {
     dir: PathBuf,
     host: String,
     fallback: bool,
-    fingerprint: String,
+    fingerprint: Option<String>,
     handle: Handle<SocketAddr>,
     access: Mutex<Access>,
     data: watch::Sender<Value>,
@@ -137,6 +153,9 @@ type Shared = Arc<Server>;
 #[derive(Default)]
 pub struct Remote(tokio::sync::Mutex<Option<Shared>>, pub tokio::sync::Notify);
 impl Server {
+    fn url(&self) -> String {
+        format!("{}://{}", scheme(self.fingerprint.is_some()), self.host)
+    }
     fn stop(&self) {
         self.stopped.send_replace(true);
         self.handle.shutdown();
@@ -146,7 +165,7 @@ impl Server {
     }
     fn allows(&self, peer: Ipv4Addr, headers: &HeaderMap, method: &Method) -> bool {
         let (_, ip, mask) = self.interface;
-        let origin = format!("https://{}", self.host);
+        let origin = self.url();
         let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
         (peer & mask) == (ip & mask)
             && peer.is_private()
@@ -180,14 +199,15 @@ async fn guard(
     }
     response
 }
-fn key(headers: &HeaderMap) -> Result<String, Code> {
+fn key(s: &Server, headers: &HeaderMap) -> Result<String, Code> {
+    let prefix = format!("{}=", cookie_name(s.fingerprint.is_some()));
     headers
         .get("cookie")
         .and_then(|h| h.to_str().ok())
         .and_then(|cookies| {
             cookies
                 .split(';')
-                .find_map(|c| c.trim().strip_prefix(&format!("{COOKIE}=")))
+                .find_map(|c| c.trim().strip_prefix(&prefix))
         })
         .map(digest)
         .ok_or(Code::UNAUTHORIZED)
@@ -220,7 +240,13 @@ async fn pair(
         [(
             "set-cookie",
             format!(
-                "{COOKIE}={token}; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict"
+                "{}={token}; Path=/; Max-Age=31536000{}; HttpOnly; SameSite=Strict",
+                cookie_name(s.fingerprint.is_some()),
+                if s.fingerprint.is_some() {
+                    "; Secure"
+                } else {
+                    ""
+                }
             ),
         )],
         "",
@@ -229,19 +255,19 @@ async fn pair(
 }
 async fn disconnect(State(s): State<Shared>, h: HeaderMap) -> Result<Code, Code> {
     let mut a = s.access.lock().unwrap();
-    a.devices.remove(&key(&h)?).ok_or(Code::UNAUTHORIZED)?;
+    a.devices.remove(&key(&s, &h)?).ok_or(Code::UNAUTHORIZED)?;
     a.save(&s.dir).map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
     Ok(Code::NO_CONTENT)
 }
 async fn snapshot(State(s): State<Shared>, h: HeaderMap) -> Result<Json<Value>, Code> {
-    if !s.authorized(&key(&h)?) {
+    if !s.authorized(&key(&s, &h)?) {
         return Err(Code::UNAUTHORIZED);
     }
     let value = s.data.borrow().clone();
     Ok(Json(value))
 }
 async fn events(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code> {
-    let key = key(&h)?;
+    let key = key(&s, &h)?;
     if !s.authorized(&key) {
         return Err(Code::UNAUTHORIZED);
     }
@@ -288,18 +314,49 @@ async fn asset(uri: axum::http::Uri) -> Response {
     ([("content-type", kind)], file.contents()).into_response()
 }
 
-// Discard the CA signing key immediately. Persist only this origin's server key.
-async fn identity(dir: &Path, name: &str) -> anyhow::Result<(RustlsConfig, String)> {
-    use rcgen::{
-        BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
-        KeyUsagePurpose,
-    };
+async fn prepare_transport(
+    dir: &Path,
+    name: &str,
+    https: bool,
+) -> anyhow::Result<(Option<RustlsConfig>, Option<String>)> {
     fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     }
+    if https {
+        let (tls, fingerprint) = identity(dir, name).await?;
+        Ok((Some(tls), Some(fingerprint)))
+    } else {
+        Ok((None, None))
+    }
+}
+
+type ServerTask = std::pin::Pin<Box<dyn std::future::Future<Output = std::io::Result<()>> + Send>>;
+
+fn serve(
+    listener: TcpListener,
+    tls: Option<RustlsConfig>,
+    handle: Handle<SocketAddr>,
+    router: Router,
+) -> std::io::Result<ServerTask> {
+    let service = router.into_make_service_with_connect_info::<SocketAddr>();
+    if let Some(config) = tls {
+        let server = axum_server::from_tcp_rustls(listener, config)?.handle(handle);
+        Ok(Box::pin(server.serve(service)))
+    } else {
+        let server = axum_server::from_tcp(listener)?.handle(handle);
+        Ok(Box::pin(server.serve(service)))
+    }
+}
+
+// Discard the CA signing key immediately. Persist only this origin's server key.
+async fn identity(dir: &Path, name: &str) -> anyhow::Result<(RustlsConfig, String)> {
+    use rcgen::{
+        BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+        KeyUsagePurpose,
+    };
     let file = dir.join("identity.json");
     let (root, cert, key): (Vec<u8>, Vec<u8>, Vec<u8>) =
         if file.exists() && file.metadata()?.modified()?.elapsed()?.as_secs() < 350 * 86400 {
@@ -340,7 +397,7 @@ fn fixture_mode() -> bool {
     cfg!(debug_assertions) && std::env::var("TOKEN_TRACKER_DISPLAY_FIXTURE").as_deref() == Ok("1")
 }
 
-// Exercise the normal TLS, approval, asset and SSE paths without publishing desktop data.
+// Exercise the normal transport, approval, asset and SSE paths without publishing desktop data.
 #[cfg(debug_assertions)]
 async fn stream_fixture(s: Shared) {
     use crate::{
@@ -495,8 +552,12 @@ async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow:
         } else {
             "display"
         })
-        .join(format!("origin-{name}"));
-    let (tls, fingerprint) = identity(&dir, &name).await?;
+        .join(if USE_HTTPS {
+            format!("origin-{name}")
+        } else {
+            format!("http-{name}")
+        });
+    let (tls, fingerprint) = prepare_transport(&dir, &name, USE_HTTPS).await?;
     let listener = TcpListener::bind((ip, PORT))?;
     listener.set_nonblocking(true)?;
     let devices = fs::read(dir.join("devices.json"))
@@ -518,11 +579,9 @@ async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow:
         stopped: watch::channel(false).0,
     });
     let router = routes(&s);
-    let server = axum_server::from_tcp_rustls(listener, tls)?.handle(s.handle.clone());
+    let mut run = serve(listener, tls, s.handle.clone(), router)?;
     let task = s.clone();
     tauri::async_runtime::spawn(async move {
-        let run = server.serve(router.into_make_service_with_connect_info::<SocketAddr>());
-        tokio::pin!(run);
         loop {
             tokio::select! {
                 _=&mut run=>break,
@@ -573,7 +632,7 @@ pub async fn remote_display(
         );
     }
     let Some(s) = slot.as_ref() else {
-        return Ok(json!({"interfaces":interfaces()}));
+        return Ok(json!({"interfaces":interfaces(), "https":USE_HTTPS}));
     };
     let mut a = s.access.lock().unwrap();
     a.expire();
@@ -605,7 +664,7 @@ pub async fn remote_display(
         }
         _ => {}
     }
-    let url = format!("https://{}", s.host);
+    let url = s.url();
     let invitation = a.invite.as_ref().map(|i| {
         let qr = qrcode::QrCode::new(format!("{url}/#{}", i.token))
             .unwrap()
@@ -619,9 +678,9 @@ pub async fn remote_display(
     });
     Ok(json!({
         "url": url,
-        "ip": s.interface.1,
         "fallback": s.fallback,
-        "cert": s.dir.join("TokenTracker.cer"),
+        "https": s.fingerprint.is_some(),
+        "cert": s.fingerprint.as_ref().map(|_| s.dir.join("TokenTracker.cer")),
         "fingerprint": s.fingerprint,
         "invite": invitation,
         "pending": a.pending.as_ref().map(|p|json!({"id":p.id,"ip":p.peer.ip()})),
@@ -684,19 +743,37 @@ mod tests {
 
     #[tokio::test]
     async fn tls_pairing_stream_and_revocation() {
+        pairing_stream_and_revocation(true).await;
+    }
+
+    #[tokio::test]
+    async fn http_pairing_stream_and_revocation() {
+        pairing_stream_and_revocation(false).await;
+    }
+
+    async fn pairing_stream_and_revocation(https: bool) {
         let temp = tempfile::tempdir().unwrap();
         let ip = Ipv4Addr::LOCALHOST;
-        let (_, fingerprint) = identity(temp.path(), "127.0.0.1").await.unwrap();
-        let (tls, again) = identity(temp.path(), "127.0.0.1").await.unwrap();
-        assert_eq!(fingerprint, again);
-        let root = reqwest::Certificate::from_der(
-            &fs::read(temp.path().join("TokenTracker.cer")).unwrap(),
-        )
-        .unwrap();
+        let (tls, fingerprint) = prepare_transport(temp.path(), "127.0.0.1", https)
+            .await
+            .unwrap();
+        let mut client = reqwest::Client::builder().no_proxy();
+        if https {
+            let (_, again) = identity(temp.path(), "127.0.0.1").await.unwrap();
+            assert_eq!(fingerprint.as_ref(), Some(&again));
+            let root = reqwest::Certificate::from_der(
+                &fs::read(temp.path().join("TokenTracker.cer")).unwrap(),
+            )
+            .unwrap();
+            client = client.add_root_certificate(root);
+        } else {
+            assert!(fingerprint.is_none());
+            assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
+        }
         let listener = TcpListener::bind((ip, 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
         let host = listener.local_addr().unwrap().to_string();
-        let url = format!("https://{host}");
+        let url = format!("{}://{host}", scheme(https));
         let peer: SocketAddr = "192.168.10.8:1234".parse().unwrap();
         let invite = Invite::new();
         let code = invite.code.clone();
@@ -723,17 +800,16 @@ mod tests {
         headers.insert("host", host.parse().unwrap());
         assert!(!s.allows("192.168.11.8".parse().unwrap(), &headers, &Method::GET));
         assert!(!s.allows("192.168.10.8".parse().unwrap(), &headers, &Method::POST));
+        headers.insert("x-display", "1".parse().unwrap());
+        headers.insert(
+            "origin",
+            format!("{}://{host}", scheme(!https)).parse().unwrap(),
+        );
+        assert!(!s.allows("192.168.10.8".parse().unwrap(), &headers, &Method::POST));
         let router = routes(&s).layer(axum::Extension(ConnectInfo(peer)));
-        let server = axum_server::from_tcp_rustls(listener, tls)
-            .unwrap()
-            .handle(s.handle.clone());
-        let task = tokio::spawn(server.serve(router.into_make_service()));
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .add_root_certificate(root)
-            .timeout(Duration::from_secs(6))
-            .build()
-            .unwrap();
+        assert_eq!(s.url(), url);
+        let task = tokio::spawn(serve(listener, tls, s.handle.clone(), router).unwrap());
+        let client = client.timeout(Duration::from_secs(6)).build().unwrap();
         #[cfg(display_assets)]
         for path in ["", "display.webmanifest", "icon.png"] {
             let asset = client.get(format!("{url}/{path}")).send().await.unwrap();
@@ -798,7 +874,13 @@ mod tests {
         assert_eq!(responses[0].status(), 200);
         assert_eq!(responses[1].status(), 403);
         let cookie = responses[0].headers()["set-cookie"].to_str().unwrap();
-        assert!(cookie.contains("Secure; HttpOnly; SameSite=Strict"));
+        assert!(cookie.contains("HttpOnly; SameSite=Strict"));
+        assert_eq!(cookie.contains("; Secure;"), https);
+        assert!(cookie.starts_with(if https {
+            "__Host-display="
+        } else {
+            "tt-display-http="
+        }));
         let hash = digest("cookie");
         s.access
             .lock()
@@ -807,7 +889,7 @@ mod tests {
             .insert(hash.clone(), "device".into());
         let mut stream = client
             .get(format!("{url}/events"))
-            .header("cookie", format!("{COOKIE}=cookie"))
+            .header("cookie", cookie.split(';').next().unwrap())
             .send()
             .await
             .unwrap();

@@ -6,10 +6,10 @@
   type Status = {
     interfaces?: [string, string, string][];
     url?: string;
-    ip: string;
     fallback?: boolean;
-    cert: string;
-    fingerprint: string;
+    https: boolean;
+    cert?: string;
+    fingerprint?: string;
     devices: Record<string, string>;
     invite?: { code: string; qr: string; left: number };
     pending?: { ip: string; id: string };
@@ -69,23 +69,31 @@
         run(status?.url ? "disable" : "enable", ip);
       }} />
   </label>
+  {#if status && !status.https}
+    <p class="warning">HTTP sharing is unencrypted. Use only on trusted private Wi-Fi. Network traffic can expose usage and session cookies.</p>
+  {/if}
   {#if status?.url}
     <div class="preference">
+      <span>Display address</span>
       <div class="inline">
-        <code>{status.fingerprint.slice(0, 2)}****{status.fingerprint.slice(-5)}</code>
-        <CopyButton label="Copy full SHA-256 fingerprint" value={status.fingerprint} />
+        <strong>{status.url}</strong>
+        <CopyButton label="Copy display address" value={status.url} />
       </div>
-      <strong>{status.ip}</strong>
     </div>
     {#if status.fallback}
-      <p role="status">Couldn’t resolve the local hostname. Sharing at {status.url}. This address uses a separate certificate and pairings.</p>
+      <p role="status">Couldn’t resolve the local hostname. Sharing at {status.url}. This address has separate pairings.</p>
     {/if}
-    <details>
-      <summary>Certificate setup</summary>
-      <p>Transfer only the public certificate over a trusted channel. Compare the full SHA-256 fingerprint before enabling trust.</p>
-      <div class="inline">TokenTracker.cer <CopyButton label="Copy certificate path" value={status.cert} /></div>
-      <code>{status.fingerprint}</code>
-    </details>
+    {#if status.https && status.cert && status.fingerprint}
+      <details>
+        <summary>Certificate setup</summary>
+        <p>Transfer only the public certificate over a trusted channel. Compare the full SHA-256 fingerprint before enabling trust.</p>
+        <div class="inline">TokenTracker.cer <CopyButton label="Copy certificate path" value={status.cert} /></div>
+        <div class="inline">
+          <code>{status.fingerprint}</code>
+          <CopyButton label="Copy full SHA-256 fingerprint" value={status.fingerprint} />
+        </div>
+      </details>
+    {/if}
     {#if status.pending}
       <p>
         Allow the display at {status.pending.ip} to read quotas and usage? Approve only a request you just made.
@@ -164,7 +172,8 @@
   .preference { flex-wrap: wrap; }
   summary { cursor: pointer; color: var(--muted); }
   details { padding-block: var(--space-2); }
-  details > code { display: block; margin-top: var(--space-2); overflow-wrap: anywhere; }
+  code, strong { overflow-wrap: anywhere; }
+  .warning { color: var(--warn); background: var(--warn-bg); padding: var(--space-2); border-radius: var(--radius-md); }
   .inline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
   .content { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--space-4); margin-block: var(--space-4); }
   img { max-width: 100%; max-height: 50vh; object-fit: contain; }

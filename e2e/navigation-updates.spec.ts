@@ -495,10 +495,10 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
       if (args.action === "cancel" || (window as any).expire) inviting = false;
       (window as any).expire = false;
       return enabled ? {
-        url: "https://192.168.1.5:8443", fallback: true, devices: {},
-        ip: "192.168.1.5", fingerprint: "ef" + "0".repeat(57) + "bb948", cert: "/private/TokenTracker.cer",
+        url: "http://192.168.1.5:8743", fallback: true, devices: {},
+        https: false,
         invite: inviting ? { code: "0AZ1-B2C3", left: 120, qr: '<svg xmlns="http://www.w3.org/2000/svg"/>' } : null,
-      } : { interfaces: [["en0", "192.168.1.5"]] };
+      } : { https: false, interfaces: [["en0", "192.168.1.5"]] };
     };
   });
   await page.getByRole("button", { name: "Settings" }).click();
@@ -510,11 +510,10 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   await page.getByLabel("Local hostname (optional)").fill("mac.local");
   await toggle.click();
   await expect(toggle).toBeChecked();
-  await expect(page.getByText(/Couldn’t resolve/)).toContainText("https://192.168.1.5:8443");
-  await expect(page.getByText("ef****bb948")).toBeVisible();
-  await expect(page.getByText("/private/TokenTracker.cer")).toHaveCount(0);
-  await page.getByRole("button", { name: "Copy full SHA-256 fingerprint" }).click();
-  expect(await page.evaluate(() => (window as any).copied)).toBe("ef" + "0".repeat(57) + "bb948");
+  await expect(page.getByText(/Couldn’t resolve/)).toContainText("http://192.168.1.5:8743");
+  await expect(page.getByText(/HTTP sharing is unencrypted/)).toBeVisible();
+  await expect(page.getByText("Certificate setup")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /fingerprint/i })).toHaveCount(0);
   await page.getByRole("button", { name: "Pair a display" }).click();
   const dialog = page.getByRole("dialog", { name: "Pair a display" });
   const qr = dialog.getByAltText("Display pairing QR code");
@@ -524,9 +523,9 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   await expect(qr).toHaveCount(0);
   await expect(dialog.getByRole("group")).toHaveText("0AZ1-B2C3");
   await expect(dialog.locator("strong")).toHaveCount(8);
-  await expect(dialog.getByLabel("Display address", { exact: true })).toHaveValue("https://192.168.1.5:8443");
+  await expect(dialog.getByLabel("Display address", { exact: true })).toHaveValue("http://192.168.1.5:8743");
   await dialog.getByRole("button", { name: "Copy display address" }).click();
-  expect(await page.evaluate(() => (window as any).copied)).toBe("https://192.168.1.5:8443");
+  expect(await page.evaluate(() => (window as any).copied)).toBe("http://192.168.1.5:8743");
   await page.evaluate(() => { (window as any).expire = true; });
   await expect(dialog.getByRole("alert")).toContainText("expired");
   await expect(dialog.getByRole("group")).toHaveCount(0);
