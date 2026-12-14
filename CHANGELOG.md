@@ -10,6 +10,7 @@
 
 - Align paired-device Revoke buttons to the right.
 - Close Remote Display Settings by clicking or tapping outside the dialog.
+- Open macOS tray menus on secondary fullscreen displays through the status item without changing activation policy during tracking.
 
 ## 1.8.1
 
