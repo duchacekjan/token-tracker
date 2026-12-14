@@ -434,7 +434,7 @@
       </div>
     {/if}
     <footer>
-      <span>Updated {clock(data.updated)} · {data.remaining ? "Quota remaining" : "Quota used"}</span>
+      <span>Updated {clock(data.updated)}</span>
       {#if wakeError}Wake lock unavailable{/if}
       {#if "wakeLock" in navigator}<label>
           Keep awake <input type="checkbox" bind:checked={awake} onchange={() => setTimeout(lock)} />

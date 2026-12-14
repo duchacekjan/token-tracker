@@ -46,7 +46,8 @@ for (const count of [1, 2, 3, 4]) {
     await page.goto("/src/display/index.html");
     await expect(page.locator("article")).toHaveCount(count);
     await expect(page.locator(".meter b").first()).toHaveText("58%");
-    await expect(page.locator("footer")).toContainText("Quota remaining");
+    await expect(page.locator("footer")).toContainText("Updated");
+    await expect(page.locator("footer")).not.toContainText("Quota");
     await page.getByRole("button", { name: "Settings" }).click();
     if (count > 1) await page.getByLabel("Move codex up").click();
     for (const [index, period] of ["Today", "Week", "Month", "Billing"].entries()) {
@@ -199,7 +200,7 @@ test("visible display reconnects after desktop restart and shows quota used", as
   );
   await page.goto("/src/display/index.html");
   await expect(page.locator(".meter b").first()).toHaveText("42%", { timeout: 12000 });
-  await expect(page.locator("footer")).toContainText("Quota used");
+  await expect(page.locator("footer")).not.toContainText("Quota");
 });
 
 test("offline reconnect button retries before the automatic timer", async ({ page }) => {
