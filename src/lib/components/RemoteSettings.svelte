@@ -5,6 +5,7 @@
   type Status = {
     interfaces?: [string, string, string][];
     url?: string;
+    fallback?: boolean;
     cert: string;
     fingerprint: string;
     devices: Record<string, string>;
@@ -43,6 +44,9 @@
 <div class="remote">
   {#if status?.url}
     <div><strong>{status.url}</strong> <button onclick={() => run("disable")}>Disable sharing</button></div>
+    {#if status.fallback}
+      <p role="status">Couldn’t resolve the local hostname. Sharing at {status.url}. This address uses a separate certificate and pairings.</p>
+    {/if}
     <p>
       Transfer only this public certificate over a trusted channel. Verify its SHA-256 fingerprint before
       enabling full trust on iPad.

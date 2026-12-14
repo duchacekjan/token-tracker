@@ -116,6 +116,7 @@ struct Server {
     interface: (String, Ipv4Addr, Ipv4Addr),
     dir: PathBuf,
     host: String,
+    fallback: bool,
     fingerprint: String,
     handle: Handle<SocketAddr>,
     access: Mutex<Access>,
@@ -434,33 +435,44 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
         .active
         .store(false, std::sync::atomic::Ordering::Relaxed);
 }
+async fn sharing_name(
+    ip: Ipv4Addr,
+    hostname: &str,
+    lookup: impl std::future::Future<Output = std::io::Result<impl Iterator<Item = SocketAddr>>>,
+) -> anyhow::Result<(String, bool)> {
+    if hostname.is_empty() {
+        return Ok((ip.to_string(), false));
+    }
+    let name = hostname.to_ascii_lowercase();
+    let label = name.strip_suffix(".local").unwrap_or("");
+    anyhow::ensure!(
+        (1..=63).contains(&label.len())
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-'),
+        "Enter a single host name ending in .local"
+    );
+    match tokio::time::timeout(Duration::from_secs(5), lookup).await {
+        Ok(Ok(mut addresses)) => {
+            anyhow::ensure!(
+                addresses.any(|a| a.ip() == ip),
+                "The local hostname must resolve to the selected interface"
+            );
+            Ok((name, false))
+        }
+        _ => Ok((ip.to_string(), true)),
+    }
+}
+
 async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow::Result<Shared> {
-    let name = if hostname.is_empty() {
-        ip.to_string()
-    } else {
-        let name = hostname.to_ascii_lowercase();
-        let label = name.strip_suffix(".local").unwrap_or("");
-        anyhow::ensure!(
-            (1..=63).contains(&label.len())
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'-'),
-            "Enter a single host name ending in .local"
-        );
-        let mut addresses = tokio::time::timeout(
-            Duration::from_secs(5),
-            tokio::net::lookup_host((name.as_str(), PORT)),
-        )
-        .await??;
-        anyhow::ensure!(
-            addresses.any(|a| a.ip() == ip),
-            "The local hostname must resolve to the selected interface"
-        );
-        drop(addresses);
-        name
-    };
+    let (name, fallback) = sharing_name(
+        ip,
+        &hostname,
+        tokio::net::lookup_host((hostname.as_str(), PORT)),
+    )
+    .await?;
     let interface = interfaces()
         .into_iter()
         .find(|i| i.1 == ip)
@@ -485,6 +497,7 @@ async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow:
         interface,
         dir,
         host: format!("{name}:{PORT}"),
+        fallback,
         fingerprint,
         handle: Handle::new(),
         access: Mutex::new(Access {
@@ -596,6 +609,7 @@ pub async fn remote_display(
     });
     Ok(json!({
         "url": url,
+        "fallback": s.fallback,
         "cert": s.dir.join("TokenTracker.cer"),
         "fingerprint": s.fingerprint,
         "invite": invitation,
@@ -607,6 +621,28 @@ pub async fn remote_display(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn sharing_name_checks_resolved_addresses_and_handles_timeout() {
+        let ip = Ipv4Addr::new(192, 168, 1, 5);
+        let lookup = |addr| std::future::ready(Ok(std::iter::once(SocketAddr::new(addr, PORT))));
+        assert_eq!(
+            sharing_name(ip, "Mac.local", lookup(ip.into()))
+                .await
+                .unwrap(),
+            ("mac.local".to_string(), false)
+        );
+        assert!(
+            sharing_name(ip, "mac.local", lookup(Ipv4Addr::LOCALHOST.into()))
+                .await
+                .is_err()
+        );
+        let pending = std::future::pending::<std::io::Result<std::iter::Empty<SocketAddr>>>();
+        assert_eq!(
+            sharing_name(ip, "mac.local", pending).await.unwrap(),
+            (ip.to_string(), true)
+        );
+    }
+
     #[test]
     fn single_use_both_ways() {
         for manual in [true, false] {
@@ -656,6 +692,7 @@ mod tests {
             ),
             dir: temp.path().into(),
             host: host.clone(),
+            fallback: false,
             fingerprint,
             handle: Handle::new(),
             access: Mutex::new(Access {
