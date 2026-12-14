@@ -8,7 +8,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { openDashboard, getQuotaWindows, getSettings, getWidgetMode, refreshQuotaAuth, widgetDockDrag, widgetDockEnd, widgetLayout } from "../api";
   import { SOURCE_LABEL } from "../sourceLabels";
-  import { amount as amountFor, quotaColor as quotaColorFor, selectCollapsedWindow, showClaudeDesktopHint } from "../widgetQuota";
+  import { amount as amountFor, quotaColor as quotaColorFor, quotaTextColor as quotaTextColorFor, selectCollapsedWindow, showClaudeDesktopHint } from "../widgetQuota";
   import type { QuotaWindow, Settings, Source, WidgetMode } from "../types";
 
   const harnesses: { id: Source; name: string }[] = [
@@ -239,6 +239,9 @@
     return amountFor(used, settings?.widgetShowRemaining ?? false);
   }
 
+  function quotaTextColor(used: number): string {
+    return quotaTextColorFor(used, settings?.widgetThresholds);
+  }
   function quotaColor(used: number): string {
     return quotaColorFor(used, settings?.widgetThresholds);
   }
@@ -458,7 +461,7 @@
                       <div class="window" role="progressbar" aria-label={`${harness.name} ${entry.label} ${settings?.widgetShowRemaining ? "remaining" : "used"}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(value)} aria-busy={updating}>
                         <span class="window-label" title={entry.detail ?? entry.label}>{entry.label}</span>
                         {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
-                        <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
+                        <strong style:color={quotaTextColor(entry.usedPercent)}>{Math.round(value)}%</strong>
                       </div>
                     {/each}
                   </div>
@@ -473,7 +476,7 @@
                     <div class="fill" style:width={`${value}%`} style:background={quotaColor(entry.usedPercent)}></div>
                   </div>
                   {#if resetTime(entry.resetsAt)}<span class="reset" title={`Resets ${new Date(entry.resetsAt!).toLocaleString()}`}>{resetTime(entry.resetsAt)}</span>{/if}
-                  <strong style:color={entry.usedPercent >= (settings?.widgetThresholds?.warning ?? 75) ? quotaColor(entry.usedPercent) : "var(--text)"}>{Math.round(value)}%</strong>
+                  <strong style:color={quotaTextColor(entry.usedPercent)}>{Math.round(value)}%</strong>
                 </div>
               {/each}
             {/if}

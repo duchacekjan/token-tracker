@@ -27,27 +27,40 @@ use tauri::Manager;
 use tokio::sync::{oneshot, watch};
 
 const PORT: u16 = 8743;
-const COOKIE: &str = "__Host-display";
+// Source-only choice. A build serves exactly one transport, with no runtime downgrade.
+const USE_HTTPS: bool = false;
+
+fn scheme(https: bool) -> &'static str {
+    if https {
+        "https"
+    } else {
+        "http"
+    }
+}
+fn cookie_name(https: bool) -> &'static str {
+    if https {
+        "__Host-display"
+    } else {
+        "tt-display-http"
+    }
+}
 fn secret() -> String {
     format!("{:032x}", OsRng.gen::<u128>())
 }
 fn digest(data: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(data))
 }
-fn interfaces() -> Vec<(String, Ipv4Addr, Ipv4Addr)> {
-    if_addrs::get_if_addrs()
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|i| match i.addr {
-            if_addrs::IfAddr::V4(a)
-                if a.ip.is_private() && a.netmask.to_bits().count_ones() >= 8 =>
-            {
-                Some((i.name, a.ip, a.netmask))
-            }
-            _ => None,
-        })
-        .collect()
+mod network;
+use network::{Lan, Preferences};
+
+fn display_dir(app: &tauri::AppHandle) -> anyhow::Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join(if fixture_mode() {
+        "display-fixture"
+    } else {
+        "display"
+    }))
 }
+
 struct Invite {
     code: String,
     token: String,
@@ -57,9 +70,19 @@ struct Invite {
 impl Invite {
     fn new() -> Self {
         Self {
-            code: format!("{:06}", OsRng.gen_range(0..1000000)),
+            code: {
+                const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+                let mut code = String::with_capacity(9);
+                for i in 0..8 {
+                    if i == 4 {
+                        code.push('-');
+                    }
+                    code.push(ALPHABET[OsRng.gen_range(0..ALPHABET.len())] as char);
+                }
+                code
+            },
             token: secret(),
-            expires: Instant::now() + Duration::from_secs(120),
+            expires: Instant::now() + Duration::from_secs(60),
             attempts: 5,
         }
     }
@@ -116,7 +139,8 @@ struct Server {
     interface: (String, Ipv4Addr, Ipv4Addr),
     dir: PathBuf,
     host: String,
-    fingerprint: String,
+    verified: Mutex<std::time::SystemTime>,
+    fingerprint: Option<String>,
     handle: Handle<SocketAddr>,
     access: Mutex<Access>,
     data: watch::Sender<Value>,
@@ -124,22 +148,125 @@ struct Server {
 }
 type Shared = Arc<Server>;
 #[derive(Default)]
-pub struct Remote(tokio::sync::Mutex<Option<Shared>>, pub tokio::sync::Notify);
+pub struct Remote(tokio::sync::Mutex<Session>, pub tokio::sync::Notify);
+
+struct Running {
+    lan: Lan,
+    server: Shared,
+}
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.server.stop();
+    }
+}
+
+#[derive(Default)]
+struct Session {
+    preferences: Preferences,
+    running: Option<Running>,
+    error: Option<String>,
+    lans: Vec<Lan>,
+}
+
+impl Session {
+    async fn reconcile(&mut self, app: &tauri::AppHandle) -> anyhow::Result<()> {
+        self.lans = network::available().await;
+        if let Some(active) = &self.running {
+            if self.lans.contains(&active.lan) && !*active.server.stopped.borrow() {
+                *active.server.verified.lock().unwrap() = std::time::SystemTime::now();
+                return Ok(());
+            }
+            self.running = None;
+            self.preferences.preferred.clear();
+        }
+        let Some(lan) = network::select(
+            &self.lans,
+            &self.preferences.trusted,
+            &self.preferences.preferred,
+        )
+        .cloned() else {
+            return Ok(());
+        };
+        let server = start(app.clone(), &lan).await?;
+        self.running = Some(Running { lan, server });
+        Ok(())
+    }
+
+    async fn refresh(&mut self, app: &tauri::AppHandle) {
+        if let Err(e) = self.reconcile(app).await {
+            self.running = None;
+            self.error = Some(e.to_string());
+        }
+    }
+}
+
+pub fn initialize(app: &tauri::AppHandle) {
+    // A missing or unreadable configuration must never start a listener.
+    let preferences = display_dir(app)
+        .and_then(|dir| Preferences::load(&dir))
+        .unwrap_or_default();
+    app.manage(Remote(
+        tokio::sync::Mutex::new(Session {
+            preferences,
+            ..Default::default()
+        }),
+        Default::default(),
+    ));
+    tauri::async_runtime::spawn(monitor(app.clone()));
+}
+
+async fn monitor(app: tauri::AppHandle) {
+    let remote = app.state::<Remote>();
+    let mut timer = tokio::time::interval(Duration::from_secs(2));
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        timer.tick().await;
+        let mut session = remote.0.lock().await;
+        if session.preferences.enabled {
+            if session.error.is_some() {
+                let current = network::available().await;
+                if session.lans == current {
+                    continue;
+                }
+                session.error = None;
+            }
+            session.refresh(&app).await;
+        }
+    }
+}
+
 impl Server {
+    fn url(&self) -> String {
+        format!("{}://{}", scheme(self.fingerprint.is_some()), self.host)
+    }
     fn stop(&self) {
         self.stopped.send_replace(true);
         self.handle.shutdown();
     }
+    fn verified(&self) -> bool {
+        !*self.stopped.borrow()
+            && self
+                .verified
+                .lock()
+                .unwrap()
+                .elapsed()
+                .is_ok_and(|age| age < Duration::from_secs(5))
+    }
     fn authorized(&self, key: &str) -> bool {
-        self.access.lock().unwrap().devices.contains_key(key)
+        self.verified() && self.access.lock().unwrap().devices.contains_key(key)
     }
     fn allows(&self, peer: Ipv4Addr, headers: &HeaderMap, method: &Method) -> bool {
         let (_, ip, mask) = self.interface;
-        let origin = format!("https://{}", self.host);
         let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
+        let Some(host) = header("host") else {
+            return false;
+        };
+        if host != self.host {
+            return false;
+        }
+        let origin = format!("{}://{host}", scheme(self.fingerprint.is_some()));
         (peer & mask) == (ip & mask)
             && peer.is_private()
-            && header("host") == Some(&self.host)
             && (header("origin") == Some(&origin)
                 || (!headers.contains_key("origin") && method == Method::GET))
             && (method == Method::GET || header("x-display") == Some("1"))
@@ -155,7 +282,7 @@ async fn guard(
     let SocketAddr::V4(peer) = addr else {
         return Code::FORBIDDEN.into_response();
     };
-    if !s.allows(*peer.ip(), req.headers(), req.method()) || *s.stopped.borrow() {
+    if !s.allows(*peer.ip(), req.headers(), req.method()) || !s.verified() {
         return Code::FORBIDDEN.into_response();
     }
     let mut response = next.run(req).await;
@@ -169,14 +296,15 @@ async fn guard(
     }
     response
 }
-fn key(headers: &HeaderMap) -> Result<String, Code> {
+fn key(s: &Server, headers: &HeaderMap) -> Result<String, Code> {
+    let prefix = format!("{}=", cookie_name(s.fingerprint.is_some()));
     headers
         .get("cookie")
         .and_then(|h| h.to_str().ok())
         .and_then(|cookies| {
             cookies
                 .split(';')
-                .find_map(|c| c.trim().strip_prefix(&format!("{COOKIE}=")))
+                .find_map(|c| c.trim().strip_prefix(&prefix))
         })
         .map(digest)
         .ok_or(Code::UNAUTHORIZED)
@@ -209,7 +337,13 @@ async fn pair(
         [(
             "set-cookie",
             format!(
-                "{COOKIE}={token}; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict"
+                "{}={token}; Path=/; Max-Age=31536000{}; HttpOnly; SameSite=Strict",
+                cookie_name(s.fingerprint.is_some()),
+                if s.fingerprint.is_some() {
+                    "; Secure"
+                } else {
+                    ""
+                }
             ),
         )],
         "",
@@ -218,19 +352,34 @@ async fn pair(
 }
 async fn disconnect(State(s): State<Shared>, h: HeaderMap) -> Result<Code, Code> {
     let mut a = s.access.lock().unwrap();
-    a.devices.remove(&key(&h)?).ok_or(Code::UNAUTHORIZED)?;
+    a.devices.remove(&key(&s, &h)?).ok_or(Code::UNAUTHORIZED)?;
     a.save(&s.dir).map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
     Ok(Code::NO_CONTENT)
 }
-async fn snapshot(State(s): State<Shared>, h: HeaderMap) -> Result<Json<Value>, Code> {
-    if !s.authorized(&key(&h)?) {
+#[cfg(not(display_assets))]
+static FILES: include_dir::Dir = include_dir::Dir::new("", &[]);
+#[cfg(display_assets)]
+static FILES: include_dir::Dir = include_dir::include_dir!("$CARGO_MANIFEST_DIR/../dist/remote");
+
+// Vite's entry HTML references content-hashed scripts and styles. Include the
+// desktop version so an upgrade also refreshes unchanged display assets.
+static DISPLAY_BUILD: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let index = FILES
+        .get_file("index.html")
+        .map(|f| f.contents())
+        .unwrap_or_default();
+    digest([env!("CARGO_PKG_VERSION").as_bytes(), index].concat())
+});
+
+async fn snapshot(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code> {
+    if !s.authorized(&key(&s, &h)?) {
         return Err(Code::UNAUTHORIZED);
     }
     let value = s.data.borrow().clone();
-    Ok(Json(value))
+    Ok(([("x-display-build", DISPLAY_BUILD.as_str())], Json(value)).into_response())
 }
 async fn events(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code> {
-    let key = key(&h)?;
+    let key = key(&s, &h)?;
     if !s.authorized(&key) {
         return Err(Code::UNAUTHORIZED);
     }
@@ -253,11 +402,6 @@ async fn events(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code>
         .into_response())
 }
 async fn asset(uri: axum::http::Uri) -> Response {
-    #[cfg(not(display_assets))]
-    static FILES: include_dir::Dir = include_dir::Dir::new("", &[]);
-    #[cfg(display_assets)]
-    static FILES: include_dir::Dir =
-        include_dir::include_dir!("$CARGO_MANIFEST_DIR/../dist/remote");
     let path = match uri.path() {
         "/" => "index.html",
         p => &p[1..],
@@ -266,7 +410,16 @@ async fn asset(uri: axum::http::Uri) -> Response {
         return Code::NOT_FOUND.into_response();
     };
     let kind = match path.rsplit('.').next().unwrap() {
-        "html" => "text/html; charset=utf-8",
+        "html" => {
+            let Some(html) = file.contents_utf8() else {
+                return Code::INTERNAL_SERVER_ERROR.into_response();
+            };
+            let marker = format!(
+                r#"<head><meta name="display-build" content="{}">"#,
+                DISPLAY_BUILD.as_str()
+            );
+            return axum::response::Html(html.replacen("<head>", &marker, 1)).into_response();
+        }
         "css" => "text/css",
         "js" => "text/javascript",
         "png" => "image/png",
@@ -277,18 +430,49 @@ async fn asset(uri: axum::http::Uri) -> Response {
     ([("content-type", kind)], file.contents()).into_response()
 }
 
-// Discard the CA signing key immediately. Persist only this origin's server key.
-async fn identity(dir: &Path, name: &str) -> anyhow::Result<(RustlsConfig, String)> {
-    use rcgen::{
-        BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
-        KeyUsagePurpose,
-    };
+async fn prepare_transport(
+    dir: &Path,
+    name: &str,
+    https: bool,
+) -> anyhow::Result<(Option<RustlsConfig>, Option<String>)> {
     fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     }
+    if https {
+        let (tls, fingerprint) = identity(dir, name).await?;
+        Ok((Some(tls), Some(fingerprint)))
+    } else {
+        Ok((None, None))
+    }
+}
+
+type ServerTask = std::pin::Pin<Box<dyn std::future::Future<Output = std::io::Result<()>> + Send>>;
+
+fn serve(
+    listener: TcpListener,
+    tls: Option<RustlsConfig>,
+    handle: Handle<SocketAddr>,
+    router: Router,
+) -> std::io::Result<ServerTask> {
+    let service = router.into_make_service_with_connect_info::<SocketAddr>();
+    if let Some(config) = tls {
+        let server = axum_server::from_tcp_rustls(listener, config)?.handle(handle);
+        Ok(Box::pin(server.serve(service)))
+    } else {
+        let server = axum_server::from_tcp(listener)?.handle(handle);
+        Ok(Box::pin(server.serve(service)))
+    }
+}
+
+// Discard the CA signing key immediately. Persist only this origin's server key.
+async fn identity(dir: &Path, name: &str) -> anyhow::Result<(RustlsConfig, String)> {
+    use rcgen::{
+        BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+        KeyUsagePurpose,
+    };
     let file = dir.join("identity.json");
     let (root, cert, key): (Vec<u8>, Vec<u8>, Vec<u8>) =
         if file.exists() && file.metadata()?.modified()?.elapsed()?.as_secs() < 350 * 86400 {
@@ -329,7 +513,7 @@ fn fixture_mode() -> bool {
     cfg!(debug_assertions) && std::env::var("TOKEN_TRACKER_DISPLAY_FIXTURE").as_deref() == Ok("1")
 }
 
-// Exercise the normal TLS, approval, asset and SSE paths without publishing desktop data.
+// Exercise the normal transport, approval, asset and SSE paths without publishing desktop data.
 #[cfg(debug_assertions)]
 async fn stream_fixture(s: Shared) {
     use crate::{
@@ -434,47 +618,16 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
         .active
         .store(false, std::sync::atomic::Ordering::Relaxed);
 }
-async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow::Result<Shared> {
-    let name = if hostname.is_empty() {
-        ip.to_string()
+async fn start(app: tauri::AppHandle, lan: &Lan) -> anyhow::Result<Shared> {
+    let ip = lan.ip;
+    let name = ip.to_string();
+    let interface = (lan.interface.clone(), ip, lan.mask);
+    let dir = display_dir(&app)?.join(if USE_HTTPS {
+        format!("origin-{name}")
     } else {
-        let name = hostname.to_ascii_lowercase();
-        let label = name.strip_suffix(".local").unwrap_or("");
-        anyhow::ensure!(
-            (1..=63).contains(&label.len())
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'-'),
-            "Enter a single host name ending in .local"
-        );
-        let mut addresses = tokio::time::timeout(
-            Duration::from_secs(5),
-            tokio::net::lookup_host((name.as_str(), PORT)),
-        )
-        .await??;
-        anyhow::ensure!(
-            addresses.any(|a| a.ip() == ip),
-            "The local hostname must resolve to the selected interface"
-        );
-        drop(addresses);
-        name
-    };
-    let interface = interfaces()
-        .into_iter()
-        .find(|i| i.1 == ip)
-        .ok_or_else(|| anyhow::anyhow!("Select a private LAN address"))?;
-    let dir = app
-        .path()
-        .app_config_dir()?
-        .join(if fixture_mode() {
-            "display-fixture"
-        } else {
-            "display"
-        })
-        .join(format!("origin-{name}"));
-    let (tls, fingerprint) = identity(&dir, &name).await?;
+        format!("http-{name}")
+    });
+    let (tls, fingerprint) = prepare_transport(&dir, &name, USE_HTTPS).await?;
     let listener = TcpListener::bind((ip, PORT))?;
     listener.set_nonblocking(true)?;
     let devices = fs::read(dir.join("devices.json"))
@@ -485,6 +638,7 @@ async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow:
         interface,
         dir,
         host: format!("{name}:{PORT}"),
+        verified: Mutex::new(std::time::SystemTime::now()),
         fingerprint,
         handle: Handle::new(),
         access: Mutex::new(Access {
@@ -495,17 +649,10 @@ async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow:
         stopped: watch::channel(false).0,
     });
     let router = routes(&s);
-    let server = axum_server::from_tcp_rustls(listener, tls)?.handle(s.handle.clone());
+    let run = serve(listener, tls, s.handle.clone(), router)?;
     let task = s.clone();
     tauri::async_runtime::spawn(async move {
-        let run = server.serve(router.into_make_service_with_connect_info::<SocketAddr>());
-        tokio::pin!(run);
-        loop {
-            tokio::select! {
-                _=&mut run=>break,
-                _=tokio::time::sleep(Duration::from_secs(2))=>if !interfaces().contains(&task.interface){break}
-            }
-        }
+        let _ = run.await;
         task.stop();
     });
     tauri::async_runtime::spawn(refresh(s.clone(), app));
@@ -530,28 +677,50 @@ pub async fn remote_display(
     state: tauri::State<'_, Remote>,
     action: String,
     value: String,
-    hostname: Option<String>,
 ) -> Result<Value, String> {
-    let mut slot = state.0.lock().await;
-    if slot.as_ref().is_some_and(|s| *s.stopped.borrow()) || action == "disable" {
-        if let Some(s) = slot.take() {
-            s.stop()
+    let mut session = state.0.lock().await;
+    let dir = display_dir(&app).map_err(|e| e.to_string())?;
+    if action == "disable" || action == "forget" {
+        session.running = None;
+        session.error = None;
+        session.preferences.enabled = false;
+        if action == "forget" {
+            session.preferences.trusted.clear();
+            session.preferences.preferred.clear();
         }
+        session.preferences.save(&dir).map_err(|e| e.to_string())?;
     }
-    if action == "enable" && slot.is_none() {
-        *slot = Some(
-            start(
-                app,
-                value.parse().map_err(|_| "Invalid address")?,
-                hostname.unwrap_or_default(),
-            )
-            .await
-            .map_err(|e| e.to_string())?,
-        );
+    if !session.preferences.enabled {
+        let mut prefs = Preferences::load(&dir).map_err(|e| e.to_string())?;
+        if action == "enable" {
+            prefs.enabled = true;
+            prefs.preferred = value.clone();
+            prefs.save(&dir).map_err(|e| e.to_string())?;
+            session.preferences = prefs;
+            session.refresh(&app).await;
+        } else {
+            session.lans = network::available().await;
+        }
+    } else if action == "trust" && session.running.is_none() {
+        let lans = network::available().await;
+        if !lans.iter().any(|lan| lan.id == value) {
+            return Err("Network changed. Check the current network and try again.".into());
+        }
+        let mut prefs = Preferences::load(&dir).map_err(|e| e.to_string())?;
+        prefs.trusted.insert(value.clone());
+        prefs.preferred = value.clone();
+        prefs.save(&dir).map_err(|e| e.to_string())?;
+        session.preferences = prefs;
+        session.error = None;
+        session.refresh(&app).await;
     }
-    let Some(s) = slot.as_ref() else {
-        return Ok(json!({"interfaces":interfaces()}));
+    let Some(active) = &session.running else {
+        return Ok(json!({
+            "interfaces":session.lans, "https":USE_HTTPS, "enabled":session.preferences.enabled,
+            "trusted":session.preferences.trusted, "networkError":session.error,
+        }));
     };
+    let s = &active.server;
     let mut a = s.access.lock().unwrap();
     a.expire();
     match action.as_str() {
@@ -582,7 +751,7 @@ pub async fn remote_display(
         }
         _ => {}
     }
-    let url = format!("https://{}", s.host);
+    let url = s.url();
     let invitation = a.invite.as_ref().map(|i| {
         let qr = qrcode::QrCode::new(format!("{url}/#{}", i.token))
             .unwrap()
@@ -591,12 +760,15 @@ pub async fn remote_display(
         json!({
             "code": i.code,
             "qr": qr,
-            "left": i.expires.saturating_duration_since(Instant::now()).as_secs()
+            "left": i.expires.saturating_duration_since(Instant::now()).as_millis().div_ceil(1000)
         })
     });
     Ok(json!({
         "url": url,
-        "cert": s.dir.join("TokenTracker.cer"),
+        "enabled": true,
+        "trusted": session.preferences.trusted,
+        "https": s.fingerprint.is_some(),
+        "cert": s.fingerprint.as_ref().map(|_| s.dir.join("TokenTracker.cer")),
         "fingerprint": s.fingerprint,
         "invite": invitation,
         "pending": a.pending.as_ref().map(|p|json!({"id":p.id,"ip":p.peer.ip()})),
@@ -612,6 +784,12 @@ mod tests {
         for manual in [true, false] {
             let mut i = Invite::new();
             let (code, qr) = (i.code.clone(), i.token.clone());
+            assert_eq!(code.len(), 9);
+            assert_eq!(&code[4..5], "-");
+            assert!(code.split('-').all(|part| part.len() == 4
+                && part
+                    .bytes()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())));
             assert!(i.accept(if manual { &code } else { &qr }));
             assert!(!i.accept(&code));
             assert!(!i.accept(&qr));
@@ -619,7 +797,10 @@ mod tests {
     }
     #[test]
     fn attempt_and_time_limits() {
+        let start = Instant::now();
         let mut i = Invite::new();
+        assert!(i.expires >= start + Duration::from_secs(60));
+        assert!(i.expires <= Instant::now() + Duration::from_secs(60));
         for _ in 0..5 {
             assert!(!i.accept("bad"))
         }
@@ -631,19 +812,37 @@ mod tests {
 
     #[tokio::test]
     async fn tls_pairing_stream_and_revocation() {
+        pairing_stream_and_revocation(true).await;
+    }
+
+    #[tokio::test]
+    async fn http_pairing_stream_and_revocation() {
+        pairing_stream_and_revocation(false).await;
+    }
+
+    async fn pairing_stream_and_revocation(https: bool) {
         let temp = tempfile::tempdir().unwrap();
         let ip = Ipv4Addr::LOCALHOST;
-        let (_, fingerprint) = identity(temp.path(), "127.0.0.1").await.unwrap();
-        let (tls, again) = identity(temp.path(), "127.0.0.1").await.unwrap();
-        assert_eq!(fingerprint, again);
-        let root = reqwest::Certificate::from_der(
-            &fs::read(temp.path().join("TokenTracker.cer")).unwrap(),
-        )
-        .unwrap();
+        let (tls, fingerprint) = prepare_transport(temp.path(), "127.0.0.1", https)
+            .await
+            .unwrap();
+        let mut client = reqwest::Client::builder().no_proxy();
+        if https {
+            let (_, again) = identity(temp.path(), "127.0.0.1").await.unwrap();
+            assert_eq!(fingerprint.as_ref(), Some(&again));
+            let root = reqwest::Certificate::from_der(
+                &fs::read(temp.path().join("TokenTracker.cer")).unwrap(),
+            )
+            .unwrap();
+            client = client.add_root_certificate(root);
+        } else {
+            assert!(fingerprint.is_none());
+            assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 0);
+        }
         let listener = TcpListener::bind((ip, 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
         let host = listener.local_addr().unwrap().to_string();
-        let url = format!("https://{host}");
+        let url = format!("{}://{host}", scheme(https));
         let peer: SocketAddr = "192.168.10.8:1234".parse().unwrap();
         let invite = Invite::new();
         let code = invite.code.clone();
@@ -656,6 +855,7 @@ mod tests {
             ),
             dir: temp.path().into(),
             host: host.clone(),
+            verified: Mutex::new(std::time::SystemTime::now()),
             fingerprint,
             handle: Handle::new(),
             access: Mutex::new(Access {
@@ -669,17 +869,29 @@ mod tests {
         headers.insert("host", host.parse().unwrap());
         assert!(!s.allows("192.168.11.8".parse().unwrap(), &headers, &Method::GET));
         assert!(!s.allows("192.168.10.8".parse().unwrap(), &headers, &Method::POST));
+        headers.insert("x-display", "1".parse().unwrap());
+        headers.insert(
+            "origin",
+            format!("{}://{host}", scheme(!https)).parse().unwrap(),
+        );
+        assert!(!s.allows("192.168.10.8".parse().unwrap(), &headers, &Method::POST));
+        let client_ip = "192.168.10.8".parse().unwrap();
+        headers.insert("host", "token-tracker.local:8743".parse().unwrap());
+        headers.insert(
+            "origin",
+            format!("{}://token-tracker.local:8743", scheme(https))
+                .parse()
+                .unwrap(),
+        );
+        assert!(!s.allows(client_ip, &headers, &Method::GET));
+        headers.insert("origin", url.parse().unwrap());
+        assert!(!s.allows(client_ip, &headers, &Method::POST));
+        headers.insert("host", "192.168.10.6:8743".parse().unwrap());
+        assert!(!s.allows(client_ip, &headers, &Method::GET));
         let router = routes(&s).layer(axum::Extension(ConnectInfo(peer)));
-        let server = axum_server::from_tcp_rustls(listener, tls)
-            .unwrap()
-            .handle(s.handle.clone());
-        let task = tokio::spawn(server.serve(router.into_make_service()));
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .add_root_certificate(root)
-            .timeout(Duration::from_secs(6))
-            .build()
-            .unwrap();
+        assert_eq!(s.url(), url);
+        let task = tokio::spawn(serve(listener, tls, s.handle.clone(), router).unwrap());
+        let client = client.timeout(Duration::from_secs(6)).build().unwrap();
         #[cfg(display_assets)]
         for path in ["", "display.webmanifest", "icon.png"] {
             let asset = client.get(format!("{url}/{path}")).send().await.unwrap();
@@ -744,16 +956,36 @@ mod tests {
         assert_eq!(responses[0].status(), 200);
         assert_eq!(responses[1].status(), 403);
         let cookie = responses[0].headers()["set-cookie"].to_str().unwrap();
-        assert!(cookie.contains("Secure; HttpOnly; SameSite=Strict"));
+        assert!(cookie.contains("HttpOnly; SameSite=Strict"));
+        assert_eq!(cookie.contains("; Secure;"), https);
+        assert!(cookie.starts_with(if https {
+            "__Host-display="
+        } else {
+            "tt-display-http="
+        }));
         let hash = digest("cookie");
         s.access
             .lock()
             .unwrap()
             .devices
             .insert(hash.clone(), "device".into());
+        let snapshot = client
+            .get(format!("{url}/snapshot"))
+            .header("cookie", cookie.split(';').next().unwrap())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(snapshot.status(), 200);
+        let build = snapshot.headers()["x-display-build"].to_str().unwrap();
+        assert_eq!(build, DISPLAY_BUILD.as_str());
+        #[cfg(display_assets)]
+        {
+            let html = client.get(&url).send().await.unwrap().text().await.unwrap();
+            assert!(html.contains(&format!(r#"<meta name="display-build" content="{build}">"#)));
+        }
         let mut stream = client
             .get(format!("{url}/events"))
-            .header("cookie", format!("{COOKIE}=cookie"))
+            .header("cookie", cookie.split(';').next().unwrap())
             .send()
             .await
             .unwrap();

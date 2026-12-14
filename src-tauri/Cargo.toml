@@ -1,6 +1,6 @@
 [package]
 name = "token_tracker"
-version = "1.7.0"
+version = "1.8.0"
 description = "Token Tracker"
 edition = "2021"
 
@@ -21,13 +21,13 @@ tray-icon = { path = "vendor/tray-icon" }
 [dependencies]
 axum = "0.8"
 axum-server = { version = "0.8", features = ["tls-rustls-no-provider"] }
-rustls = {version="0.23", default-features=false, features=["ring","std","tls12"]}
+rustls = {version="0.23", default-features=false, features= ["ring", "std", "tls12"] }
 rcgen = "0.13"
 time = "0.3"
 rand = "0.8"
 sha2 = "0.10"
-if-addrs = "0.13"
-qrcode = {version="0.14",default-features=false, features=["svg"]}
+netdev = { version = "0.48", default-features = false, features = ["gateway"] }
+qrcode = {version="0.14",default-features=false, features= ["svg"] }
 async-stream = "0.3"
 include_dir = "0.7"
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
@@ -56,6 +56,8 @@ sha1 = "0.10"
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+system-configuration = "0.8"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSCursor", "NSEvent", "NSTrackingArea", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSProcessInfo"] }

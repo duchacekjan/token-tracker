@@ -67,7 +67,7 @@ impl TrayIcon {
         let tray_target = unsafe {
             let button = ns_status_item.button(mtm).unwrap();
 
-            let frame = button.frame();
+            let frame = button.bounds();
 
             let target = mtm.alloc().set_ivars(TrayTargetIvars {
                 id: NSString::from_str(&id.0),
@@ -325,7 +325,7 @@ define_class!(
                     state: MouseButtonState::Down,
                 }),
             );
-            on_tray_click(self, MouseButton::Left);
+            on_tray_click(self, event, MouseButton::Left);
         }
 
         #[unsafe(method(mouseUp:))]
@@ -355,7 +355,7 @@ define_class!(
                     state: MouseButtonState::Down,
                 }),
             );
-            on_tray_click(self, MouseButton::Right);
+            on_tray_click(self, event, MouseButton::Right);
         }
 
         #[unsafe(method(rightMouseUp:))]
@@ -459,36 +459,64 @@ impl TrayTarget {
     fn update_dimensions(&self) {
         let mtm = MainThreadMarker::from(self);
         let button = self.ivars().status_item.button(mtm).unwrap();
-        self.setFrame(button.frame());
+        self.setFrame(button.bounds());
     }
 }
 
-fn on_tray_click(this: &TrayTarget, button: MouseButton) {
+// A regular app's popup can track clicks in an inactive Space even when
+// the status button itself is visible. Use accessory mode only while the
+// menu tracks on a secondary display. The menu bar may already be revealed,
+// so visibleFrame cannot distinguish a fullscreen Space here.
+fn show_secondary_menu(event: &NSEvent, menu: &NSMenu, mtm: MainThreadMarker) -> bool {
+    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy as Policy};
+    let Some(window) = event.window(mtm) else {
+        return false;
+    };
+    let Some(screen) = window.screen() else {
+        return false;
+    };
+    if screen.frame().origin == CGPoint::new(0.0, 0.0) {
+        return false;
+    }
+    let app = NSApplication::sharedApplication(mtm);
+    let restore = app.activationPolicy() == Policy::Regular;
+    if restore && !app.setActivationPolicy(Policy::Accessory) {
+        return false;
+    }
+    let _ = menu.popUpMenuPositioningItem_atLocation_inView(None, window.frame().origin, None);
+    if restore {
+        app.setActivationPolicy(Policy::Regular);
+    }
+    true
+}
+
+fn on_tray_click(this: &TrayTarget, event: &NSEvent, button: MouseButton) {
     let mtm = MainThreadMarker::from(this);
     let ns_button = this.ivars().status_item.button(mtm).unwrap();
-    let status_item = &this.ivars().status_item;
 
     let menu_on_left_click = this.ivars().menu_on_left_click.get();
     let menu_on_right_click = this.ivars().menu_on_right_click.get();
     if (menu_on_right_click && button == MouseButton::Right)
         || (menu_on_left_click && button == MouseButton::Left)
     {
-        // Retain the menu out of the `RefCell`: the popup runs a
-        // nested event loop that may re-enter `set_menu`.
+        // Release the borrow before the menu's nested loop can call set_menu.
         let menu = this.ivars().menu.borrow().clone();
-        if let Some(menu) = menu {
-            if menu.numberOfItems() > 0 {
-                ns_button.highlight(true);
-                #[allow(deprecated)]
-                status_item.popUpStatusItemMenu(&menu);
-                ns_button.highlight(false);
+        if let Some(menu) = menu.filter(|menu| menu.numberOfItems() > 0) {
+            if show_secondary_menu(event, &menu, mtm) {
                 return;
             }
+            let item = &this.ivars().status_item;
+            item.setMenu(Some(&menu));
+            if button == MouseButton::Right {
+                ns_button.rightMouseDown(event);
+            } else {
+                ns_button.mouseDown(event);
+            }
+            item.setMenu(None);
+            return;
         }
-        ns_button.highlight(true);
-    } else {
-        ns_button.highlight(true);
     }
+    ns_button.highlight(true);
 }
 
 fn get_tray_rect(window: &NSWindow) -> Rect {

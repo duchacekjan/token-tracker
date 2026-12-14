@@ -1,12 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Token Tracker",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "identifier": "com.duchacekjan.tokentracker",
   "build": {
     "beforeDevCommand": "npm run build:display && npm run dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "npm run build",
+    "additionalWatchFolders": ["../dist/remote"],
     "frontendDist": "../dist"
   },
   "app": {

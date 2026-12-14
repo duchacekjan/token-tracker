@@ -218,7 +218,13 @@
           {/each}
         </ul>
       </div>
-      <a href="#settings-display">Remote Display</a>
+      <a href="#settings-display">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <rect x="3" y="4" width="18" height="13" rx="2" />
+          <path d="M12 17v4M8 21h8" />
+        </svg>
+        Remote Display
+      </a>
       <a href="#settings-pricing">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
           <path d="M20.5 13.5 13 21l-9-9V4h8z" />
@@ -447,12 +453,12 @@
     .settings-layout { display: block; }
     .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; padding-top: 0; }
   }
-  .preferences { padding: 4px 14px; }
-  .preference { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+  .settings-content :global(.preferences) { padding: 4px 14px; }
+  .settings-content :global(.preference) { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
   .preference.end { justify-content: flex-end; }
   .update-label { display: flex; flex-direction: column; line-height: 1.1; }
   .version { color: var(--muted); font-size: 0.85em; }
-  .preference + .preference { border-top: 1px solid var(--border); }
+  .settings-content :global(.preference + .preference) { border-top: 1px solid var(--border); }
   .visualization-preference { flex-wrap: wrap; }
   .visualization-options { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; }
   .visualization-options label { position: relative; display: flex; cursor: pointer; }
@@ -476,7 +482,7 @@
   .harness-picker { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .harness-picker legend { padding: 0 6px 0 0; }
   .harness-picker label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .switch {
+  .settings-content :global(.switch) {
     appearance: none;
     flex: none;
     width: 36px;
@@ -488,7 +494,7 @@
     cursor: pointer;
     transition: background-color 0.15s, border-color 0.15s;
   }
-  .switch::before {
+  .settings-content :global(.switch)::before {
     content: "";
     display: block;
     width: 14px;
@@ -498,12 +504,12 @@
     background: var(--surface);
     transition: transform 0.15s;
   }
-  .switch:checked { background: var(--accent); border-color: var(--accent); }
-  .switch:checked::before { transform: translateX(16px); }
-  .switch:disabled { opacity: 0.55; cursor: default; }
+  .settings-content :global(.switch):checked { background: var(--accent); border-color: var(--accent); }
+  .settings-content :global(.switch):checked::before { transform: translateX(16px); }
+  .settings-content :global(.switch):disabled { opacity: 0.55; cursor: default; }
   @media (forced-colors: active) {
-    .switch { appearance: auto; }
-    .switch::before { display: none; }
+    .settings-content :global(.switch) { appearance: auto; }
+    .settings-content :global(.switch)::before { display: none; }
   }
   .thresholds { border: 0; border-top: 1px solid var(--border); padding: 10px 0; margin: 0; }
   .thresholds legend { padding: 0 6px 0 0; }

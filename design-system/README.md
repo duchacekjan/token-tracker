@@ -7,6 +7,7 @@ Token Tracker is a quiet, dense desktop utility: a session table, a dashboard of
 - Name things by what they are: "sessions", "tokens", "cost", "harness". Harness names are proper nouns: Claude, Codex, Gemini, Antigravity. Group the rest as "Other".
 - Progress copy ends with the ellipsis character `…`: "Loading sessions…", "Loading turns…".
 - Empty and error copy says what happened and, when useful, what to do: "No sessions match the filters.", "No sessions found. Add extra directories in Settings if your logs live elsewhere.", "Failed to load sessions: {error}".
+- Pairing dialogs show the code below the QR or above the manual URL, then present approval in place. Manual mode and the web pairing form use the stat value size in eight bordered, rounded character cells. Both views share a countdown and use danger text on expiry.
 - Dialogs ask one question and label buttons with verbs: "Version {version} is ready. Restart and install the update now?" → Later · Restart and install.
 - Counts read "{matched} of {total} sessions"; footers read "Total ({n} sessions)".
 
@@ -28,7 +29,7 @@ Token Tracker is a quiet, dense desktop utility: a session table, a dashboard of
 - Text: `text` for content, `muted` for labels, counts and secondary facts.
 - `accent` (indigo) marks the one primary action, selection, focus and the token line of charts; put `accent-text` on it, never white by habit (dark theme uses dark text on its lighter accent).
 - Harness colour is identity: `claude`, `codex`, `gemini`, `antigravity` for ink, chart series and widget sections; their `-bg` tokens only as badge fills under that ink. Never use a harness hue for anything else.
-- Status: `warn` on `warn-bg`, `danger` on `danger-bg`. Widget quota strokes switch from the harness colour to `quota-warning` (75%), `quota-critical` (90%) and `quota-blocked` (100%) by default; these three are fills only, never text.
+- Status: `warn` on `warn-bg`, `danger` on `danger-bg`. Widget quota strokes switch from the harness colour to `quota-warning` (75%), `quota-critical` (90%) and `quota-blocked` (100%) by default; these three are fills only, never text. A quota percentage label uses `quota-warning-text`, `quota-critical-text` or `quota-blocked-text` at the same thresholds (darker variants that keep 4.5:1 contrast), and stays `text` below the warning threshold.
 - Charts: harness series use the harness tokens; other categories use `chart-1` … `chart-10` in order, then repeat; "Other" uses `muted`. The cost line of the cumulative chart is `chart-3`.
 - Both themes, Light and Dark, ship; the app follows the system by default. Every colour above has a value in each.
 - Known contrast gaps kept from the app: `claude` on `claude-bg` (≈3.9:1) and `gemini` on `gemini-bg` (≈4.2:1) in Light; `muted` on `surface-2` in Light (≈4.4:1). Keep those pairs to short labels.
@@ -42,7 +43,7 @@ Token Tracker is a quiet, dense desktop utility: a session table, a dashboard of
 ### Space, size and shape
 
 - Spacing steps are small and exact: `space-1` 4, `space-2` 8, `space-2-5` 10, `space-3` 12, `space-3-5` 14, `space-4` 16 px. Content padding is 14px top, 16px sides and bottom.
-- Controls are compact: 5px 12px button padding, 5px 8px input padding; toolbar controls on the Dashboard are `control-height` 32px.
+- Controls are compact: 5px 12px button padding, 5px 8px input padding; Settings fields, selects and Dashboard toolbar controls are `control-height` 32px.
 - Radii by role: `radius-md` 6px for controls, `radius-lg` 8px for cards, tables and sections, `radius-popup` 9px, `radius-dialog` 10px, `radius-xl` 12px for the widget and small dialogs, `radius-pill` for badges and switches, `radius-sm` 4px for tags.
 - Fixed chrome: `sidebar-width` 52px with `nav-button-size` 36px buttons; `widget-width` 194px; Settings content up to `settings-content-max-width` 720px.
 

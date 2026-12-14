@@ -17,6 +17,14 @@ export function quotaColor(usedPercent: number, thresholds?: WidgetThresholds): 
   return "var(--harness)";
 }
 
+export function quotaTextColor(usedPercent: number, thresholds?: WidgetThresholds): string {
+  const limits = thresholds ?? DEFAULT_THRESHOLDS;
+  if (usedPercent >= limits.blocked) return "var(--quota-blocked-text)";
+  if (usedPercent >= limits.critical) return "var(--quota-critical-text)";
+  if (usedPercent >= limits.warning) return "var(--quota-warning-text)";
+  return "var(--text)";
+}
+
 function highest(windows: QuotaWindow[]): QuotaWindow {
   return windows.reduce((best, entry) => (entry.usedPercent > best.usedPercent ? entry : best));
 }

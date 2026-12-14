@@ -267,9 +267,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            app.manage(remote::Remote::default());
             app.manage(quota::Refresh::default());
             app.manage(quota::AntigravityQuotaState::default());
+            remote::initialize(app.handle());
             app.manage(NavigationRequested(AtomicU8::new(0)));
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
             start_update_schedule(app, settings.update_check_interval);

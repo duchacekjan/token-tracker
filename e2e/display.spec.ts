@@ -1,4 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+const { version } = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
 
 const rows = ["claude", "codex", "gemini", "antigravity"].map((id, i) => ({
   id,
@@ -7,7 +10,7 @@ const rows = ["claude", "codex", "gemini", "antigravity"].map((id, i) => ({
   windows: ["Session", "Weekly"].slice(0, i === 2 ? 1 : 2).map((label) => ({
     label,
     usedPercent: i === 1 ? 93 : 42,
-    resetsAt: null,
+    resetsAt: new Date(Date.now() + 5 * 86400000 + 12 * 3600000).toISOString(),
   })),
   usage: Object.fromEntries(
     ["Today", "Week", "Month", "Billing"].map((period, n) => [
@@ -21,11 +24,11 @@ const rows = ["claude", "codex", "gemini", "antigravity"].map((id, i) => ({
   ),
 }));
 
-async function display(page: Page, count = 4, paired = true) {
+async function display(page: Page, count = 4, paired = true, remaining = true) {
   const snapshot = {
     version: 1,
     rows: rows.slice(0, count),
-    remaining: true,
+    remaining,
     updated: new Date().toISOString(),
   };
   await page.route("**/snapshot", (route) =>
@@ -35,18 +38,22 @@ async function display(page: Page, count = 4, paired = true) {
     route.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify(snapshot) + "\n\n" }),
   );
   await page.route("**/pair", async (route) => {
-    paired = ["001234", "secret"].includes(route.request().postDataJSON());
+    paired = ["00AZ-12B3", "secret"].includes(route.request().postDataJSON());
     await route.fulfill({ status: paired ? 200 : 403 });
   });
 }
 
 for (const count of [1, 2, 3, 4]) {
   test("display preferences with " + count + " harnesses", async ({ page }) => {
+    if (count === 1) await page.addInitScript(() => { localStorage.layout = "Grid"; });
     await display(page, count);
     await page.goto("/src/display/index.html");
     await expect(page.locator("article")).toHaveCount(count);
     await expect(page.locator(".meter b").first()).toHaveText("58%");
+    await expect(page.locator("footer")).toContainText("Updated");
+    await expect(page.locator("footer")).not.toContainText("Quota");
     await page.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByRole("button", { name: "Card", exact: true })).toHaveAttribute("aria-pressed", "true");
     if (count > 1) await page.getByLabel("Move codex up").click();
     for (const [index, period] of ["Today", "Week", "Month", "Billing"].entries()) {
       await page.getByLabel(period, { exact: true }).check();
@@ -58,7 +65,7 @@ for (const count of [1, 2, 3, 4]) {
       [1180, 820],
     ]) {
       await page.setViewportSize({ width, height });
-      for (const layout of ["Table", "Rings", "Grid"]) {
+      for (const layout of ["Table", "Rings", "Card"]) {
         await page.getByRole("button", { name: layout, exact: true }).click();
         await expect(page.locator(".usage")).toHaveCount(count);
         if (layout === "Table")
@@ -82,16 +89,26 @@ for (const count of [1, 2, 3, 4]) {
 test("manual pairing preserves leading zeros and retries", async ({ page }) => {
   await display(page, 1, false);
   await page.goto("/src/display/index.html");
-  await page.getByLabel("Pairing code").fill("111111");
+  await page.getByRole("textbox").first().fill("11111111");
   await page.getByRole("button", { name: "Pair display" }).click();
   await expect(page.getByRole("status")).toContainText("expired");
-  await page.getByLabel("Pairing code").fill("001 234");
+  await page.getByRole("textbox").first().fill("00az 12b3");
   await page.getByRole("button", { name: "Pair display" }).click();
   await expect(page.locator("article")).toHaveCount(1);
 });
 test("QR fragment clears before pairing", async ({ page }) => {
   await display(page, 1, false);
+  let approve!: () => void;
+  const waiting = new Promise<void>(resolve => { approve = resolve; });
+  await page.route("**/pair", async route => {
+    await waiting;
+    await route.fallback();
+  });
   await page.goto("/src/display/index.html#secret");
+  await expect(page.getByRole("status")).toContainText("Waiting for desktop approval");
+  await expect(page.getByRole("textbox").first()).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Pair display" })).toHaveCount(0);
+  approve();
   await expect(page.locator("article")).toHaveCount(1);
   expect(new URL(page.url()).hash).toBe("");
 });
@@ -110,8 +127,88 @@ test("revoked and incompatible streams clear private values", async ({ page }) =
   await expect(page.getByText(/Incompatible version/)).toBeVisible();
 });
 
+test("quota cards leave extra viewport height below the content", async ({ page }) => {
+  await display(page, 1);
+  await page.setViewportSize({ width: 820, height: 768 });
+  await page.goto("/src/display/index.html");
+  const card = page.locator("article");
+  await expect(card).toHaveCSS("row-gap", "8px");
+  const height = (await card.boundingBox())!.height;
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect.poll(async () => (await card.boundingBox())!.height).toBe(height);
+  expect((await page.locator(".cards").boundingBox())!.height).toBe(height);
+});
+
 test.describe("phone display", () => {
   test.use({ isMobile: true, hasTouch: true });
+
+  test("mobile connection dot stays beside Settings and reports offline", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.addInitScript(() => {
+      (window as any).EventSource = class {
+        constructor() { (window as any).stream = this; }
+        close() {}
+      };
+    });
+    await display(page, 1);
+    await page.goto("/src/display/index.html");
+    const dot = page.locator(".connection [role=status]");
+    const settings = page.getByRole("button", { name: "Settings" });
+    await expect(dot).toHaveText("Connected");
+    await expect(page.locator(".display")).toHaveCSS("padding-top", "12px");
+    let connectedGap = 0;
+    const checkDot = async (token: string) => {
+      await expect(dot).toHaveCSS("width", "8px");
+      await expect(dot).toHaveCSS("height", "8px");
+      expect(await dot.evaluate((el, token) => {
+        const style = getComputedStyle(el);
+        const color = style.getPropertyValue(token).trim();
+        const rgb = color.slice(1).match(/../g)!.map(hex => parseInt(hex, 16));
+        return style.backgroundColor === "rgb(" + rgb.join(", ") + ")";
+      }, token)).toBe(true);
+      const box = (await dot.boundingBox())!;
+      const gear = (await settings.boundingBox())!;
+      expect(box.x + box.width).toBeLessThan(gear.x);
+      connectedGap = gear.x - box.x - box.width;
+      expect(Math.abs(box.y + box.height / 2 - gear.y - gear.height / 2)).toBeLessThan(1);
+    };
+    await checkDot("--codex");
+    await page.evaluate(() => (window as any).stream.onerror());
+    await expect(dot).toContainText("Offline");
+    const reconnect = page.getByRole("button", { name: "Reconnect" });
+    await expect(reconnect).toBeVisible();
+    await expect(dot).toHaveCSS("width", "0px");
+    await expect(dot).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(dot).toContainText("Offline");
+    const icon = reconnect.locator("svg");
+    const iconBox = (await icon.boundingBox())!;
+    expect([iconBox.width, iconBox.height]).toEqual([20, 20]);
+    expect(await icon.evaluate(el => {
+      const probe = document.createElement("i");
+      probe.style.color = "var(--warn)";
+      document.body.append(probe);
+      const warn = getComputedStyle(probe).color;
+      probe.remove();
+      return getComputedStyle(el).color === warn;
+    })).toBe(true);
+    const button = (await reconnect.boundingBox())!;
+    const gear = (await settings.boundingBox())!;
+    expect(button.x + button.width).toBeLessThanOrEqual(gear.x);
+    expect(gear.x - button.x - button.width).toBeCloseTo(connectedGap, 1);
+    expect(Math.abs(button.y + button.height / 2 - gear.y - gear.height / 2)).toBeLessThan(1);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(dot).toHaveCSS("width", "0px");
+  });
+
+  test("Home Screen mode reserves space for the system bar", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
+    await display(page, 1);
+    await page.goto("/src/display/index.html");
+    for (const size of [{ width: 390, height: 844 }, { width: 1024, height: 768 }]) {
+      await page.setViewportSize(size);
+      await expect(page.locator(".display")).toHaveCSS("padding-top", "44px");
+    }
+  });
 
   for (const [width, height] of [[320, 568], [390, 844]]) {
     test(`pair, rotate and switch layouts at ${width}px`, async ({ page }) => {
@@ -124,13 +221,33 @@ test.describe("phone display", () => {
           elements => elements.every(el => el.scrollWidth <= el.clientWidth + 1),
         )).toBe(true);
       };
-      await page.getByLabel("Pairing code").fill("001234");
+      const fields = page.getByRole("textbox");
+      await expect(fields).toHaveCount(8);
+      await fields.first().tap();
+      await page.keyboard.type("abc");
+      await expect(fields.nth(3)).toBeFocused();
+      await page.keyboard.press("Backspace");
+      await expect(fields.nth(2)).toBeFocused();
+      await expect(fields.nth(2)).toHaveValue("");
+      await fields.nth(1).tap();
+      await page.keyboard.press("Delete");
+      await expect(fields.first()).toBeFocused();
+      await expect(fields.nth(1)).toHaveValue("");
+      await page.keyboard.type("abcdefgh");
+      await expect(fields.last()).toBeFocused();
+      await fields.nth(5).tap();
+      await fields.nth(5).evaluate(field => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", "00az-12b3");
+        field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      });
+      expect(await fields.evaluateAll(nodes => nodes.map(n => (n as HTMLInputElement).value).join(""))).toBe("00AZ12B3");
       await fits();
       await page.getByRole("button", { name: "Pair display" }).tap();
       await expect(page.locator("article")).toHaveCount(4);
       for (const size of [{ width, height }, { width: height, height: width }]) {
         await page.setViewportSize(size);
-        for (const layout of ["Grid", "Table", "Rings"]) {
+        for (const layout of ["Card", "Table", "Rings"]) {
           await page.getByRole("button", { name: "Settings" }).tap();
           await fits();
           await page.getByRole("button", { name: layout, exact: true }).tap();
@@ -149,8 +266,14 @@ test.describe("phone display", () => {
             })).toBe(1);
           } else {
             const cards = page.locator("article");
+            await expect(cards.first()).toHaveCSS("row-gap", "4px");
             const first = await cards.nth(0).boundingBox();
             const second = await cards.nth(1).boundingBox();
+            const meter = cards.first().locator(".meter").first();
+            const reset = meter.locator("small");
+            await expect(reset).toContainText("Resets in");
+            expect((await reset.boundingBox())!.y).toBeLessThan((await meter.locator("b").boundingBox())!.y + 10);
+            expect(first!.height).toBeLessThan(layout === "Card" ? 180 : 240);
             expect(first!.x === second!.x).toBe(size.width <= 600);
             if (layout === "Rings") await expect(page.locator(".ring")).toHaveCount(4);
           }
@@ -159,3 +282,121 @@ test.describe("phone display", () => {
     });
   }
 });
+
+test("visible display reconnects after desktop restart and shows quota used", async ({ page }) => {
+  await display(page, 1, true, false);
+  let attempts = 0;
+  await page.route("**/snapshot", (route) =>
+    ++attempts <= 4 ? route.fulfill({ status: 503 }) : route.fallback(),
+  );
+  await page.goto("/src/display/index.html");
+  await expect(page.locator(".meter b").first()).toHaveText("42%", { timeout: 12000 });
+  await expect(page.locator("footer")).not.toContainText("Quota");
+});
+
+test("quota percentage colours follow the bar state", async ({ page }) => {
+  await display(page, 2, true, false);
+  await page.goto("/src/display/index.html");
+  const labels = page.locator(".meter b");
+  const colors = await labels.evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
+  const text = await page.evaluate(() => getComputedStyle(document.body).color);
+  expect(colors[0]).toBe(text);
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+  expect(colors[2]).toBe(theme === "dark" ? "rgb(230, 126, 34)" : "rgb(161, 79, 0)");
+});
+
+test("offline reconnect button retries before the automatic timer", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T00:00:01Z"));
+  await display(page, 1);
+  await page.route("**/snapshot", (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto("/src/display/index.html");
+  const reconnect = page.getByRole("button", { name: "Reconnect" });
+  await expect(reconnect.locator("svg")).toBeVisible();
+  await expect(reconnect.locator("svg")).toHaveCSS("width", "20px");
+  await expect(reconnect.locator("svg")).toHaveCSS("height", "20px");
+  await expect(page.locator(".connection")).toContainText("Offline");
+  await reconnect.click();
+  await expect(page.getByRole("button", { name: "Settings" }).locator("svg")).toBeVisible();
+});
+
+test("reconnect reloads only a changed display build and keeps preferences", async ({ page }) => {
+  let build = "original";
+  let loads = 0;
+  let snapshots = 0;
+  await page.route("**/src/display/index.html", async (route) => {
+    loads++;
+    const response = await route.fetch();
+    const html = await response.text();
+    await route.fulfill({
+      response,
+      body: html.replace("<head>", `<head><meta name="display-build" content="${build}">`),
+    });
+  });
+  await page.route("**/snapshot", (route) => {
+    snapshots++;
+    return route.fulfill({
+      headers: { "x-display-build": build },
+      json: { version: 1, remaining: true, rows, updated: new Date().toISOString() },
+    });
+  });
+  await page.addInitScript(() => {
+    (window as any).EventSource = class { close() {} };
+  });
+  await page.goto("/src/display/index.html");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Rings" }).click();
+  await page.getByRole("button", { name: "Close" }).click();
+  const reconnect = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await reconnect();
+  await expect.poll(() => snapshots).toBe(2);
+  expect(loads).toBe(1);
+  build = "updated";
+  await reconnect();
+  await expect.poll(() => loads).toBe(2);
+  await expect(page.locator('meta[name="display-build"]')).toHaveAttribute("content", "updated");
+  await expect(page.locator(".cards.rings")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("displayReload"))).toBeNull();
+  expect(loads).toBe(2);
+});
+
+test("manual reload keeps the page offline and fetches the same build when available", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await display(page, 1);
+  await page.goto("/src/display/index.html");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Rings" }).click();
+  const reload = page.getByRole("button", { name: "Reload from desktop" });
+  await page.route("**/src/display/index.html", route => route.abort(), { times: 1 });
+  await reload.click();
+  await expect(page.getByRole("alert")).toContainText("Cannot reach the desktop");
+  await expect(reload).toBeEnabled();
+  await Promise.all([page.waitForEvent("framenavigated", frame => frame === page.mainFrame()), reload.click()]);
+  await expect(page.locator(".cards.rings")).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone", { width: 390, height: 844 }]] as const) {
+  test("footer shows version left and update time right on " + name, async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "wakeLock", {
+        value: { request: async () => ({ release: async () => {} }) },
+        configurable: true,
+      });
+    });
+    await page.setViewportSize(size);
+    await display(page);
+    await page.goto("/src/display/index.html");
+    const footer = page.locator("footer");
+    await expect(footer).toContainText("Updated");
+    await expect(footer).not.toContainText("Keep awake");
+    const left = await footer.getByText("v" + version, { exact: true }).boundingBox();
+    const right = await footer.getByText(/^Updated/).boundingBox();
+    const box = await footer.boundingBox();
+    expect(left!.x).toBeLessThan(right!.x);
+    expect(Math.abs(left!.y - right!.y)).toBeLessThan(left!.height);
+    expect(box!.x + box!.width - (right!.x + right!.width)).toBeLessThan(box!.width * 0.1);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByRole("dialog").getByLabel("Keep awake")).toBeVisible();
+  });
+}

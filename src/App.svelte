@@ -380,7 +380,7 @@
   {#if updateToast}
     <div class="update-toast" class:update-error={updateToastError} role={updateToastError ? "alert" : "status"}>{updateToast}</div>
   {/if}
-  <dialog class="restart-dialog" bind:this={restartDialog} aria-labelledby="restart-dialog-title" aria-describedby="restart-dialog-description">
+  <dialog class="app-dialog restart-dialog" bind:this={restartDialog} aria-labelledby="restart-dialog-title" aria-describedby="restart-dialog-description">
     <h2 id="restart-dialog-title">Update ready</h2>
     <p id="restart-dialog-description">Version {update?.version} is ready. Restart and install the update now?</p>
     <div class="restart-actions">
@@ -426,9 +426,6 @@
   .progress-track { stroke: var(--border); }
   .progress-value { stroke: var(--accent); stroke-linecap: round; }
   .download-progress.indeterminate { animation: progress-spin 1s linear infinite; }
-  .restart-dialog { width: min(400px, calc(100vw - 32px)); padding: 22px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px #0005; }
-  .restart-dialog::backdrop { background: #0009; }
-  .restart-dialog h2 { margin: 0 0 8px; font-size: 16px; }
   .restart-dialog p { margin: 0; color: var(--muted); line-height: 1.5; }
   .check-result-dialog { width: min(400px, calc(100vw - 32px)); padding: 0; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px #0005; }
   .check-result-dialog::backdrop { background: #0009; }

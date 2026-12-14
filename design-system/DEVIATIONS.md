@@ -6,6 +6,9 @@ Departures from the design system in `design-system/`. Add an entry to "Approved
 
 | Date | What | Where | Why | Approved by |
 | --- | --- | --- | --- | --- |
+| _None_ | | | | |
+
+The 2026-12-14 label-colour deviation was replaced by the `quota-warning-text`, `quota-critical-text` and `quota-blocked-text` tokens (system change approved by Jan Ducháček, 2026-12-14).
 
 ## Known baseline gaps (not yet reviewed)
 

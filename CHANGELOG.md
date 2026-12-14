@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.8.0
+
+### Added
+
+- Share a read-only Remote Display on trusted Wi-Fi. Sharing is off by default. Pair by QR or one-time code, approve requests on desktop and revoke devices in Settings.
+- Sharing pauses on unidentified networks and resumes only on a trusted router. Available on macOS and Windows.
+- View live quotas, reset countdowns, token usage and estimated USD cost in Card, Table or Rings. Each display remembers its usage period, theme and harness order.
+- Keep quota updates running while a display is connected, even when the desktop widget is hidden.
+- Reload a paired display from **Reload from desktop** in its Settings, or let it reload automatically after a desktop or web update.
+
+### Changed
+
+- Remote Display uses unencrypted LAN HTTP by default and shows a warning about it. HTTPS is available only in source builds.
+- On phones, quota cards are more compact and reset times sit beside quota percentages.
+- Quota percentages turn dark yellow, orange or red by state in the display and the widget. New text colours stay readable in light and dark themes.
+- The display footer shows the app version on the left and the update time on the right.
+- Keep awake moved to display Settings.
+- On compact screens, an amber reconnect icon replaces the offline dot.
+
+### Fixed
+
+- Quota cards no longer stretch to fill extra space.
+- Remote Display pairs using only the trusted LAN IPv4 address and no longer advertises a local hostname.
+
 ## 1.7.0
 
 ### Added

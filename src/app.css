@@ -1,4 +1,8 @@
 :root {
+  --space-1: 4px;
+  --radius-md: 6px;
+  --stat-value-size: 17px;
+  --control-height: 32px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
@@ -24,6 +28,9 @@
   --warn-bg: #fef3c7;
   --danger: #b42318;
   --danger-bg: #fee4e2;
+  --quota-warning-text: #8a6d00;
+  --quota-critical-text: #a14f00;
+  --quota-blocked-text: #c0392b;
   --row-hover: #f1f3ff;
   color-scheme: light dark;
 }
@@ -49,6 +56,9 @@
     --warn-bg: #3a2e10;
     --danger: #fda29b;
     --danger-bg: #3d1a17;
+    --quota-warning-text: #f1c40f;
+    --quota-critical-text: #e67e22;
+    --quota-blocked-text: #ff6b5b;
     --row-hover: #222740;
 }
 
@@ -433,6 +443,13 @@ h2 {
   gap: 8px;
   margin-top: 8px;
 }
+.settings-content :is(select, input[type="text"], input[type="search"], .date-field) {
+  height: var(--control-height);
+}
+.settings-content select {
+  -webkit-appearance: menulist-button;
+}
+
 .addrow input {
   flex: 1;
 }
@@ -460,3 +477,7 @@ dl.kv dd {
 .section-head h2 {
   margin-right: auto;
 }
+
+.app-dialog { width: min(400px, calc(100vw - 32px)); padding: 22px; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 48px #0005; }
+.app-dialog::backdrop { background: #0009; }
+.app-dialog h2 { margin: 0 0 8px; font-size: 16px; }

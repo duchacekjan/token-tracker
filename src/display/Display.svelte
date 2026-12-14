@@ -3,7 +3,8 @@
   import HarnessIcon from "../lib/components/HarnessIcon.svelte";
   import { SOURCE_LABEL } from "../lib/sourceLabels";
   import { fmtCompact, fmtUsd } from "../lib/format";
-  import { amount, quotaColor, type WidgetThresholds } from "../lib/widgetQuota";
+  import { version } from "../../package.json";
+  import { amount, quotaColor, quotaTextColor, type WidgetThresholds } from "../lib/widgetQuota";
   import type { Source, QuotaWindow } from "../lib/types";
 
   type WindowData = Pick<QuotaWindow, "label" | "usedPercent" | "resetsAt">;
@@ -22,22 +23,64 @@
     thresholds: WidgetThresholds;
   };
   let { challenge }: { challenge: string } = $props();
+  const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
   let data = $state<Snapshot>();
   let status = $state("Loading");
   let pairing = $state(false);
   let pending = $state(false);
-  let code = $state("");
+  let characters = $state<string[]>(Array(8).fill(""));
+  const fields: HTMLInputElement[] = [];
+  const code = $derived(characters.every(Boolean)
+    ? characters.slice(0, 4).join("") + "-" + characters.slice(4).join("")
+    : "");
+
+  function focusField(index: number) {
+    const field = fields[Math.max(0, Math.min(7, index))];
+    field.focus();
+    field.select();
+  }
+
+  function replaceCode(text: string) {
+    const raw = text.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 8);
+    characters = Array.from({ length: 8 }, (_, i) => raw[i] ?? "");
+    focusField(raw.length);
+  }
+
+  function removeCharacter(index: number, backward: boolean) {
+    const target = backward && !characters[index] ? Math.max(0, index - 1) : index;
+    characters[target] = "";
+    focusField(index - 1);
+  }
+
+  function enterCharacter(index: number, field: HTMLInputElement, event: Event) {
+    const input = event as InputEvent;
+    if (input.inputType?.startsWith("delete") || !field.value) {
+      removeCharacter(index, input.inputType !== "deleteContentForward");
+      return;
+    }
+    const value = input.data ?? field.value;
+    if (value.length > 1) {
+      replaceCode(value);
+      field.value = characters[index];
+      return;
+    }
+    if (/^[a-zA-Z0-9]$/.test(value)) {
+      characters[index] = value.toUpperCase();
+      focusField(index + 1);
+    }
+    field.value = characters[index];
+  }
   let now = $state(Date.now());
   let dialog: HTMLDialogElement;
   let stream: EventSource | undefined;
   let retry: number;
   let watchdog: number;
-  let delay = 1000;
   let generation = 0;
+  const loadedBuild = document.querySelector<HTMLMetaElement>('meta[name="display-build"]')?.content;
   const media = matchMedia("(prefers-color-scheme: dark)");
   let dark = $state(media.matches);
   let theme = $state(localStorage.theme || "System");
-  let layout = $state(localStorage.layout || "Grid");
+  let layout = $state(["Table", "Rings"].includes(localStorage.layout) ? localStorage.layout : "Card");
   let period = $state(localStorage.period || "Today");
   let order = $state<Source[]>(JSON.parse(localStorage.order || "[]"));
   let rows = $derived([...(data?.rows ?? [])].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
@@ -45,6 +88,7 @@
   let wake: WakeLockSentinel | undefined;
   let wakeError = $state(false);
   let stale = $derived(data && (status !== "Connected" || now - Date.parse(data.updated) > 125000));
+  const connectionLabel = $derived(status + (stale ? " · Stale" : ""));
 
   $effect(() => {
     document.documentElement.dataset.theme = (
@@ -88,7 +132,6 @@
       status = "Incompatible version · Reload display";
       return;
     }
-    delay = 1000;
     status = "Connected";
     data = value;
     order = [...new Set([...order, ...value.rows.map((r) => r.id)])];
@@ -96,14 +139,13 @@
   function offline() {
     stop();
     status = "Offline";
-    retry = window.setTimeout(connect, delay);
-    delay = Math.min(30000, delay * 2);
+    retry = window.setTimeout(connect, document.hidden ? 30000 : 2000);
   }
   async function connect() {
     stop();
     const id = generation;
     try {
-      const response = await fetch("/snapshot", { cache: "no-store", signal: AbortSignal.timeout(15000) });
+      const response = await fetch("/snapshot", { cache: "no-store", signal: AbortSignal.timeout(5000) });
       if (id !== generation) return;
       if (response.status === 401) {
         data = undefined;
@@ -113,6 +155,17 @@
         return;
       }
       if (!response.ok) throw Error();
+      const serverBuild = response.headers.get("x-display-build");
+      if (loadedBuild && serverBuild && loadedBuild !== serverBuild) {
+        // Guard against a stale document being returned repeatedly on reload.
+        if (sessionStorage.displayReload !== serverBuild) {
+          sessionStorage.displayReload = serverBuild;
+          location.reload();
+          return;
+        }
+      } else if (loadedBuild && loadedBuild === serverBuild) {
+        sessionStorage.removeItem("displayReload");
+      }
       const value = await response.json();
       if (id !== generation) return;
       receive(value);
@@ -148,9 +201,29 @@
       status = "Invalid, expired or declined. Request a new code and try again.";
     } finally {
       pending = false;
-      code = "";
+      characters = Array(8).fill("");
     }
   }
+  let reloading = $state(false);
+  let reloadFailed = $state(false);
+
+  async function reloadFromDesktop() {
+    reloading = true;
+    reloadFailed = false;
+    try {
+      // Keep the current page usable if the desktop is unreachable.
+      const response = await fetch(location.pathname, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw Error();
+      location.reload();
+    } catch {
+      reloadFailed = true;
+      reloading = false;
+    }
+  }
+
   async function disconnect() {
     try {
       const r = await post("/disconnect");
@@ -174,9 +247,13 @@
         if (!pairing) connect();
       }
     };
+    const restorePage = (event: PageTransitionEvent) => {
+      if (event.persisted) resume();
+    };
     media.addEventListener("change", change);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", resume);
+    window.addEventListener("pageshow", restorePage);
     const timer = setInterval(() => (now = Date.now()), 5000);
     lock();
     if (challenge) pair(challenge);
@@ -188,6 +265,7 @@
       media.removeEventListener("change", change);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", resume);
+      window.removeEventListener("pageshow", restorePage);
     };
   });
 
@@ -236,7 +314,9 @@
   {@const pct = amount(w.usedPercent, !!data?.remaining)}
   <div class="meter">
     <div>
-      {#if layout !== "Table"}{w.label}{/if} <b>{Math.round(pct)}%</b>
+      {#if layout !== "Table"}{w.label}{/if} <b
+        style:color={quotaTextColor(w.usedPercent, data?.thresholds)}>{Math.round(pct)}%</b
+      >
     </div>
     {#if layout !== "Rings"}<div class="track">
         <div style:width={pct + "%"} style:background={quotaColor(w.usedPercent, data?.thresholds)}></div>
@@ -244,38 +324,89 @@
     <small>{reset(w.resetsAt, now)}</small>
   </div>
 {/snippet}
-<div class="display">
+<div class="display" class:standalone>
   <header>
     <h1>Token Tracker</h1>
-    {#if !pairing}<span class:warning={stale}>{status}{stale ? " · Stale" : ""}</span>{/if}
-    {#if data}<button aria-label="Settings" onclick={() => dialog.showModal()}>⚙</button>{/if}
+    {#if !pairing}
+      <div class="connection">
+        {#if status === "Offline"}
+          <button class="dashboard-icon-button reconnect" aria-label="Reconnect" title="Reconnect" onclick={connect}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">
+              <g>
+                <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
+                <path d="M6 6v3h3" />
+              </g>
+              <g transform="rotate(180 12 12)">
+                <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
+                <path d="M6 6v3h3" />
+              </g>
+            </svg>
+          </button>
+        {/if}
+        <span role="status" class:warning={stale} class:offline={status === "Offline"} class:compact={!!data} title={connectionLabel}>
+          <span class="label">{connectionLabel}</span>
+        </span>
+      </div>
+    {/if}
+    {#if data}
+      <button class="dashboard-icon-button" aria-label="Settings" title="Settings" onclick={() => dialog.showModal()}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    {/if}
   </header>
   {#if pairing}
     <form
       onsubmit={(e) => {
         e.preventDefault();
-        pair(code);
+        if (!pending && code.length === 9) pair(code);
       }}
     >
       <h2>Pair display</h2>
-      <p>
-        Open Settings → Remote Display on your computer. For Home Screen use, install first and enter a fresh
-        code in the app.
-      </p>
-      <label>
-        Pairing code<input
-          type="text"
-          inputmode="numeric"
-          autocomplete="one-time-code"
-          value={code}
-          oninput={(e) => {
-            code = e.currentTarget.value = e.currentTarget.value.replace(/[^0-9]/g, "").slice(0, 6);
-          }}
-        />
-      </label>
-      <button class="primary" disabled={pending || code.length !== 6}>Pair display</button>
+      {#if !pending}
+        <p>
+          Open Settings → Remote Display on your computer. For Home Screen use, install first and enter a fresh
+          code in the app.
+        </p>
+        <div role="group" aria-labelledby="pairing-label">
+          <div id="pairing-label">Pairing code</div>
+          <div class="pairing-code">
+            {#each characters as char, i}
+              {#if i === 4}<span aria-hidden="true">-</span>{/if}
+              <input
+                bind:this={fields[i]}
+                aria-label={`Character ${i + 1} of 8`}
+                type="text"
+                autocapitalize="characters"
+                spellcheck="false"
+                autocomplete={i === 0 ? "one-time-code" : "off"}
+                value={char}
+                onfocus={(e) => e.currentTarget.select()}
+                onkeydown={(e) => {
+                  if (e.key === "Backspace" || e.key === "Delete") {
+                    e.preventDefault();
+                    removeCharacter(i, e.key === "Backspace");
+                  }
+                }}
+                onbeforeinput={(e) => {
+                  if (e.cancelable && e.inputType.startsWith("delete")) {
+                    e.preventDefault();
+                    removeCharacter(i, e.inputType !== "deleteContentForward");
+                  }
+                }}
+                oninput={(e) => enterCharacter(i, e.currentTarget, e)}
+                onpaste={(e) => {
+                  if (!e.clipboardData) return;
+                  e.preventDefault();
+                  replaceCode(e.clipboardData.getData("text/plain"));
+                }}
+              />
+            {/each}
+          </div>
+        </div>
+        <button class="primary" disabled={code.length !== 9}>Pair display</button>
+        <small>Or scan the desktop QR code with your camera.</small>
+      {/if}
       <p role="status">{status}</p>
-      <small>Or scan the desktop QR code with your camera.</small>
     </form>
   {:else if data}
     {#if !rows.length}<p>No visible harnesses</p>
@@ -342,11 +473,8 @@
       </div>
     {/if}
     <footer>
-      <span>Updated {clock(data.updated)} · {data.remaining ? "Remaining" : "Used"}</span>
-      {#if wakeError}Wake lock unavailable{/if}
-      {#if "wakeLock" in navigator}<label>
-          Keep awake <input type="checkbox" bind:checked={awake} onchange={() => setTimeout(lock)} />
-        </label>{/if}
+      <span class="version">v{version}</span>
+      <span>Updated {clock(data.updated)}</span>
     </footer>
   {/if}
 </div>
@@ -357,7 +485,7 @@
     <button aria-label="Close" onclick={() => dialog.close()}>×</button>
   </header>
   <div class="segments">
-    {#each ["Grid", "Table", "Rings"] as option}
+    {#each ["Card", "Table", "Rings"] as option}
       <button aria-pressed={layout === option} onclick={() => (layout = option)}>{option}</button>
     {/each}
   </div>
@@ -415,7 +543,21 @@
       <button aria-pressed={theme === option} onclick={() => (theme = option)}>{option}</button>
     {/each}
   </div>
-  <button onclick={disconnect}>Disconnect</button>
+  {#if "wakeLock" in navigator}
+    <label class="awake">
+      Keep awake <input type="checkbox" bind:checked={awake} onchange={() => setTimeout(lock)} />
+    </label>
+    {#if wakeError}<p class="warning" role="alert">Wake lock unavailable</p>{/if}
+  {/if}
+  <div class="actions">
+    <button onclick={reloadFromDesktop} disabled={reloading}>
+      {reloading ? "Reloading…" : "Reload from desktop"}
+    </button>
+    <button onclick={disconnect} disabled={reloading}>Disconnect</button>
+  </div>
+  {#if reloadFailed}
+    <p class="warning" role="alert">Cannot reach the desktop. Check sharing and try again.</p>
+  {/if}
 </dialog>
 
 <style>
@@ -425,12 +567,21 @@
     font-variant-numeric: tabular-nums;
   }
   .display {
-    padding: max(2vw, env(safe-area-inset-top)) max(2vw, env(safe-area-inset-left))
+    --installed-inset: calc(max(env(safe-area-inset-top), var(--control-height)) + var(--space-3));
+    padding: max(2vw, var(--header-inset, env(safe-area-inset-top))) max(2vw, env(safe-area-inset-left))
       max(2vw, env(safe-area-inset-bottom)) max(2vw, env(safe-area-inset-right));
     display: flex;
     flex-direction: column;
     min-height: 100dvh;
     gap: 1em;
+  }
+  .display.standalone {
+    --header-inset: var(--installed-inset);
+  }
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    .display {
+      --header-inset: var(--installed-inset);
+    }
   }
   header,
   footer,
@@ -460,15 +611,31 @@
     font-size: 1em;
     margin: 0.6em 0;
   }
-  header span,
+  .connection,
   footer,
   small,
   .usage {
     color: var(--muted);
     font-size: 0.87em;
   }
+  footer .version {
+    margin-right: auto;
+  }
+  .awake {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 0.6em;
+  }
   .warning {
     color: var(--warn);
+  }
+  button.reconnect {
+    color: var(--warn);
+  }
+  button.reconnect svg {
+    width: 20px;
+    height: 20px;
   }
   article,
   dialog,
@@ -479,10 +646,11 @@
     border-radius: 0.7em;
   }
   .cards {
-    flex: 1;
+    flex: none;
     display: grid;
+    align-items: start;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1em;
+    gap: var(--space-2);
   }
   .cards.single {
     grid-template-columns: 1fr;
@@ -490,9 +658,8 @@
   article {
     display: flex;
     flex-direction: column;
-    justify-content: space-evenly;
-    gap: 0.85em;
-    padding: 1.1em;
+    gap: var(--space-2);
+    padding: var(--space-3);
   }
   b {
     font-size: 1.25em;
@@ -550,9 +717,6 @@
     grid-template-columns: repeat(auto-fit, minmax(20%, 1fr));
     text-align: center;
   }
-  .rings article {
-    padding: 0.8em;
-  }
   .rings h2 {
     font-size: 1.05em;
   }
@@ -572,7 +736,12 @@
   .ring :global(img) {
     margin: 0;
   }
-  svg {
+  .connection {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .ring svg {
     width: 100%;
     max-height: 30vh;
     fill: none;
@@ -603,15 +772,28 @@
   }
   form {
     width: min(100%, 29em);
+    grid-template-columns: minmax(0, 1fr);
     margin: auto;
     display: grid;
     gap: 1em;
   }
-  form input {
-    display: block;
-    width: 100%;
-    margin-top: 0.4em;
-    font-size: 1.4em;
+  .pairing-code {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
+  }
+  .pairing-code input {
+    width: var(--nav-button-size);
+    min-width: 0;
+    height: var(--nav-button-size);
+    padding: 0;
+    text-align: center;
+    font-size: var(--stat-value-size);
+    font-weight: bold;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
   }
   dialog {
     width: min(94vw, 36em);
@@ -636,6 +818,12 @@
   button[aria-pressed="true"] {
     background: var(--accent);
     color: var(--accent-text);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2);
   }
   .prefs {
     display: flex;
@@ -685,16 +873,38 @@
   }
   @media (max-width: 600px), (max-height: 480px) {
     .display {
-      padding: max(var(--space-3), env(safe-area-inset-top))
+      padding: max(var(--space-3), var(--header-inset, env(safe-area-inset-top)))
         max(var(--space-3), env(safe-area-inset-right))
         max(var(--space-3), env(safe-area-inset-bottom))
         max(var(--space-3), env(safe-area-inset-left));
+    }
+    .connection .compact {
+      width: var(--space-2);
+      height: var(--space-2);
+      border-radius: var(--radius-md);
+      background: var(--codex);
+    }
+    .connection .compact.warning {
+      background: var(--warn);
+    }
+    .connection .compact.offline {
+      position: absolute;
+      width: 0;
+      height: 0;
+      background: transparent;
+    }
+    .compact .label {
+      position: absolute;
+      clip-path: inset(100%);
+      white-space: nowrap;
+      width: var(--space-1);
+      overflow: hidden;
     }
     form, dialog {
       font-size: var(--dialog-title-size);
       padding: var(--space-4);
     }
-    form label, form input, .segments button {
+    .segments button {
       min-width: 0;
     }
     dialog {
@@ -704,11 +914,54 @@
     .segments button, .order button {
       padding-inline: var(--space-2);
     }
-    header, footer {
+    header {
       flex-wrap: wrap;
+    }
+    footer {
+      flex-wrap: nowrap;
+      white-space: nowrap;
+    }
+    .display {
+      gap: var(--space-2);
     }
     .cards, .rings {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .cards article {
+      width: 100%;
+      padding: var(--space-2) var(--space-3);
+      gap: var(--space-1);
+    }
+    .cards h2, .cards .meter b {
+      font-size: var(--stat-value-size);
+    }
+    .cards .meter {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: baseline;
+      column-gap: var(--space-2);
+    }
+    .cards .meter > div:first-child {
+      display: contents;
+    }
+    .cards .meter b {
+      grid-area: 1 / 3;
+    }
+    .cards .meter small {
+      grid-area: 1 / 2;
+      text-align: right;
+    }
+    .cards .track {
+      grid-column: 1 / -1;
+      margin: var(--space-1) 0 0;
+    }
+    .rings .meter + .meter {
+      border: none;
+      padding: 0;
+    }
+    .cards .usage {
+      display: flex;
+      padding-top: var(--space-1);
     }
     .usage {
       flex-wrap: wrap;
@@ -717,12 +970,12 @@
       margin-left: auto;
     }
     .ring svg {
-      max-height: none;
+      max-height: calc(2 * var(--nav-button-size));
       max-width: 50%;
     }
     .ring span {
       font-size: inherit;
-      width: 20%;
+      width: var(--control-height);
     }
     .ring span :global(img) {
       width: 100%;
@@ -760,10 +1013,7 @@
     .cards {
       grid-template-columns: minmax(0, 1fr);
     }
-    .display header span {
-      order: 1;
-      flex-basis: 100%;
-    }
+
     .prefs > div {
       width: 100%;
     }

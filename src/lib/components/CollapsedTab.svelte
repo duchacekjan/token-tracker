@@ -1,6 +1,6 @@
 <script lang="ts">
   import HarnessIcon from "./HarnessIcon.svelte";
-  import { amount as amountFor, quotaColor } from "../widgetQuota";
+  import { amount as amountFor, quotaColor, quotaTextColor } from "../widgetQuota";
   import type { QuotaWindow, Settings, Source } from "../types";
 
   interface Segment {
@@ -61,7 +61,7 @@
             {#if style === "bar"}
               <div class="bar-track"><div class="bar-fill" style:height={v ? `${v.value}%` : "0"} style:background={v?.color}></div></div>
             {:else}
-              <span class="num" class:vertical={orientation !== "upright"} class:upright={orientation === "upright"} style:color={v ? ((segment.window?.usedPercent ?? 0) >= (thresholds?.warning ?? 75) ? v.color : "var(--text)") : "var(--muted)"}>{v ? `${v.rounded}${orientation === "upright" ? "" : "%"}` : "–"}</span>
+              <span class="num" class:vertical={orientation !== "upright"} class:upright={orientation === "upright"} style:color={v ? quotaTextColor(segment.window?.usedPercent ?? 0, thresholds) : "var(--muted)"}>{v ? `${v.rounded}${orientation === "upright" ? "" : "%"}` : "–"}</span>
             {/if}
           {/if}
         </div>
