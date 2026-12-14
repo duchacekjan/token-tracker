@@ -26,7 +26,6 @@ rcgen = "0.13"
 time = "0.3"
 rand = "0.8"
 sha2 = "0.10"
-mdns-sd = { version = "0.22", default-features = false }
 netdev = { version = "0.48", default-features = false, features = ["gateway"] }
 qrcode = {version="0.14",default-features=false, features=["svg"]}
 async-stream = "0.3"
@@ -52,6 +51,9 @@ aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
 pbkdf2 = "0.12"
 sha1 = "0.10"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+mdns-sd = { version = "0.22", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -1,4 +1,12 @@
-use super::{digest, PORT, USE_HTTPS};
+use super::digest;
+#[cfg(target_os = "macos")]
+mod bonjour;
+#[cfg(target_os = "macos")]
+pub use bonjour::Advertisement;
+
+#[cfg(not(target_os = "macos"))]
+use super::{PORT, USE_HTTPS};
+#[cfg(not(target_os = "macos"))]
 use mdns_sd::{DaemonEvent, IfKind, ServiceDaemon, ServiceInfo};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, net::Ipv4Addr, path::Path};
@@ -50,6 +58,7 @@ impl Preferences {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Lan {
     pub interface: String,
+    pub index: u32,
     pub ip: Ipv4Addr,
     pub mask: Ipv4Addr,
     pub gateway: Ipv4Addr,
@@ -128,6 +137,7 @@ pub async fn available() -> Vec<Lan> {
                     continue;
                 };
                 lans.push(Lan {
+                    index: nic.index,
                     interface: nic.friendly_name.as_ref().unwrap_or(&nic.name).clone(),
                     ip: addr.addr(),
                     mask: addr.netmask(),
@@ -157,14 +167,16 @@ pub fn select<'a>(lans: &'a [Lan], trusted: &BTreeSet<String>, preferred: &str) 
     lans.iter().find(|lan| trusted.contains(&lan.id))
 }
 
+#[cfg(not(target_os = "macos"))]
 pub struct Advertisement {
     daemon: ServiceDaemon,
     service: String,
     events: mdns_sd::Receiver<DaemonEvent>,
 }
 
+#[cfg(not(target_os = "macos"))]
 impl Advertisement {
-    pub async fn publish(name: &str, ip: Ipv4Addr) -> anyhow::Result<Self> {
+    pub async fn publish(name: &str, ip: Ipv4Addr, _index: u32) -> anyhow::Result<Self> {
         let kind = if USE_HTTPS {
             "_https._tcp.local."
         } else {
@@ -222,6 +234,7 @@ impl Advertisement {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 impl Drop for Advertisement {
     fn drop(&mut self) {
         let _ = self.daemon.unregister(&self.service);
@@ -253,23 +266,39 @@ mod tests {
     async fn local_announcement_resolves() {
         let name = format!("tt-test-{}.local", std::process::id());
         let ip = Ipv4Addr::LOCALHOST;
-        let ad = Advertisement::publish(&name, ip).await.unwrap();
-        let resolver = ServiceDaemon::new().unwrap();
-        resolver.disable_interface(IfKind::All).unwrap();
-        resolver.enable_interface(IfKind::Addr(ip.into())).unwrap();
-        let events = resolver
-            .resolve_hostname(&format!("{name}."), Some(3000))
-            .unwrap();
-        let mut resolved = false;
-        while let Ok(event) = events.recv_timeout(std::time::Duration::from_secs(4)) {
-            if let mdns_sd::HostnameResolutionEvent::AddressesFound(_, addresses) = event {
-                resolved = addresses.iter().any(|a| a.to_ip_addr() == ip);
-                break;
-            }
+        let index = netdev::get_interfaces()
+            .into_iter()
+            .find(|nic| nic.ipv4.iter().any(|a| a.addr() == ip))
+            .unwrap()
+            .index;
+        let ad = Advertisement::publish(&name, ip, index).await.unwrap();
+        #[cfg(target_os = "macos")]
+        {
+            use std::net::ToSocketAddrs;
+            assert!((name.as_str(), 8743)
+                .to_socket_addrs()
+                .unwrap()
+                .any(|a| a.ip() == ip));
         }
-        let _ = resolver.shutdown();
+        #[cfg(not(target_os = "macos"))]
+        {
+            let resolver = ServiceDaemon::new().unwrap();
+            resolver.disable_interface(IfKind::All).unwrap();
+            resolver.enable_interface(IfKind::Addr(ip.into())).unwrap();
+            let events = resolver
+                .resolve_hostname(&format!("{name}."), Some(3000))
+                .unwrap();
+            let mut resolved = false;
+            while let Ok(event) = events.recv_timeout(std::time::Duration::from_secs(4)) {
+                if let mdns_sd::HostnameResolutionEvent::AddressesFound(_, addresses) = event {
+                    resolved = addresses.iter().any(|a| a.to_ip_addr() == ip);
+                    break;
+                }
+            }
+            let _ = resolver.shutdown();
+            assert!(resolved);
+        }
         drop(ad);
-        assert!(resolved);
     }
 
     #[test]
@@ -277,6 +306,7 @@ mod tests {
         let gateway = Ipv4Addr::new(192, 168, 1, 1);
         let mut home = Lan {
             interface: "Wi-Fi".into(),
+            index: 1,
             ip: Ipv4Addr::new(192, 168, 1, 4),
             mask: Ipv4Addr::new(255, 255, 255, 0),
             gateway,

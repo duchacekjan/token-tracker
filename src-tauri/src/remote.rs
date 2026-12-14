@@ -174,7 +174,7 @@ struct Session {
 impl Session {
     async fn reconcile(&mut self, app: &tauri::AppHandle) -> anyhow::Result<()> {
         self.lans = network::available().await;
-        if let Some(active) = &self.running {
+        if let Some(active) = &mut self.running {
             if self.lans.contains(&active.lan) && !*active.server.stopped.borrow() {
                 active.advertisement.check()?;
                 *active.server.verified.lock().unwrap() = std::time::SystemTime::now();
@@ -189,7 +189,7 @@ impl Session {
             return Ok(());
         };
         let name = &self.preferences.hostname;
-        let advertisement = Advertisement::publish(name, lan.ip).await?;
+        let advertisement = Advertisement::publish(name, lan.ip, lan.index).await?;
         // Probing takes time. Revalidate before opening the LAN listener.
         self.lans = network::available().await;
         if !self.lans.contains(&lan) {
