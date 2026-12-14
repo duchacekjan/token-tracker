@@ -85,6 +85,7 @@ impl TrayIcon {
             tray_target.setWantsLayer(true);
 
             button.addSubview(&tray_target);
+            tray_target.sync_native_menu();
 
             tray_target
         };
@@ -123,6 +124,7 @@ impl TrayIcon {
 
                 *tray_target.ivars().menu.borrow_mut() = menu;
             }
+            tray_target.sync_native_menu();
         }
         self.attrs.menu = menu;
     }
@@ -221,6 +223,7 @@ impl TrayIcon {
     pub fn set_show_menu_on_left_click(&mut self, enable: bool) {
         if let Some(tray_target) = &self.tray_target {
             tray_target.ivars().menu_on_left_click.set(enable);
+            tray_target.sync_native_menu();
         }
         self.attrs.menu_on_left_click = enable;
     }
@@ -228,6 +231,7 @@ impl TrayIcon {
     pub fn set_show_menu_on_right_click(&mut self, enable: bool) {
         if let Some(tray_target) = &self.tray_target {
             tray_target.ivars().menu_on_right_click.set(enable);
+            tray_target.sync_native_menu();
         }
         self.attrs.menu_on_right_click = enable;
     }
@@ -456,6 +460,20 @@ define_class!(
 );
 
 impl TrayTarget {
+    // When both buttons open the same menu, let AppKit track the original
+    // click in the menu bar of the clicked display, including fullscreen Spaces.
+    // Hide only the event overlay so the NSStatusBarButton receives the event.
+    fn sync_native_menu(&self) {
+        let state = self.ivars();
+        let menu = state.menu.borrow().clone();
+        let native =
+            state.menu_on_left_click.get() && state.menu_on_right_click.get() && menu.is_some();
+        state
+            .status_item
+            .setMenu(if native { menu.as_deref() } else { None });
+        self.setHidden(native);
+    }
+
     fn update_dimensions(&self) {
         let mtm = MainThreadMarker::from(self);
         let button = self.ivars().status_item.button(mtm).unwrap();
