@@ -12,6 +12,7 @@ use axum::{
 };
 use axum_server::{tls_rustls::RustlsConfig, Handle};
 use rand::{rngs::OsRng, Rng};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -105,11 +106,30 @@ struct Pending {
     reply: oneshot::Sender<String>,
     expires: Instant,
 }
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+enum Device {
+    Original(String),
+    Named { label: String, name: String },
+}
+impl Device {
+    fn label(&self) -> &str {
+        match self {
+            Self::Original(label) | Self::Named { label, .. } => label,
+        }
+    }
+    fn name(&self) -> Option<&str> {
+        match self {
+            Self::Original(_) => None,
+            Self::Named { name, .. } => Some(name),
+        }
+    }
+}
 #[derive(Default)]
 struct Access {
     invite: Option<Invite>,
     pending: Option<Pending>,
-    devices: BTreeMap<String, String>,
+    devices: BTreeMap<String, Device>,
 }
 impl Access {
     fn expire(&mut self) {
@@ -129,9 +149,32 @@ impl Access {
         }
     }
     fn save(&self, path: &Path) -> std::io::Result<()> {
+        Self::save_devices(path, &self.devices)
+    }
+    fn save_devices(path: &Path, devices: &BTreeMap<String, Device>) -> std::io::Result<()> {
         let mut tmp = tempfile::NamedTempFile::new_in(path)?;
-        serde_json::to_writer(&mut tmp, &self.devices)?;
+        serde_json::to_writer(&mut tmp, devices)?;
         tmp.persist(path.join("devices.json"))?;
+        Ok(())
+    }
+    fn rename(&mut self, path: &Path, id: &str, name: Option<&str>) -> Result<(), String> {
+        let name = name.ok_or("Device name is required.")?.trim();
+        let device = self.devices.get(id).ok_or("Device not found.")?;
+        let label = device.label().to_owned();
+        let mut devices = self.devices.clone();
+        devices.insert(
+            id.to_owned(),
+            if name.is_empty() {
+                Device::Original(label)
+            } else {
+                Device::Named {
+                    label,
+                    name: name.to_owned(),
+                }
+            },
+        );
+        Self::save_devices(path, &devices).map_err(|e| e.to_string())?;
+        self.devices = devices;
         Ok(())
     }
 }
@@ -678,6 +721,7 @@ pub async fn remote_display(
     state: tauri::State<'_, Remote>,
     action: String,
     value: String,
+    name: Option<String>,
 ) -> Result<Value, String> {
     let mut session = state.0.lock().await;
     let dir = display_dir(&app).map_err(|e| e.to_string())?;
@@ -716,6 +760,9 @@ pub async fn remote_display(
         session.refresh(&app).await;
     }
     let Some(active) = &session.running else {
+        if action == "rename" {
+            return Err("Device not found.".into());
+        }
         return Ok(json!({
             "interfaces":session.lans, "https":USE_HTTPS, "enabled":session.preferences.enabled,
             "trusted":session.preferences.trusted, "networkError":session.error,
@@ -734,8 +781,10 @@ pub async fn remote_display(
             if action == "approve" {
                 let token = secret();
                 let hash = digest(&token);
-                a.devices
-                    .insert(hash.clone(), format!("{} · {}", p.peer.ip(), &p.id[..6]));
+                a.devices.insert(
+                    hash.clone(),
+                    Device::Original(format!("{} · {}", p.peer.ip(), &p.id[..6])),
+                );
                 if let Err(e) = a.save(&s.dir) {
                     a.devices.remove(&hash);
                     return Err(e.to_string());
@@ -750,6 +799,7 @@ pub async fn remote_display(
             a.devices.remove(&value);
             a.save(&s.dir).map_err(|e| e.to_string())?;
         }
+        "rename" => a.rename(&s.dir, &value, name.as_deref())?,
         _ => {}
     }
     let url = s.url();
@@ -773,13 +823,44 @@ pub async fn remote_display(
         "fingerprint": s.fingerprint,
         "invite": invitation,
         "pending": a.pending.as_ref().map(|p|json!({"id":p.id,"ip":p.peer.ip()})),
-        "devices": a.devices
+        "devices": a.devices.iter().map(|(id, device)| (id, device.label())).collect::<BTreeMap<_, _>>(),
+        "deviceNames": a.devices.iter().filter_map(|(id, device)| device.name().map(|name| (id, name))).collect::<BTreeMap<_, _>>()
     }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn device_names_preserve_existing_pairings() {
+        let temp = tempfile::tempdir().unwrap();
+        let devices = serde_json::from_str(r#"{"hash":"192.168.1.2 · abc123"}"#).unwrap();
+        let mut access = Access {
+            devices,
+            ..Default::default()
+        };
+        assert!(access.rename(temp.path(), "hash", None).is_err());
+        assert!(access
+            .rename(temp.path(), "unknown", Some("Tablet"))
+            .is_err());
+        assert!(access
+            .rename(&temp.path().join("missing"), "hash", Some("Tablet"))
+            .is_err());
+        assert_eq!(access.devices["hash"].name(), None);
+        access
+            .rename(temp.path(), "hash", Some("  Tablet  "))
+            .unwrap();
+        let saved: BTreeMap<String, Device> =
+            serde_json::from_slice(&fs::read(temp.path().join("devices.json")).unwrap()).unwrap();
+        assert_eq!(saved["hash"].label(), "192.168.1.2 · abc123");
+        assert_eq!(saved["hash"].name(), Some("Tablet"));
+        access.devices = saved;
+        access.rename(temp.path(), "hash", Some("  ")).unwrap();
+        let saved: BTreeMap<String, Device> =
+            serde_json::from_slice(&fs::read(temp.path().join("devices.json")).unwrap()).unwrap();
+        assert_eq!(saved["hash"].label(), "192.168.1.2 · abc123");
+        assert_eq!(saved["hash"].name(), None);
+    }
     #[test]
     fn single_use_both_ways() {
         for manual in [true, false] {
@@ -969,7 +1050,7 @@ mod tests {
             .lock()
             .unwrap()
             .devices
-            .insert(hash.clone(), "device".into());
+            .insert(hash.clone(), Device::Original("device".into()));
         let snapshot = client
             .get(format!("{url}/snapshot"))
             .header("cookie", cookie.split(';').next().unwrap())
