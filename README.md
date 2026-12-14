@@ -42,6 +42,8 @@ Token Tracker stores the sharing switch and hashes of the router IPv4 and hardwa
 
 ### Display settings and privacy
 
+On small screens, the dot beside Settings is green when connected with fresh data and amber when offline, loading or showing stale data. Screen readers announce the status. Home Screen and fullscreen modes leave extra room above the header for the system bar.
+
 Open the gear to select Grid, Table or Rings, theme, usage period and harness order. Drag a handle or use the arrow buttons. Preferences belong to this browser and origin. Quotas use the desktop widget's selection, thresholds and used/remaining mode. Usage always shows tokens consumed and known USD cost. Partial pricing is marked separately. An em dash means unavailable. Today, Monday–Sunday, calendar month and each harness's billing cycle use desktop local dates and session start times, independently of Dashboard filters. Billing defaults to calendar month and clamps the anchor to short months.
 
 A connected stream keeps a shared desktop refresh running about once per minute. Updates include sanitized quota windows, reset times, refresh status, thresholds and per-harness aggregate usage with period bounds. The server exposes no session records, paths, provider text, credentials, desktop commands or sign-in actions. The desktop keeps device IP labels and hashed session tokens locally. The browser receives an HttpOnly, SameSite=Strict cookie valid for up to a year. Revocation cannot erase information already viewed or captured. Revoke devices before changing origins or retiring a desktop.
@@ -59,7 +61,7 @@ The desktop creates a local root per origin, discards its signing key and stores
 - Allow inbound TCP 8743 on the desktop firewall for the trusted subnet only. Never forward the port. Both devices must be on the same subnet. Guest Wi-Fi, client isolation and VPNs can prevent connectivity. Allow local network access on macOS and permit the app on trusted private networks in Windows Firewall. Switching origins requires pairing again.
 - If no verified router appears, check the selected adapter and IPv4 gateway. For HTTPS trust issues, check device clocks, IP address and fingerprint.
 - The footer shows the snapshot time. Choose whether percentages show remaining or used quota on desktop under **Settings → Widget → Show remaining instead of used**.
-- After a connection failure, the display retries every two seconds while visible and every 30 seconds in the background. Returning to the page triggers a refresh. Tap the circular arrows before **Offline** to reconnect immediately. The gear opens display settings. **Keep awake** requests Screen Wake Lock when available. If unavailable, check Low Power Mode or adjust **Display & Brightness → Auto-Lock** temporarily and restore it afterward.
+- After a connection failure, the display retries every two seconds while visible and every 30 seconds in the background. Returning to the page triggers a refresh. Tap the circular arrows beside the connection status to reconnect immediately. The gear opens display settings. **Keep awake** requests Screen Wake Lock when available. If unavailable, check Low Power Mode or adjust **Display & Brightness → Auto-Lock** temporarily and restore it afterward.
 
 ### Validation on a physical iPad
 

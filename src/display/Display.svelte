@@ -22,6 +22,7 @@
     thresholds: WidgetThresholds;
   };
   let { challenge }: { challenge: string } = $props();
+  const standalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
   let data = $state<Snapshot>();
   let status = $state("Loading");
   let pairing = $state(false);
@@ -85,6 +86,7 @@
   let wake: WakeLockSentinel | undefined;
   let wakeError = $state(false);
   let stale = $derived(data && (status !== "Connected" || now - Date.parse(data.updated) > 125000));
+  const connectionLabel = $derived(status + (stale ? " · Stale" : ""));
 
   $effect(() => {
     document.documentElement.dataset.theme = (
@@ -287,11 +289,11 @@
     <small>{reset(w.resetsAt, now)}</small>
   </div>
 {/snippet}
-<div class="display">
+<div class="display" class:standalone>
   <header>
     <h1>Token Tracker</h1>
     {#if !pairing}
-      <span class="connection" class:warning={stale}>
+      <div class="connection">
         {#if status === "Offline"}
           <button class="dashboard-icon-button" aria-label="Reconnect" title="Reconnect" onclick={connect}>
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16">
@@ -306,8 +308,10 @@
             </svg>
           </button>
         {/if}
-        {status}{stale ? " · Stale" : ""}
-      </span>
+        <span role="status" class:warning={stale} class:compact={!!data} title={connectionLabel}>
+          <span class="label">{connectionLabel}</span>
+        </span>
+      </div>
     {/if}
     {#if data}
       <button class="dashboard-icon-button" aria-label="Settings" title="Settings" onclick={() => dialog.showModal()}>
@@ -517,12 +521,21 @@
     font-variant-numeric: tabular-nums;
   }
   .display {
-    padding: max(2vw, env(safe-area-inset-top)) max(2vw, env(safe-area-inset-left))
+    --installed-inset: calc(max(env(safe-area-inset-top), var(--control-height)) + var(--space-3));
+    padding: max(2vw, var(--header-inset, env(safe-area-inset-top))) max(2vw, env(safe-area-inset-left))
       max(2vw, env(safe-area-inset-bottom)) max(2vw, env(safe-area-inset-right));
     display: flex;
     flex-direction: column;
     min-height: 100dvh;
     gap: 1em;
+  }
+  .display.standalone {
+    --header-inset: var(--installed-inset);
+  }
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    .display {
+      --header-inset: var(--installed-inset);
+    }
   }
   header,
   footer,
@@ -552,7 +565,7 @@
     font-size: 1em;
     margin: 0.6em 0;
   }
-  header span,
+  .connection,
   footer,
   small,
   .usage {
@@ -795,10 +808,26 @@
   }
   @media (max-width: 600px), (max-height: 480px) {
     .display {
-      padding: max(var(--space-3), env(safe-area-inset-top))
+      padding: max(var(--space-3), var(--header-inset, env(safe-area-inset-top)))
         max(var(--space-3), env(safe-area-inset-right))
         max(var(--space-3), env(safe-area-inset-bottom))
         max(var(--space-3), env(safe-area-inset-left));
+    }
+    .connection .compact {
+      width: var(--space-2);
+      height: var(--space-2);
+      border-radius: var(--radius-md);
+      background: var(--codex);
+    }
+    .connection .compact.warning {
+      background: var(--warn);
+    }
+    .compact .label {
+      position: absolute;
+      clip-path: inset(100%);
+      white-space: nowrap;
+      width: var(--space-1);
+      overflow: hidden;
     }
     form, dialog {
       font-size: var(--dialog-title-size);
@@ -870,10 +899,7 @@
     .cards {
       grid-template-columns: minmax(0, 1fr);
     }
-    .display header span {
-      order: 1;
-      flex-basis: 100%;
-    }
+
     .prefs > div {
       width: 100%;
     }

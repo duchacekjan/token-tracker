@@ -125,6 +125,53 @@ test("revoked and incompatible streams clear private values", async ({ page }) =
 test.describe("phone display", () => {
   test.use({ isMobile: true, hasTouch: true });
 
+  test("mobile connection dot stays beside Settings and reports offline", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.addInitScript(() => {
+      (window as any).EventSource = class {
+        constructor() { (window as any).stream = this; }
+        close() {}
+      };
+    });
+    await display(page, 1);
+    await page.goto("/src/display/index.html");
+    const dot = page.locator(".connection [role=status]");
+    const settings = page.getByRole("button", { name: "Settings" });
+    await expect(dot).toHaveText("Connected");
+    await expect(page.locator(".display")).toHaveCSS("padding-top", "12px");
+    const checkDot = async (token: string) => {
+      await expect(dot).toHaveCSS("width", "8px");
+      await expect(dot).toHaveCSS("height", "8px");
+      expect(await dot.evaluate((el, token) => {
+        const style = getComputedStyle(el);
+        const color = style.getPropertyValue(token).trim();
+        const rgb = color.slice(1).match(/../g)!.map(hex => parseInt(hex, 16));
+        return style.backgroundColor === "rgb(" + rgb.join(", ") + ")";
+      }, token)).toBe(true);
+      const box = (await dot.boundingBox())!;
+      const gear = (await settings.boundingBox())!;
+      expect(box.x + box.width).toBeLessThan(gear.x);
+      expect(Math.abs(box.y + box.height / 2 - gear.y - gear.height / 2)).toBeLessThan(1);
+    };
+    await checkDot("--codex");
+    await page.evaluate(() => (window as any).stream.onerror());
+    await expect(dot).toContainText("Offline");
+    await expect(page.getByRole("button", { name: "Reconnect" })).toBeVisible();
+    await checkDot("--warn");
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(dot).toHaveCSS("width", "8px");
+  });
+
+  test("Home Screen mode reserves space for the system bar", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
+    await display(page, 1);
+    await page.goto("/src/display/index.html");
+    for (const size of [{ width: 390, height: 844 }, { width: 1024, height: 768 }]) {
+      await page.setViewportSize(size);
+      await expect(page.locator(".display")).toHaveCSS("padding-top", "44px");
+    }
+  });
+
   for (const [width, height] of [[320, 568], [390, 844]]) {
     test(`pair, rotate and switch layouts at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height });
