@@ -101,7 +101,7 @@
       </div>
     {/if}
     {#each Object.entries(status.devices) as [id, label]}
-      <p>{label} <button onclick={() => run("revoke", id)}>Revoke</button></p>
+      <p class="device">{label} <button onclick={() => run("revoke", id)}>Revoke</button></p>
     {/each}
   {:else}
     {#if !status?.enabled}
@@ -196,6 +196,8 @@
 
 <style>
   .preference { flex-wrap: wrap; }
+  .device { display: flex; align-items: center; gap: var(--space-2); }
+  .device button { margin-inline-start: auto; }
   select { max-width: 100%; }
   summary { cursor: pointer; color: var(--muted); }
   details { padding-block: var(--space-2); }
