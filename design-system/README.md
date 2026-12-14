@@ -42,7 +42,7 @@ Token Tracker is a quiet, dense desktop utility: a session table, a dashboard of
 ### Space, size and shape
 
 - Spacing steps are small and exact: `space-1` 4, `space-2` 8, `space-2-5` 10, `space-3` 12, `space-3-5` 14, `space-4` 16 px. Content padding is 14px top, 16px sides and bottom.
-- Controls are compact: 5px 12px button padding, 5px 8px input padding; toolbar controls on the Dashboard are `control-height` 32px.
+- Controls are compact: 5px 12px button padding, 5px 8px input padding; Settings fields, selects and Dashboard toolbar controls are `control-height` 32px.
 - Radii by role: `radius-md` 6px for controls, `radius-lg` 8px for cards, tables and sections, `radius-popup` 9px, `radius-dialog` 10px, `radius-xl` 12px for the widget and small dialogs, `radius-pill` for badges and switches, `radius-sm` 4px for tags.
 - Fixed chrome: `sidebar-width` 52px with `nav-button-size` 36px buttons; `widget-width` 194px; Settings content up to `settings-content-max-width` 720px.
 

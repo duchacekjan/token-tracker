@@ -11,7 +11,7 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 - **Remote Display.** Open the read-only display on a phone or tablet. On narrow screens Grid and Rings stack vertically, and Table places each harness and its usage above the Session and Weekly columns. Rotate the phone to use the extra width.
 - **CSV export.** Writes the filtered sessions, transcripts or turns to a CSV file. See [CSV export](#csv-export).
 - **Session detail.** Shows the token usage of one session, broken down by transcript.
-- **Settings.** Adds extra log directories for Claude, Codex, Gemini or Antigravity, and sets an optional billing cycle start date per harness with a calendar date input. See **Billing cycle** under [Where logs are read from](#where-logs-are-read-from).
+- **Settings.** Dropdowns, text fields and date inputs share a 32px height. Adds extra log directories for Claude, Codex, Gemini or Antigravity, and sets an optional billing cycle start date per harness with a calendar date input. See **Billing cycle** under [Where logs are read from](#where-logs-are-read-from).
 - **Pricing refresh.** Downloads current model prices and adds changes to the price history. See [Pricing](#pricing).
 
 ## Design system

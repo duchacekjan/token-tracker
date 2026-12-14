@@ -463,6 +463,19 @@ test("restart failure retries relaunch without reinstalling or redownloading", a
   expect(calls.filter(c => c === "plugin:updater|install")).toHaveLength(1);
 });
 
+test("Settings selects, text fields and date controls share one height", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.locator(".settings-content");
+  await expect(settings.getByLabel("Local hostname (optional)")).toBeVisible();
+  for (const selector of ["select", 'input[type="text"]', ".date-field"]) {
+    const fields = settings.locator(selector);
+    await expect(fields.first()).toBeVisible();
+    for (const field of await fields.all()) await expect(field).toHaveCSS("height", "32px");
+  }
+  await expect(settings.getByRole("switch", { name: "Enable sharing" })).toHaveCSS("height", "20px");
+});
+
 test("sharing switch shows IP fallback and both pairing methods", async ({ page }) => {
   await mockUpdater(page);
   await page.goto("/");

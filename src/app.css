@@ -1,4 +1,5 @@
 :root {
+  --control-height: 32px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
@@ -433,6 +434,13 @@ h2 {
   gap: 8px;
   margin-top: 8px;
 }
+.settings-content :is(select, input[type="text"], input[type="search"], .date-field) {
+  height: var(--control-height);
+}
+.settings-content select {
+  -webkit-appearance: menulist-button;
+}
+
 .addrow input {
   flex: 1;
 }

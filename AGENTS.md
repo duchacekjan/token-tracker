@@ -23,6 +23,7 @@
 ## Design system
 
 - `design-system/` is the source of truth for all UI: tokens in `design-system/tokens.json`, usage rules in `design-system/README.md`, component guidelines and reference previews in `design-system/components/<Component>/`, and the clickable reference `design-system/components/AppMockup/preview.html`. The published copy is https://claude.ai/artifact/EDMeAjJapZMJvX37drQtR5.
+- Keep Settings selects, text fields and date triggers at the same `control-height`. Preserve switch and radio sizing.
 - Strictly follow the design system for every UI change: use only its colour, type, spacing, radius, shadow and z-index tokens (as CSS custom properties from `src/app.css`), its component patterns, and its copy and number-formatting rules. Never add a hardcoded colour, size, radius or shadow that has no token.
 - Any deviation needs the user's explicit approval before it is made. Record each approved deviation under "Approved deviations" in `design-system/DEVIATIONS.md` (date, what, where, why, who approved) in the same commit as the change. Unapproved deviations are not allowed.
 - When an approved change alters the system itself (a new or changed token, component or rule), update `design-system/` in the same commit: `tokens.json`, `README.md`, and the affected component's `README.md` and `preview.html`. Keep `src/app.css` custom properties and `design-system/tokens.json` in sync.
