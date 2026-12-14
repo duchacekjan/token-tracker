@@ -5,9 +5,7 @@ This is the crates.io `tray-icon` 0.25.1 source with the macOS popup fix from
 (commit `8cd6dce`) adapted to this release. It uses `popUpStatusItemMenu` and
 retains the menu before the modal call so menu actions can replace it safely.
 
-When both mouse buttons open the same menu, attach it to `NSStatusItem.menu`
-and hide the event overlay. AppKit receives the original click on the display
-where it occurred. Token Tracker listens for menu actions and does not use raw
-tray mouse events, which the hidden overlay no longer emits. Reapply this
-choice on menu replacement, click policy changes and status item recreation.
-Keep the #318 popup path for single-button policies and programmatic opens.
+For left and right clicks, the overlay covers the button’s local bounds.
+Open the menu at the pointer in AppKit screen coordinates with a nil view.
+This avoids relying on the status item window to identify the fullscreen
+display. Keep the #318 status-item fallback for programmatic opens.
