@@ -476,6 +476,76 @@ test("Settings selects, text fields and date controls share one height", async (
   await expect(settings.getByRole("switch", { name: "Enable sharing" })).toHaveCSS("height", "20px");
 });
 
+test("paired displays can be renamed and revoked", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const w = window as any;
+    const bridge = w.__TAURI_INTERNALS__;
+    const invoke = bridge.invoke;
+    const devices: Record<string, string> = {
+      first: "192.168.25.106 · 63d893",
+      second: "192.168.25.101 · 90a475",
+    };
+    const deviceNames: Record<string, string> = {};
+    w.__deviceActions = [];
+    bridge.invoke = async (command: string, args: any) => {
+      if (command !== "remote_display") return invoke(command, args);
+      if (args.action === "rename") {
+        w.__deviceActions.push({ action: args.action, value: args.value, name: args.name });
+        const name = args.name.trim();
+        if (name) deviceNames[args.value] = name;
+        else delete deviceNames[args.value];
+      }
+      if (args.action === "revoke") {
+        w.__deviceActions.push({ action: args.action, value: args.value });
+        delete devices[args.value];
+        delete deviceNames[args.value];
+      }
+      return { enabled: true, trusted: [], https: false, url: "http://192.168.25.1:8743", devices: { ...devices }, deviceNames: { ...deviceNames } };
+    };
+  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  const first = page.locator(".device").first();
+  const second = page.locator(".device").nth(1);
+  await expect(first).toBeVisible();
+  const firstEdit = first.getByRole("button", { name: "Rename device" });
+  const firstRevoke = first.getByRole("button", { name: "Revoke" });
+  const secondRevoke = second.getByRole("button", { name: "Revoke" });
+  await expect(firstEdit.locator("svg")).toBeVisible();
+  expect((await firstEdit.boundingBox())!.x).toBeLessThan((await first.getByText("192.168.25.106 · 63d893").boundingBox())!.x);
+  expect(Math.abs((await firstRevoke.boundingBox())!.x - (await secondRevoke.boundingBox())!.x)).toBeLessThan(1);
+
+  await firstEdit.click();
+  const name = first.getByRole("textbox", { name: "Device name" });
+  await expect(name).toBeFocused();
+  await name.fill("Living room");
+  await page.waitForTimeout(1200);
+  await expect(name).toHaveValue("Living room");
+  await first.getByRole("button", { name: "Cancel" }).click();
+  await expect(name).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__deviceActions)).toEqual([]);
+
+  await firstEdit.click();
+  await name.fill("Living room");
+  await first.getByRole("button", { name: "Save" }).click();
+  await expect(first.getByText("Living room", { exact: true })).toBeVisible();
+  await expect(first.getByText("192.168.25.106 · 63d893", { exact: true })).toBeVisible();
+  await firstEdit.click();
+  await name.fill("");
+  await first.getByRole("button", { name: "Save" }).click();
+  await expect(first.getByText("Living room", { exact: true })).toHaveCount(0);
+  await expect(first.getByText("192.168.25.106 · 63d893", { exact: true })).toBeVisible();
+  await firstRevoke.click();
+  await expect(page.locator(".device")).toHaveCount(1);
+  await expect(page.locator(".device").first()).toContainText("192.168.25.101 · 90a475");
+  expect(await page.evaluate(() => (window as any).__deviceActions)).toEqual([
+    { action: "rename", value: "first", name: "Living room" },
+    { action: "rename", value: "first", name: "" },
+    { action: "revoke", value: "first" },
+  ]);
+});
+
 test("sharing trusts a LAN and pairs using the selected IP address", async ({ page }) => {
   await mockUpdater(page);
   await page.goto("/");
