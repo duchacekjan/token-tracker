@@ -75,7 +75,7 @@ For a reproducible test, run `TOKEN_TRACKER_DISPLAY_FIXTURE=1 npm run tauri dev`
 - Disconnect internet while keeping Wi-Fi active. Test Wi-Fi loss, host sleep, resume, revocation, restart, pairing at a new IP after a DHCP change, an untrusted LAN and a return to a trusted LAN. For HTTPS builds, remove fixture trust afterward.
 - Restart without the fixture flag and repeat pairing for live data. Compare every visible window against the expanded widget for two refreshes, hide the widget, minimize to tray and confirm two further updates. Upgrade the desktop while the display stays open. Verify automatic refresh at the same address, saved preferences and pairing. Repeat with the Home Screen app suspended and then resume it.
 
-`npm run build` builds both frontends. `npm run build:display` regenerates only the standalone bundle under `dist/remote`. Tauri embeds it when compiling Rust. Rebuild the display and restart Tauri after changing standalone assets during development.
+`npm run build` builds both frontends. `npm run build:display` regenerates only the standalone bundle under `dist/remote`. Tauri embeds it when compiling Rust. After changing display code during development, run `npm run build:display`. The Tauri dev watcher monitors `dist/remote` and rebuilds the desktop app to serve the new bundle. A session started before the watcher was configured needs a one-time restart to watch that folder.
 
 ## Harness icons
 
