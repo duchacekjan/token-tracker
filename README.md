@@ -18,6 +18,46 @@ It is built with Tauri v2 (Rust backend), Svelte 5 and TypeScript. The app reads
 
 The app's visual language lives in [`design-system/`](design-system/README.md): tokens (`tokens.json`, mirrored by the custom properties in `src/app.css`), usage rules, component guidelines with reference previews, and a clickable mockup of the whole app (`design-system/components/AppMockup/preview.html`). UI changes follow it strictly; approved deviations and known baseline gaps are recorded in [`design-system/DEVIATIONS.md`](design-system/DEVIATIONS.md).
 
+## Remote Display
+
+Remote Display serves a read-only web app from the desktop installer. Sharing starts off. Use it only on a trusted private network. The desktop must stay running, but you can hide the widget and minimize to the tray. The display, its icons and its live connection work over the LAN without internet. Live provider requests still need desktop connectivity.
+
+### Set up HTTPS and pair
+
+1. On the desktop open **Settings → Remote Display**. Select the Wi-Fi or Ethernet private IPv4 address. For a stable URL, enter the computer's existing Bonjour/mDNS hostname such as `studio.local` if it resolves to that address. Token Tracker does not advertise a new hostname. Otherwise leave the hostname blank and reserve the address in the router. Select **Enable sharing**.
+2. Transfer **only** the displayed `TokenTracker.cer` file to the iPad using a trusted channel such as AirDrop to your own device. Compare the certificate's SHA-256 fingerprint in its details with the desktop value before trusting it. If you cannot verify it, stop. A trusted root can authorize certificates across the device. Never bypass a certificate warning.
+3. On iPad install the downloaded profile in **Settings → General → VPN & Device Management**, then enable full trust for this root in **General → About → Certificate Trust Settings**. Permit local network access if prompted. Open the exact displayed HTTPS address in Safari.
+4. For Home Screen use, the recommended provisional sequence is **Share → Add to Home Screen**, launch the installed app, then pair there. In desktop Settings choose **Pair a display**. Type or paste the six digits on the iPad, including any leading zeros. Select **Pair display** and approve the matching request on the desktop within one minute.
+5. For Safari you can instead scan the QR with Camera and approve on the desktop. If Home Screen launches unpaired after a Safari pairing, generate a fresh invitation and use the manual flow there. Safari and Home Screen storage may be separate. No camera is required for manual pairing.
+
+The QR and code share one invitation. It expires after two minutes or five failed attempts. The first valid submission consumes both methods. Cancel, regenerate or decline to discard it. Never share the QR, code or invitation link. Verify the requesting IP and timing before approval. **Disconnect** removes this browser's session. **Revoke** on desktop removes a paired device and ends its stream. **Disable sharing** stops the server while retaining pairings. After quitting, upgrading or changing the selected interface, enable sharing again with the same hostname or reserved address. Reload or relaunch to load updated assets.
+
+### Display settings and privacy
+
+Open the gear to select Grid, Table or Rings, theme, usage period and harness order. Drag a handle or use the arrow buttons. Preferences belong to this browser and origin. Quotas use the desktop widget's selection, thresholds and used/remaining mode. Usage always shows tokens consumed and known USD cost. Partial pricing is marked separately. An em dash means unavailable. Today, Monday–Sunday, calendar month and each harness's billing cycle use desktop local dates and session start times, independently of Dashboard filters. Billing defaults to calendar month and clamps the anchor to short months.
+
+A connected stream keeps a shared desktop refresh running about once per minute. Updates include sanitized quota windows, reset times, refresh status, thresholds and per-harness aggregate usage with period bounds. The server exposes no session records, paths, provider text, credentials, desktop commands or sign-in actions. The desktop keeps device IP labels and hashed session tokens locally. The browser receives a Secure, HttpOnly, SameSite=Strict cookie valid for up to a year. Revocation cannot erase information already viewed or captured. Revoke devices before changing origins or retiring a desktop.
+
+The desktop creates a local root per origin, discards its signing key and stores the server private key in the origin's private app configuration directory. Keep that directory private and protect backups. Never transfer `identity.json`. On enable after 350 days the desktop generates a new identity before certificate expiry. Remove the old trust and repeat verification and installation. To remove trust, disable it in **Certificate Trust Settings**, then delete the profile in **VPN & Device Management**. Remove the Home Screen app and clear Safari site data to erase local preferences.
+
+### Connection troubleshooting
+
+- Allow inbound TCP 8743 on the desktop firewall for the trusted subnet only. Never forward the port. Both devices must be on the same subnet. Guest Wi-Fi, client isolation, VPNs and blocked multicast can prevent connectivity. Try the reserved address if multicast fails. Switching origins requires new trust and pairing.
+- Sharing stops when the selected interface, address or mask disappears. This cannot identify a different network that reuses the same settings. Disable sharing before moving between networks. Check device clocks, hostname and fingerprint if trust fails.
+- On Wi-Fi loss or host sleep, the display marks stale data and reconnects with backoff. Return to the app to refresh. **Keep awake** requests Screen Wake Lock when available. If unavailable, check Low Power Mode or adjust **Display & Brightness → Auto-Lock** temporarily and restore it afterward.
+
+### Validation on a physical iPad
+
+**Status — pending physical testing.** No iPadOS version or physical results were available in the Linux workspace. Automated tests cover local TLS with a generated trust root, competing invitations, access checks, SSE revocation and Chromium layouts. They cannot establish Safari cookie sharing or iPadOS trust behavior.
+
+For a reproducible test, run `TOKEN_TRACKER_DISPLAY_FIXTURE=1 npm run tauri dev` on a desktop with the development prerequisites. The debug display uses separate trust and pairing files and sends synthetic Claude data every five seconds. Follow the setup above. Record iPad model, iPadOS version, permission prompts and results for each step.
+
+- Test QR in Safari, install, relaunch and check authentication. Separately install first, pair by code without Camera, and reopen both Safari and the installed app. Check portrait, landscape, larger text, screen coverage, wake lock and Auto-Lock.
+- Disconnect internet while keeping Wi-Fi active. Test Wi-Fi loss, host sleep, resume, revocation, restart, a DHCP change with the same .local name and the reserved-address fallback. Remove fixture trust afterward.
+- Restart without the fixture flag and repeat pairing for live data. Compare every visible window against the expanded widget for two refreshes, hide the widget, minimize to tray and confirm two further updates. Upgrade the desktop, enable the same origin, relaunch and verify the current assets, saved preferences and pairing.
+
+`npm run build` builds both frontends. `npm run build:display` regenerates only the standalone bundle under `dist/remote`. Tauri embeds it when compiling Rust. Rebuild the display and restart Tauri after changing standalone assets during development.
+
 ## Harness icons
 
 Settings has a collapsible “Harness” group in its navigation with Claude, Codex, Gemini and Antigravity icons. Bundled marks also appear in session detail and floating widget headings. Session-list badges, including expanded transcript rows, keep text labels only. Claude uses Anthropic's Clay Claude Spark from its [press kit](https://www.anthropic.com/press-kit). Codex uses a filled version of OpenAI's [Codex terminal-cloud mark](https://github.com/openai/mcp-extensions/blob/main/plugins/bits-and-bolts/assets/keycap-legends/codex.svg). Gemini CLI uses its [official brand-kit icon](https://geminicli.com/brand-kit/), and Antigravity uses its [official press-kit icon](https://antigravity.google/press/).

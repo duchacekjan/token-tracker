@@ -18,6 +18,8 @@
 - Bundle harness marks as SVGs in `src/lib/assets/harnesses/`, render them through `src/lib/components/HarnessIcon.svelte`, and record their sources in README.
 - Keep Remote Display usable on phones in portrait and landscape. Cover touch pairing, settings and all three layouts in headless Playwright tests in `e2e/display.spec.ts`.
 
+- Keep Remote Display off by default. Only embed the standalone bundle from `dist/remote` in the LAN server. Keep its browser entry free of Tauri imports and external assets. Preserve the snapshot allowlist, same-origin pairing, desktop approval and revocation tests. Run `npm run build` before testing embedded assets. Record physical iPad results separately from Chromium checks in README.
+
 ## Design system
 
 - `design-system/` is the source of truth for all UI: tokens in `design-system/tokens.json`, usage rules in `design-system/README.md`, component guidelines and reference previews in `design-system/components/<Component>/`, and the clickable reference `design-system/components/AppMockup/preview.html`. The published copy is https://claude.ai/artifact/EDMeAjJapZMJvX37drQtR5.
