@@ -3,6 +3,7 @@
   import HarnessIcon from "../lib/components/HarnessIcon.svelte";
   import { SOURCE_LABEL } from "../lib/sourceLabels";
   import { fmtCompact, fmtUsd } from "../lib/format";
+  import { version } from "../../package.json";
   import { amount, quotaColor, quotaTextColor, type WidgetThresholds } from "../lib/widgetQuota";
   import type { Source, QuotaWindow } from "../lib/types";
 
@@ -472,11 +473,8 @@
       </div>
     {/if}
     <footer>
+      <span class="version">v{version}</span>
       <span>Updated {clock(data.updated)}</span>
-      {#if wakeError}Wake lock unavailable{/if}
-      {#if "wakeLock" in navigator}<label>
-          Keep awake <input type="checkbox" bind:checked={awake} onchange={() => setTimeout(lock)} />
-        </label>{/if}
     </footer>
   {/if}
 </div>
@@ -545,6 +543,12 @@
       <button aria-pressed={theme === option} onclick={() => (theme = option)}>{option}</button>
     {/each}
   </div>
+  {#if "wakeLock" in navigator}
+    <label class="awake">
+      Keep awake <input type="checkbox" bind:checked={awake} onchange={() => setTimeout(lock)} />
+    </label>
+    {#if wakeError}<p class="warning" role="alert">Wake lock unavailable</p>{/if}
+  {/if}
   <div class="actions">
     <button onclick={reloadFromDesktop} disabled={reloading}>
       {reloading ? "Reloading…" : "Reload from desktop"}
@@ -613,6 +617,15 @@
   .usage {
     color: var(--muted);
     font-size: 0.87em;
+  }
+  footer .version {
+    margin-right: auto;
+  }
+  .awake {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 0.6em;
   }
   .warning {
     color: var(--warn);
@@ -901,8 +914,12 @@
     .segments button, .order button {
       padding-inline: var(--space-2);
     }
-    header, footer {
+    header {
       flex-wrap: wrap;
+    }
+    footer {
+      flex-wrap: nowrap;
+      white-space: nowrap;
     }
     .display {
       gap: var(--space-2);

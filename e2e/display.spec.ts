@@ -1,4 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+const { version } = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
 
 const rows = ["claude", "codex", "gemini", "antigravity"].map((id, i) => ({
   id,
@@ -372,3 +375,28 @@ test("manual reload keeps the page offline and fetches the same build when avail
   await expect(page.locator(".cards.rings")).toBeVisible();
   await expect(page.getByRole("dialog")).toBeHidden();
 });
+
+for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone", { width: 390, height: 844 }]] as const) {
+  test("footer shows version left and update time right on " + name, async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "wakeLock", {
+        value: { request: async () => ({ release: async () => {} }) },
+        configurable: true,
+      });
+    });
+    await page.setViewportSize(size);
+    await display(page);
+    await page.goto("/src/display/index.html");
+    const footer = page.locator("footer");
+    await expect(footer).toContainText("Updated");
+    await expect(footer).not.toContainText("Keep awake");
+    const left = await footer.getByText("v" + version, { exact: true }).boundingBox();
+    const right = await footer.getByText(/^Updated/).boundingBox();
+    const box = await footer.boundingBox();
+    expect(left!.x).toBeLessThan(right!.x);
+    expect(Math.abs(left!.y - right!.y)).toBeLessThan(left!.height);
+    expect(box!.x + box!.width - (right!.x + right!.width)).toBeLessThan(box!.width * 0.1);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByRole("dialog").getByLabel("Keep awake")).toBeVisible();
+  });
+}

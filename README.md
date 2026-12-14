@@ -62,8 +62,8 @@ The desktop creates a local root per origin, discards its signing key and stores
 
 - Allow inbound TCP 8743 on the desktop firewall for the trusted subnet only. Never forward the port. Both devices must be on the same subnet. Guest Wi-Fi, client isolation and VPNs can prevent connectivity. Allow local network access on macOS and permit the app on trusted private networks in Windows Firewall. Switching origins requires pairing again.
 - If no verified router appears, check the selected adapter and IPv4 gateway. For HTTPS trust issues, check device clocks, IP address and fingerprint.
-- The footer shows the snapshot time. Choose whether percentages show remaining or used quota on desktop under **Settings → Widget → Show remaining instead of used**.
-- After a connection failure, the display retries every two seconds while visible and every 30 seconds in the background. Returning to the page triggers a refresh. Tap the amber circular arrows beside the connection status to reconnect immediately. The gear opens display settings. **Keep awake** requests Screen Wake Lock when available. If unavailable, check Low Power Mode or adjust **Display & Brightness → Auto-Lock** temporarily and restore it afterward.
+- The footer shows the desktop app version on the left and the snapshot time (`Updated …`) on the right, without quota labels. Choose whether percentages show remaining or used quota on desktop under **Settings → Widget → Show remaining instead of used**.
+- After a connection failure, the display retries every two seconds while visible and every 30 seconds in the background. Returning to the page triggers a refresh. Tap the amber circular arrows beside the connection status to reconnect immediately. The gear opens display settings. **Keep awake** in display settings requests Screen Wake Lock when available. If unavailable, check Low Power Mode or adjust **Display & Brightness → Auto-Lock** temporarily and restore it afterward.
 
 ### Validation on a physical iPad
 
