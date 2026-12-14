@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.0
+
+### Added
+
+- Rename paired Remote Display devices in desktop Settings. Names persist locally, and clearing a name restores the original label.
+
+### Changed
+
+- Align paired-device Revoke buttons to the right.
+- Close Remote Display Settings by clicking or tapping outside the dialog.
+
 ## 1.8.1
 
 ### Fixed
