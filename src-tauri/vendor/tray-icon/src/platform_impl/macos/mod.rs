@@ -463,12 +463,14 @@ impl TrayTarget {
     }
 }
 
-// A regular app's popup can track clicks in an inactive Space even when
-// the status button itself is visible. Use accessory mode only while the
-// menu tracks on a secondary display. The menu bar may already be revealed,
-// so visibleFrame cannot distinguish a fullscreen Space here.
-fn show_secondary_menu(event: &NSEvent, menu: &NSMenu, mtm: MainThreadMarker) -> bool {
-    use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy as Policy};
+// Use the status item's popup on secondary displays without changing the
+// app's activation policy, following tray-icon PR #318.
+fn show_secondary_menu(
+    event: &NSEvent,
+    item: &NSStatusItem,
+    menu: &NSMenu,
+    mtm: MainThreadMarker,
+) -> bool {
     let Some(window) = event.window(mtm) else {
         return false;
     };
@@ -478,15 +480,8 @@ fn show_secondary_menu(event: &NSEvent, menu: &NSMenu, mtm: MainThreadMarker) ->
     if screen.frame().origin == CGPoint::new(0.0, 0.0) {
         return false;
     }
-    let app = NSApplication::sharedApplication(mtm);
-    let restore = app.activationPolicy() == Policy::Regular;
-    if restore && !app.setActivationPolicy(Policy::Accessory) {
-        return false;
-    }
-    let _ = menu.popUpMenuPositioningItem_atLocation_inView(None, window.frame().origin, None);
-    if restore {
-        app.setActivationPolicy(Policy::Regular);
-    }
+    #[allow(deprecated)]
+    item.popUpStatusItemMenu(menu);
     true
 }
 
@@ -502,7 +497,7 @@ fn on_tray_click(this: &TrayTarget, event: &NSEvent, button: MouseButton) {
         // Release the borrow before the menu's nested loop can call set_menu.
         let menu = this.ivars().menu.borrow().clone();
         if let Some(menu) = menu.filter(|menu| menu.numberOfItems() > 0) {
-            if show_secondary_menu(event, &menu, mtm) {
+            if show_secondary_menu(event, &this.ivars().status_item, &menu, mtm) {
                 return;
             }
             let item = &this.ivars().status_item;
