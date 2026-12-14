@@ -203,6 +203,26 @@
       characters = Array(8).fill("");
     }
   }
+  let reloading = $state(false);
+  let reloadFailed = $state(false);
+
+  async function reloadFromDesktop() {
+    reloading = true;
+    reloadFailed = false;
+    try {
+      // Keep the current page usable if the desktop is unreachable.
+      const response = await fetch(location.pathname, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw Error();
+      location.reload();
+    } catch {
+      reloadFailed = true;
+      reloading = false;
+    }
+  }
+
   async function disconnect() {
     try {
       const r = await post("/disconnect");
@@ -523,7 +543,15 @@
       <button aria-pressed={theme === option} onclick={() => (theme = option)}>{option}</button>
     {/each}
   </div>
-  <button onclick={disconnect}>Disconnect</button>
+  <div class="actions">
+    <button onclick={reloadFromDesktop} disabled={reloading}>
+      {reloading ? "Reloading…" : "Reload from desktop"}
+    </button>
+    <button onclick={disconnect} disabled={reloading}>Disconnect</button>
+  </div>
+  {#if reloadFailed}
+    <p class="warning" role="alert">Cannot reach the desktop. Check sharing and try again.</p>
+  {/if}
 </dialog>
 
 <style>
@@ -768,6 +796,12 @@
   button[aria-pressed="true"] {
     background: var(--accent);
     color: var(--accent-text);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2);
   }
   .prefs {
     display: flex;

@@ -322,3 +322,19 @@ test("reconnect reloads only a changed display build and keeps preferences", asy
   expect(await page.evaluate(() => sessionStorage.getItem("displayReload"))).toBeNull();
   expect(loads).toBe(2);
 });
+
+test("manual reload keeps the page offline and fetches the same build when available", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await display(page, 1);
+  await page.goto("/src/display/index.html");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Rings" }).click();
+  const reload = page.getByRole("button", { name: "Reload from desktop" });
+  await page.route("**/src/display/index.html", route => route.abort(), { times: 1 });
+  await reload.click();
+  await expect(page.getByRole("alert")).toContainText("Cannot reach the desktop");
+  await expect(reload).toBeEnabled();
+  await Promise.all([page.waitForEvent("framenavigated", frame => frame === page.mainFrame()), reload.click()]);
+  await expect(page.locator(".cards.rings")).toBeVisible();
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
