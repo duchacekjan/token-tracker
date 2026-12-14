@@ -10,6 +10,7 @@ pub mod model;
 pub mod parsers;
 pub mod pricing;
 pub mod quota;
+mod remote;
 mod snapshot;
 pub mod startup;
 #[cfg(target_os = "macos")]
@@ -266,6 +267,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            app.manage(remote::Remote::default());
             app.manage(quota::Refresh::default());
             app.manage(quota::AntigravityQuotaState::default());
             app.manage(NavigationRequested(AtomicU8::new(0)));
@@ -385,6 +387,7 @@ pub fn run() {
             commands::relaunch_after_update,
             commands::get_db_warning,
             quota::get_quota_windows,
+            remote::remote_display,
             quota::refresh_antigravity_quota,
             quota::refresh_quota_auth,
             claude_install::get_claude_install,

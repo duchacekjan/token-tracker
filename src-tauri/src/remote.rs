@@ -1,0 +1,701 @@
+//! LAN-only display. Only the desktop command can create invitations or approve devices.
+use axum::{
+    extract::{ConnectInfo, Request, State},
+    http::{HeaderMap, Method, StatusCode as Code},
+    middleware::{self, Next},
+    response::{
+        sse::{Event, KeepAlive},
+        IntoResponse, Response, Sse,
+    },
+    routing::{get, post},
+    Json, Router,
+};
+use axum_server::{tls_rustls::RustlsConfig, Handle};
+use rand::{rngs::OsRng, Rng};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    convert::Infallible,
+    fs,
+    net::{Ipv4Addr, SocketAddr, TcpListener},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use tauri::Manager;
+use tokio::sync::{oneshot, watch};
+
+const PORT: u16 = 8743;
+const COOKIE: &str = "__Host-display";
+fn secret() -> String {
+    format!("{:032x}", OsRng.gen::<u128>())
+}
+fn digest(data: impl AsRef<[u8]>) -> String {
+    format!("{:x}", Sha256::digest(data))
+}
+fn interfaces() -> Vec<(String, Ipv4Addr, Ipv4Addr)> {
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| match i.addr {
+            if_addrs::IfAddr::V4(a)
+                if a.ip.is_private() && a.netmask.to_bits().count_ones() >= 8 =>
+            {
+                Some((i.name, a.ip, a.netmask))
+            }
+            _ => None,
+        })
+        .collect()
+}
+struct Invite {
+    code: String,
+    token: String,
+    expires: Instant,
+    attempts: u8,
+}
+impl Invite {
+    fn new() -> Self {
+        Self {
+            code: format!("{:06}", OsRng.gen_range(0..1000000)),
+            token: secret(),
+            expires: Instant::now() + Duration::from_secs(120),
+            attempts: 5,
+        }
+    }
+    fn accept(&mut self, value: &str) -> bool {
+        if self.attempts == 0 || Instant::now() >= self.expires {
+            return false;
+        }
+        self.attempts -= 1;
+        if value == self.code || value == self.token {
+            self.attempts = 0;
+            true
+        } else {
+            false
+        }
+    }
+}
+struct Pending {
+    id: String,
+    peer: SocketAddr,
+    reply: oneshot::Sender<String>,
+    expires: Instant,
+}
+#[derive(Default)]
+struct Access {
+    invite: Option<Invite>,
+    pending: Option<Pending>,
+    devices: BTreeMap<String, String>,
+}
+impl Access {
+    fn expire(&mut self) {
+        if self
+            .invite
+            .as_ref()
+            .is_some_and(|i| i.attempts == 0 || Instant::now() >= i.expires)
+        {
+            self.invite = None
+        }
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.reply.is_closed() || Instant::now() >= p.expires)
+        {
+            self.pending = None
+        }
+    }
+    fn save(&self, path: &Path) -> std::io::Result<()> {
+        let mut tmp = tempfile::NamedTempFile::new_in(path)?;
+        serde_json::to_writer(&mut tmp, &self.devices)?;
+        tmp.persist(path.join("devices.json"))?;
+        Ok(())
+    }
+}
+struct Server {
+    interface: (String, Ipv4Addr, Ipv4Addr),
+    dir: PathBuf,
+    host: String,
+    fingerprint: String,
+    handle: Handle<SocketAddr>,
+    access: Mutex<Access>,
+    data: watch::Sender<Value>,
+    stopped: watch::Sender<bool>,
+}
+type Shared = Arc<Server>;
+#[derive(Default)]
+pub struct Remote(tokio::sync::Mutex<Option<Shared>>, pub tokio::sync::Notify);
+impl Server {
+    fn stop(&self) {
+        self.stopped.send_replace(true);
+        self.handle.shutdown();
+    }
+    fn authorized(&self, key: &str) -> bool {
+        self.access.lock().unwrap().devices.contains_key(key)
+    }
+    fn allows(&self, peer: Ipv4Addr, headers: &HeaderMap, method: &Method) -> bool {
+        let (_, ip, mask) = self.interface;
+        let origin = format!("https://{}", self.host);
+        let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
+        (peer & mask) == (ip & mask)
+            && peer.is_private()
+            && header("host") == Some(&self.host)
+            && (header("origin") == Some(&origin)
+                || (!headers.contains_key("origin") && method == Method::GET))
+            && (method == Method::GET || header("x-display") == Some("1"))
+    }
+}
+
+async fn guard(
+    State(s): State<Shared>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let SocketAddr::V4(peer) = addr else {
+        return Code::FORBIDDEN.into_response();
+    };
+    if !s.allows(*peer.ip(), req.headers(), req.method()) || *s.stopped.borrow() {
+        return Code::FORBIDDEN.into_response();
+    }
+    let mut response = next.run(req).await;
+    for (name, value) in [
+        ("cache-control", "no-store"),
+        ("referrer-policy", "no-referrer"),
+        ("x-content-type-options", "nosniff"),
+        ("content-security-policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"),
+    ] {
+        response.headers_mut().insert(name,value.parse().unwrap());
+    }
+    response
+}
+fn key(headers: &HeaderMap) -> Result<String, Code> {
+    headers
+        .get("cookie")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|cookies| {
+            cookies
+                .split(';')
+                .find_map(|c| c.trim().strip_prefix(&format!("{COOKIE}=")))
+        })
+        .map(digest)
+        .ok_or(Code::UNAUTHORIZED)
+}
+async fn pair(
+    State(s): State<Shared>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Json(value): Json<String>,
+) -> Result<Response, Code> {
+    let (reply, rx) = oneshot::channel();
+    {
+        let mut a = s.access.lock().unwrap();
+        a.expire();
+        if !a.invite.as_mut().is_some_and(|i| i.accept(&value)) {
+            return Err(Code::FORBIDDEN);
+        }
+        a.invite = None;
+        a.pending = Some(Pending {
+            peer,
+            id: secret(),
+            reply,
+            expires: Instant::now() + Duration::from_secs(60),
+        });
+    }
+    let token = tokio::time::timeout(Duration::from_secs(60), rx)
+        .await
+        .map_err(|_| Code::GONE)?
+        .map_err(|_| Code::FORBIDDEN)?;
+    Ok((
+        [(
+            "set-cookie",
+            format!(
+                "{COOKIE}={token}; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict"
+            ),
+        )],
+        "",
+    )
+        .into_response())
+}
+async fn disconnect(State(s): State<Shared>, h: HeaderMap) -> Result<Code, Code> {
+    let mut a = s.access.lock().unwrap();
+    a.devices.remove(&key(&h)?).ok_or(Code::UNAUTHORIZED)?;
+    a.save(&s.dir).map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    Ok(Code::NO_CONTENT)
+}
+async fn snapshot(State(s): State<Shared>, h: HeaderMap) -> Result<Json<Value>, Code> {
+    if !s.authorized(&key(&h)?) {
+        return Err(Code::UNAUTHORIZED);
+    }
+    let value = s.data.borrow().clone();
+    Ok(Json(value))
+}
+async fn events(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code> {
+    let key = key(&h)?;
+    if !s.authorized(&key) {
+        return Err(Code::UNAUTHORIZED);
+    }
+    let mut rx = s.data.subscribe();
+    let stream = async_stream::stream! {
+    loop{
+    if !s.authorized(&key){break}
+    let data=rx.borrow_and_update().to_string();
+    yield Ok::<_,Infallible>(Event::default().data(data));
+    loop{
+    tokio::select!{
+    _=rx.changed()=>break,
+    _=tokio::time::sleep(Duration::from_secs(1))=>if !s.authorized(&key){return}
+    }
+    }
+    }
+    };
+    Ok(Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response())
+}
+async fn asset(uri: axum::http::Uri) -> Response {
+    #[cfg(not(display_assets))]
+    static FILES: include_dir::Dir = include_dir::Dir::new("", &[]);
+    #[cfg(display_assets)]
+    static FILES: include_dir::Dir =
+        include_dir::include_dir!("$CARGO_MANIFEST_DIR/../dist/remote");
+    let path = match uri.path() {
+        "/" => "index.html",
+        p => &p[1..],
+    };
+    let Some(file) = FILES.get_file(path) else {
+        return Code::NOT_FOUND.into_response();
+    };
+    let kind = match path.rsplit('.').next().unwrap() {
+        "html" => "text/html; charset=utf-8",
+        "css" => "text/css",
+        "js" => "text/javascript",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "webmanifest" => "application/manifest+json",
+        _ => return Code::NOT_FOUND.into_response(),
+    };
+    ([("content-type", kind)], file.contents()).into_response()
+}
+
+// Discard the CA signing key immediately. Persist only this origin's server key.
+async fn identity(dir: &Path, name: &str) -> anyhow::Result<(RustlsConfig, String)> {
+    use rcgen::{
+        BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+        KeyUsagePurpose,
+    };
+    fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    let file = dir.join("identity.json");
+    let (root, cert, key): (Vec<u8>, Vec<u8>, Vec<u8>) =
+        if file.exists() && file.metadata()?.modified()?.elapsed()?.as_secs() < 350 * 86400 {
+            serde_json::from_slice(&fs::read(&file)?)?
+        } else {
+            let mut ca = CertificateParams::default();
+            ca.distinguished_name
+                .push(DnType::CommonName, format!("Token Tracker {name}"));
+            ca.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+            ca.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+            let now = time::OffsetDateTime::now_utc();
+            ca.not_before = now - time::Duration::days(1);
+            ca.not_after = now + time::Duration::days(365);
+            let signer = KeyPair::generate()?;
+            let root = ca.self_signed(&signer)?;
+            let mut leaf = CertificateParams::new(vec![name.to_owned()])?;
+            leaf.not_before = now - time::Duration::days(1);
+            leaf.not_after = now + time::Duration::days(364);
+            leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+            let key = KeyPair::generate()?;
+            let cert = leaf.signed_by(&key, &root, &signer)?;
+            let bundle = (
+                root.der().to_vec(),
+                cert.der().to_vec(),
+                key.serialize_der(),
+            );
+            let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+            serde_json::to_writer(&mut tmp, &bundle)?;
+            tmp.persist(file)?;
+            bundle
+        };
+    fs::write(dir.join("TokenTracker.cer"), &root)?;
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    Ok((RustlsConfig::from_der(vec![cert], key).await?, digest(root)))
+}
+async fn refresh(s: Shared, app: tauri::AppHandle) {
+    let mut last = None;
+    let mut day = chrono::Local::now().date_naive();
+    let changes = app.state::<Remote>();
+    let cache = app.state::<crate::quota::Refresh>();
+    let mut stop = s.stopped.subscribe();
+    loop {
+        if *stop.borrow() {
+            break;
+        }
+        let today = chrono::Local::now().date_naive();
+        if day != today {
+            day = today;
+            last = None;
+        }
+        let active = s.data.receiver_count() > 0;
+        cache
+            .active
+            .store(active, std::sync::atomic::Ordering::Relaxed);
+        if !active {
+            last = None;
+            s.data.send_replace(Value::Null);
+        } else if last.is_none_or(|t: Instant| t.elapsed().as_secs() >= 60) {
+            last = Some(Instant::now());
+            let ((observed, q), sessions) = tokio::join!(
+                crate::quota::shared_windows(&app),
+                crate::commands::refresh(&app)
+            );
+            let Ok(dir) = app.path().app_config_dir() else {
+                break;
+            };
+            let settings = crate::discovery::load_settings(&dir);
+            let value = crate::snapshot::build(
+                &settings,
+                &q,
+                observed,
+                sessions.as_deref().ok(),
+                &s.data.borrow(),
+                chrono::Utc::now(),
+            );
+            s.data.send_replace(value);
+        }
+        tokio::select! {
+            _=stop.changed()=>break,
+            _=changes.1.notified()=>last=None,
+            _=tokio::time::sleep(Duration::from_secs(1))=>{}
+        }
+    }
+    cache
+        .active
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+}
+async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow::Result<Shared> {
+    let name = if hostname.is_empty() {
+        ip.to_string()
+    } else {
+        let name = hostname.to_ascii_lowercase();
+        let label = name.strip_suffix(".local").unwrap_or("");
+        anyhow::ensure!(
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-'),
+            "Enter a single host name ending in .local"
+        );
+        let mut addresses = tokio::time::timeout(
+            Duration::from_secs(5),
+            tokio::net::lookup_host((name.as_str(), PORT)),
+        )
+        .await??;
+        anyhow::ensure!(
+            addresses.any(|a| a.ip() == ip),
+            "The local hostname must resolve to the selected interface"
+        );
+        drop(addresses);
+        name
+    };
+    let interface = interfaces()
+        .into_iter()
+        .find(|i| i.1 == ip)
+        .ok_or_else(|| anyhow::anyhow!("Select a private LAN address"))?;
+    let dir = app
+        .path()
+        .app_config_dir()?
+        .join("display")
+        .join(format!("origin-{name}"));
+    let (tls, fingerprint) = identity(&dir, &name).await?;
+    let listener = TcpListener::bind((ip, PORT))?;
+    listener.set_nonblocking(true)?;
+    let devices = fs::read(dir.join("devices.json"))
+        .ok()
+        .and_then(|d| serde_json::from_slice(&d).ok())
+        .unwrap_or_default();
+    let s = Arc::new(Server {
+        interface,
+        dir,
+        host: format!("{name}:{PORT}"),
+        fingerprint,
+        handle: Handle::new(),
+        access: Mutex::new(Access {
+            devices,
+            ..Default::default()
+        }),
+        data: watch::channel(Value::Null).0,
+        stopped: watch::channel(false).0,
+    });
+    let router = routes(&s);
+    let server = axum_server::from_tcp_rustls(listener, tls)?.handle(s.handle.clone());
+    let task = s.clone();
+    tauri::async_runtime::spawn(async move {
+        let run = server.serve(router.into_make_service_with_connect_info::<SocketAddr>());
+        tokio::pin!(run);
+        loop {
+            tokio::select! {
+                _=&mut run=>break,
+                _=tokio::time::sleep(Duration::from_secs(2))=>if !interfaces().contains(&task.interface){break}
+            }
+        }
+        task.stop();
+    });
+    tauri::async_runtime::spawn(refresh(s.clone(), app));
+    Ok(s)
+}
+
+fn routes(s: &Shared) -> Router {
+    Router::new()
+        .route("/pair", post(pair))
+        .route("/disconnect", post(disconnect))
+        .route("/snapshot", get(snapshot))
+        .route("/events", get(events))
+        .fallback(get(asset))
+        .layer(axum::extract::DefaultBodyLimit::max(256))
+        .layer(middleware::from_fn_with_state(s.clone(), guard))
+        .with_state(s.clone())
+}
+
+#[tauri::command]
+pub async fn remote_display(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Remote>,
+    action: String,
+    value: String,
+    hostname: Option<String>,
+) -> Result<Value, String> {
+    let mut slot = state.0.lock().await;
+    if slot.as_ref().is_some_and(|s| *s.stopped.borrow()) || action == "disable" {
+        if let Some(s) = slot.take() {
+            s.stop()
+        }
+    }
+    if action == "enable" && slot.is_none() {
+        *slot = Some(
+            start(
+                app,
+                value.parse().map_err(|_| "Invalid address")?,
+                hostname.unwrap_or_default(),
+            )
+            .await
+            .map_err(|e| e.to_string())?,
+        );
+    }
+    let Some(s) = slot.as_ref() else {
+        return Ok(json!({"interfaces":interfaces()}));
+    };
+    let mut a = s.access.lock().unwrap();
+    a.expire();
+    match action.as_str() {
+        "invite" | "cancel" => {
+            a.pending = None;
+            a.invite = (action == "invite").then(Invite::new);
+        }
+        "approve" | "decline" if a.pending.as_ref().is_some_and(|p| p.id == value) => {
+            let p = a.pending.take().unwrap();
+            if action == "approve" {
+                let token = secret();
+                let hash = digest(&token);
+                a.devices
+                    .insert(hash.clone(), format!("{} · {}", p.peer.ip(), &p.id[..6]));
+                if let Err(e) = a.save(&s.dir) {
+                    a.devices.remove(&hash);
+                    return Err(e.to_string());
+                }
+                if p.reply.send(token).is_err() {
+                    a.devices.remove(&hash);
+                    a.save(&s.dir).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        "revoke" => {
+            a.devices.remove(&value);
+            a.save(&s.dir).map_err(|e| e.to_string())?;
+        }
+        _ => {}
+    }
+    let url = format!("https://{}", s.host);
+    let invitation = a.invite.as_ref().map(|i| {
+        let qr = qrcode::QrCode::new(format!("{url}/#{}", i.token))
+            .unwrap()
+            .render::<qrcode::render::svg::Color>()
+            .build();
+        json!({
+            "code": i.code,
+            "qr": qr,
+            "left": i.expires.saturating_duration_since(Instant::now()).as_secs()
+        })
+    });
+    Ok(json!({
+        "url": url,
+        "cert": s.dir.join("TokenTracker.cer"),
+        "fingerprint": s.fingerprint,
+        "invite": invitation,
+        "pending": a.pending.as_ref().map(|p|json!({"id":p.id,"ip":p.peer.ip()})),
+        "devices": a.devices
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn single_use_both_ways() {
+        for manual in [true, false] {
+            let mut i = Invite::new();
+            let (code, qr) = (i.code.clone(), i.token.clone());
+            assert!(i.accept(if manual { &code } else { &qr }));
+            assert!(!i.accept(&code));
+            assert!(!i.accept(&qr));
+        }
+    }
+    #[test]
+    fn attempt_and_time_limits() {
+        let mut i = Invite::new();
+        for _ in 0..5 {
+            assert!(!i.accept("bad"))
+        }
+        assert!(!i.accept(&i.token.clone()));
+        let mut i = Invite::new();
+        i.expires = Instant::now();
+        assert!(!i.accept(&i.code.clone()));
+    }
+
+    #[tokio::test]
+    async fn tls_pairing_stream_and_revocation() {
+        let temp = tempfile::tempdir().unwrap();
+        let ip = Ipv4Addr::LOCALHOST;
+        let (_, fingerprint) = identity(temp.path(), "127.0.0.1").await.unwrap();
+        let (tls, again) = identity(temp.path(), "127.0.0.1").await.unwrap();
+        assert_eq!(fingerprint, again);
+        let root = reqwest::Certificate::from_der(
+            &fs::read(temp.path().join("TokenTracker.cer")).unwrap(),
+        )
+        .unwrap();
+        let listener = TcpListener::bind((ip, 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let url = format!("https://{host}");
+        let peer: SocketAddr = "192.168.10.8:1234".parse().unwrap();
+        let invite = Invite::new();
+        let code = invite.code.clone();
+        let qr = invite.token.clone();
+        let s = Arc::new(Server {
+            interface: (
+                "wifi".into(),
+                "192.168.10.5".parse().unwrap(),
+                "255.255.255.0".parse().unwrap(),
+            ),
+            dir: temp.path().into(),
+            host: host.clone(),
+            fingerprint,
+            handle: Handle::new(),
+            access: Mutex::new(Access {
+                invite: Some(invite),
+                ..Default::default()
+            }),
+            data: watch::channel(json!({"version":1})).0,
+            stopped: watch::channel(false).0,
+        });
+        let mut headers = HeaderMap::new();
+        headers.insert("host", host.parse().unwrap());
+        assert!(!s.allows("192.168.11.8".parse().unwrap(), &headers, &Method::GET));
+        assert!(!s.allows("192.168.10.8".parse().unwrap(), &headers, &Method::POST));
+        let router = routes(&s).layer(axum::Extension(ConnectInfo(peer)));
+        let server = axum_server::from_tcp_rustls(listener, tls)
+            .unwrap()
+            .handle(s.handle.clone());
+        let task = tokio::spawn(server.serve(router.into_make_service()));
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .add_root_certificate(root)
+            .timeout(Duration::from_secs(6))
+            .build()
+            .unwrap();
+        for path in ["snapshot", "events"] {
+            assert_eq!(
+                client
+                    .get(format!("{url}/{path}"))
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                401
+            );
+        }
+        let pair = |value: &str| {
+            client
+                .post(format!("{url}/pair"))
+                .header("origin", &url)
+                .header("x-display", "1")
+                .json(value)
+        };
+        assert_eq!(
+            pair(&code)
+                .header("host", "wrong")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert_eq!(
+            client
+                .post(format!("{url}/pair"))
+                .header("origin", "https://example.org")
+                .header("x-display", "1")
+                .json(&code)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        let approve = async {
+            loop {
+                if let Some(p) = s.access.lock().unwrap().pending.take() {
+                    p.reply.send("cookie".into()).unwrap();
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let (a, b, _) = tokio::join!(
+            pair(&code).send(),
+            pair(&qr).send(),
+            tokio::time::timeout(Duration::from_secs(3), approve)
+        );
+        let mut responses = [a.unwrap(), b.unwrap()];
+        responses.sort_by_key(|r| r.status());
+        assert_eq!(responses[0].status(), 200);
+        assert_eq!(responses[1].status(), 403);
+        let cookie = responses[0].headers()["set-cookie"].to_str().unwrap();
+        assert!(cookie.contains("Secure; HttpOnly; SameSite=Strict"));
+        let hash = digest("cookie");
+        s.access
+            .lock()
+            .unwrap()
+            .devices
+            .insert(hash.clone(), "device".into());
+        let mut stream = client
+            .get(format!("{url}/events"))
+            .header("cookie", format!("{COOKIE}=cookie"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stream.headers()["cache-control"], "no-store");
+        assert!(
+            String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("version")
+        );
+        s.access.lock().unwrap().devices.remove(&hash);
+        assert!(stream.chunk().await.unwrap().is_none());
+        s.stop();
+        task.await.unwrap().unwrap();
+    }
+}

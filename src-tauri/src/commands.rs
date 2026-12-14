@@ -126,7 +126,7 @@ fn is_antigravity_transcript(p: &Path) -> bool {
 }
 
 /// Sync the DB with disk, rebuild groups in state, return summaries.
-async fn refresh(app: &tauri::AppHandle) -> Result<Vec<SessionSummary>, String> {
+pub(crate) async fn refresh(app: &tauri::AppHandle) -> Result<Vec<SessionSummary>, String> {
     let settings = discovery::load_settings(&config_dir(app)?);
     let app2 = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -160,7 +160,9 @@ async fn refresh(app: &tauri::AppHandle) -> Result<Vec<SessionSummary>, String> 
 
 #[tauri::command]
 pub async fn list_sessions(app: tauri::AppHandle) -> Result<Vec<SessionSummary>, String> {
-    refresh(&app).await
+    let result = refresh(&app).await;
+    app.state::<crate::remote::Remote>().1.notify_one();
+    result
 }
 
 #[tauri::command]
@@ -334,6 +336,7 @@ pub fn save_settings(
     settings: Settings,
 ) -> Result<SettingsView, String> {
     discovery::save_settings(&config_dir(&app)?, &settings).map_err(|e| e.to_string())?;
+    app.state::<crate::remote::Remote>().1.notify_one();
     crate::widget_state::set_follow_active_screen(settings.widget_follow_active_screen);
     crate::widget_state::apply_background_mode(&app, settings.background_mode)
         .map_err(|e| e.to_string())?;
