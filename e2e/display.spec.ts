@@ -170,10 +170,28 @@ test.describe("phone display", () => {
     await checkDot("--codex");
     await page.evaluate(() => (window as any).stream.onerror());
     await expect(dot).toContainText("Offline");
-    await expect(page.getByRole("button", { name: "Reconnect" })).toBeVisible();
-    await checkDot("--warn");
+    const reconnect = page.getByRole("button", { name: "Reconnect" });
+    await expect(reconnect).toBeVisible();
+    await expect(dot).toHaveCSS("width", "0px");
+    await expect(dot).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(dot).toContainText("Offline");
+    const icon = reconnect.locator("svg");
+    const iconBox = (await icon.boundingBox())!;
+    expect([iconBox.width, iconBox.height]).toEqual([20, 20]);
+    expect(await icon.evaluate(el => {
+      const probe = document.createElement("i");
+      probe.style.color = "var(--warn)";
+      document.body.append(probe);
+      const warn = getComputedStyle(probe).color;
+      probe.remove();
+      return getComputedStyle(el).color === warn;
+    })).toBe(true);
+    const button = (await reconnect.boundingBox())!;
+    const gear = (await settings.boundingBox())!;
+    expect(button.x + button.width).toBeLessThanOrEqual(gear.x);
+    expect(Math.abs(button.y + button.height / 2 - gear.y - gear.height / 2)).toBeLessThan(1);
     await page.setViewportSize({ width: 844, height: 390 });
-    await expect(dot).toHaveCSS("width", "8px");
+    await expect(dot).toHaveCSS("width", "0px");
   });
 
   test("Home Screen mode reserves space for the system bar", async ({ page }) => {
@@ -289,6 +307,8 @@ test("offline reconnect button retries before the automatic timer", async ({ pag
   await page.goto("/src/display/index.html");
   const reconnect = page.getByRole("button", { name: "Reconnect" });
   await expect(reconnect.locator("svg")).toBeVisible();
+  await expect(reconnect.locator("svg")).toHaveCSS("width", "20px");
+  await expect(reconnect.locator("svg")).toHaveCSS("height", "20px");
   await expect(page.locator(".connection")).toContainText("Offline");
   await reconnect.click();
   await expect(page.getByRole("button", { name: "Settings" }).locator("svg")).toBeVisible();

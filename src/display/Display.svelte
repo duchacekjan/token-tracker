@@ -329,8 +329,8 @@
     {#if !pairing}
       <div class="connection">
         {#if status === "Offline"}
-          <button class="dashboard-icon-button" aria-label="Reconnect" title="Reconnect" onclick={connect}>
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16">
+          <button class="dashboard-icon-button reconnect" aria-label="Reconnect" title="Reconnect" onclick={connect}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">
               <g>
                 <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
                 <path d="M6 6v3h3" />
@@ -342,7 +342,7 @@
             </svg>
           </button>
         {/if}
-        <span role="status" class:warning={stale} class:compact={!!data} title={connectionLabel}>
+        <span role="status" class:warning={stale} class:offline={status === "Offline"} class:compact={!!data} title={connectionLabel}>
           <span class="label">{connectionLabel}</span>
         </span>
       </div>
@@ -617,6 +617,13 @@
   .warning {
     color: var(--warn);
   }
+  button.reconnect {
+    color: var(--warn);
+  }
+  button.reconnect svg {
+    width: 20px;
+    height: 20px;
+  }
   article,
   dialog,
   form,
@@ -866,6 +873,11 @@
     }
     .connection .compact.warning {
       background: var(--warn);
+    }
+    .connection .compact.offline {
+      width: 0;
+      height: 0;
+      background: transparent;
     }
     .compact .label {
       position: absolute;
