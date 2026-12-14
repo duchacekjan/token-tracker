@@ -3,7 +3,7 @@
   import HarnessIcon from "../lib/components/HarnessIcon.svelte";
   import { SOURCE_LABEL } from "../lib/sourceLabels";
   import { fmtCompact, fmtUsd } from "../lib/format";
-  import { amount, quotaColor, DEFAULT_THRESHOLDS, type WidgetThresholds } from "../lib/widgetQuota";
+  import { amount, quotaColor, quotaTextColor, type WidgetThresholds } from "../lib/widgetQuota";
   import type { Source, QuotaWindow } from "../lib/types";
 
   type WindowData = Pick<QuotaWindow, "label" | "usedPercent" | "resetsAt">;
@@ -314,9 +314,7 @@
   <div class="meter">
     <div>
       {#if layout !== "Table"}{w.label}{/if} <b
-        style:color={w.usedPercent >= (data?.thresholds?.warning ?? DEFAULT_THRESHOLDS.warning)
-          ? quotaColor(w.usedPercent, data?.thresholds)
-          : "var(--text)"}>{Math.round(pct)}%</b
+        style:color={quotaTextColor(w.usedPercent, data?.thresholds)}>{Math.round(pct)}%</b
       >
     </div>
     {#if layout !== "Rings"}<div class="track">

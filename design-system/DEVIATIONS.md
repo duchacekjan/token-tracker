@@ -6,7 +6,9 @@ Departures from the design system in `design-system/`. Add an entry to "Approved
 
 | Date | What | Where | Why | Approved by |
 | --- | --- | --- | --- | --- |
-| 2026-12-14 | Quota percentage labels use the `quota-warning`, `quota-critical` or `quota-blocked` text colour at or above the warning threshold. Below it they keep `text`. | `Widget.svelte` (bar and ring labels), `CollapsedTab.svelte` `.num`, `src/display/Display.svelte` meter label | The label colour matches its bar or ring state. | Jan Ducháček |
+| _None_ | | | | |
+
+The 2026-12-14 label-colour deviation was replaced by the `quota-warning-text`, `quota-critical-text` and `quota-blocked-text` tokens (system change approved by Jan Ducháček, 2026-12-14).
 
 ## Known baseline gaps (not yet reviewed)
 

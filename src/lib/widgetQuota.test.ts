@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amount, quotaColor, selectCollapsedWindow, showClaudeDesktopHint } from "./widgetQuota";
+import { amount, quotaColor, quotaTextColor, selectCollapsedWindow, showClaudeDesktopHint } from "./widgetQuota";
 import type { QuotaWindow } from "./types";
 
 const win = (label: string, usedPercent: number, harness: QuotaWindow["harness"] = "claude"): QuotaWindow => ({
@@ -112,5 +112,25 @@ describe("showClaudeDesktopHint", () => {
     expect(showClaudeDesktopHint("claude", 1, ["claude"], true)).toBe(false);
     expect(showClaudeDesktopHint("claude", 0, [], true)).toBe(false);
     expect(showClaudeDesktopHint("codex", 0, ["claude"], true)).toBe(false);
+  });
+});
+
+describe("quotaTextColor", () => {
+  it("uses text colour below the default warning threshold", () => {
+    expect(quotaTextColor(74)).toBe("var(--text)");
+  });
+
+  it("uses text tokens at the default thresholds", () => {
+    expect(quotaTextColor(75)).toBe("var(--quota-warning-text)");
+    expect(quotaTextColor(90)).toBe("var(--quota-critical-text)");
+    expect(quotaTextColor(100)).toBe("var(--quota-blocked-text)");
+  });
+
+  it("honours custom thresholds", () => {
+    const limits = { warning: 50, critical: 60, blocked: 70 };
+    expect(quotaTextColor(49, limits)).toBe("var(--text)");
+    expect(quotaTextColor(50, limits)).toBe("var(--quota-warning-text)");
+    expect(quotaTextColor(60, limits)).toBe("var(--quota-critical-text)");
+    expect(quotaTextColor(70, limits)).toBe("var(--quota-blocked-text)");
   });
 });

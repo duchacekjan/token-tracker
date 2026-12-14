@@ -2,7 +2,7 @@ import type { QuotaWindow, Settings } from "./types";
 
 export type WidgetThresholds = NonNullable<Settings["widgetThresholds"]>;
 
-export const DEFAULT_THRESHOLDS: WidgetThresholds = { warning: 75, critical: 90, blocked: 100 };
+const DEFAULT_THRESHOLDS: WidgetThresholds = { warning: 75, critical: 90, blocked: 100 };
 
 export function amount(usedPercent: number, showRemaining: boolean): number {
   const value = Math.max(0, Math.min(100, usedPercent));
@@ -15,6 +15,14 @@ export function quotaColor(usedPercent: number, thresholds?: WidgetThresholds): 
   if (usedPercent >= limits.critical) return "#e67e22";
   if (usedPercent >= limits.warning) return "#f1c40f";
   return "var(--harness)";
+}
+
+export function quotaTextColor(usedPercent: number, thresholds?: WidgetThresholds): string {
+  const limits = thresholds ?? DEFAULT_THRESHOLDS;
+  if (usedPercent >= limits.blocked) return "var(--quota-blocked-text)";
+  if (usedPercent >= limits.critical) return "var(--quota-critical-text)";
+  if (usedPercent >= limits.warning) return "var(--quota-warning-text)";
+  return "var(--text)";
 }
 
 function highest(windows: QuotaWindow[]): QuotaWindow {

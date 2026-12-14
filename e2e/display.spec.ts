@@ -277,7 +277,8 @@ test("quota percentage colours follow the bar state", async ({ page }) => {
   const colors = await labels.evaluateAll((els) => els.map((el) => getComputedStyle(el).color));
   const text = await page.evaluate(() => getComputedStyle(document.body).color);
   expect(colors[0]).toBe(text);
-  expect(colors[2]).toBe("rgb(230, 126, 34)");
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+  expect(colors[2]).toBe(theme === "dark" ? "rgb(230, 126, 34)" : "rgb(161, 79, 0)");
 });
 
 test("offline reconnect button retries before the automatic timer", async ({ page }) => {
