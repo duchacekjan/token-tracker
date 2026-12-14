@@ -20,7 +20,7 @@ The app's visual language lives in [`design-system/`](design-system/README.md): 
 
 ## Remote Display
 
-Remote Display serves a read-only web app from the desktop installer. Sharing starts off. Use it only on a trusted private network. The desktop must stay running, but you can hide the widget and minimize to the tray. The display, its icons and its live connection work over the LAN without internet. Live provider requests still need desktop connectivity.
+Remote Display serves a read-only web app from the desktop installer. Sharing starts off on first use and when upgrading from a version that did not save the switch. Use it only on a trusted private network. The desktop must stay running, but you can hide the widget and minimize to the tray. The display, its icons and its live connection work over the LAN without internet. Live provider requests still need desktop connectivity.
 
 ### Pair on a trusted LAN
 
@@ -32,7 +32,7 @@ Remote Display serves a read-only web app from the desktop installer. Sharing st
 
 If Safari cannot find the computer, choose **Use IP address** in the HTTP pairing dialog and scan again. The manual address changes too. Choose **Use hostname** to switch back. Both options share the same invitation and deadline. When the desktop cannot publish its name, HTTP pairing uses the selected LAN IP automatically. IP-based pairing can require a new invitation after an address change. HTTPS stays hostname-only.
 
-The QR and code share one invitation and countdown. Switch views without resetting the timer. After expiration, choose **Regenerate** for a fresh invitation. Cancel or press Escape to invalidate it. It expires after one minute or five failed attempts. The first valid submission consumes both methods. Cancel, regenerate or decline to discard it. Never share the QR, code or invitation link. Verify the requesting IP and timing before approval. **Disconnect** removes this browser's session. **Revoke** on desktop removes a paired device and ends its stream. Turning off **Enable sharing** stops the server while retaining pairings. After restarting Token Tracker, enable sharing again. To change the hostname, turn sharing off first. Moving from an IP address to a hostname or changing the name requires pairing again. Reload or relaunch to load updated assets.
+The QR and code share one invitation and countdown. Switch views without resetting the timer. After expiration, choose **Regenerate** for a fresh invitation. Cancel or press Escape to invalidate it. It expires after one minute or five failed attempts. The first valid submission consumes both methods. Cancel, regenerate or decline to discard it. Never share the QR, code or invitation link. Verify the requesting IP and timing before approval. **Disconnect** removes this browser's session. **Revoke** on desktop removes a paired device and ends its stream. Turning off **Enable sharing** stops the server while retaining pairings. Token Tracker remembers the switch across restarts and resumes sharing only on a previously trusted network. To change the hostname, turn sharing off first. Moving from an IP address to a hostname or changing the name requires pairing again. Reload or relaunch to load updated assets.
 
 ### Moving between networks
 
@@ -58,7 +58,8 @@ The desktop creates a local root per origin, discards its signing key and stores
 
 - Allow inbound TCP 8743 on the desktop firewall for the trusted subnet only. Never forward the port. Both devices must be on the same subnet. Guest Wi-Fi, client isolation, VPNs and blocked multicast can prevent connectivity. Allow local network access on macOS and permit the app on trusted private networks in Windows Firewall. Allow mDNS over UDP 5353 on that LAN. Switching origins requires pairing again.
 - If the name conflicts with another device, turn sharing off and choose a unique name. If no verified router appears, check the selected adapter and IPv4 gateway. For HTTPS trust issues, check device clocks, hostname and fingerprint.
-- On Wi-Fi loss or host sleep, the display marks stale data and reconnects with backoff. Return to the app to refresh. **Keep awake** requests Screen Wake Lock when available. If unavailable, check Low Power Mode or adjust **Display & Brightness → Auto-Lock** temporarily and restore it afterward.
+- The footer shows the snapshot time and how to read quota percentages. **Quota remaining** shows the allowance left (58% when 42% has been used). **Quota used** shows consumption. Change this on desktop under **Settings → Widget → Show remaining instead of used**.
+- After a connection failure, the display retries every two seconds while visible and every 30 seconds in the background. Returning to the page triggers a refresh. **Keep awake** requests Screen Wake Lock when available. If unavailable, check Low Power Mode or adjust **Display & Brightness → Auto-Lock** temporarily and restore it afterward.
 
 ### Validation on a physical iPad
 

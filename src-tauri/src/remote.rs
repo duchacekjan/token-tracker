@@ -163,9 +163,7 @@ impl Drop for Running {
 
 #[derive(Default)]
 struct Session {
-    enabled: bool,
     preferences: Preferences,
-    preferred: String,
     running: Option<Running>,
     error: Option<String>,
     lans: Vec<Lan>,
@@ -188,11 +186,14 @@ impl Session {
                 return Ok(());
             }
             self.running = None;
-            self.preferred.clear();
+            self.preferences.preferred.clear();
         }
-        let Some(lan) =
-            network::select(&self.lans, &self.preferences.trusted, &self.preferred).cloned()
-        else {
+        let Some(lan) = network::select(
+            &self.lans,
+            &self.preferences.trusted,
+            &self.preferences.preferred,
+        )
+        .cloned() else {
             return Ok(());
         };
         let name = &self.preferences.hostname;
@@ -223,12 +224,29 @@ impl Session {
     }
 }
 
-pub async fn monitor(app: tauri::AppHandle) {
+pub fn initialize(app: &tauri::AppHandle) {
+    // A missing or unreadable configuration must never start a listener.
+    let preferences = display_dir(app)
+        .and_then(|dir| Preferences::load(&dir))
+        .unwrap_or_default();
+    app.manage(Remote(
+        tokio::sync::Mutex::new(Session {
+            preferences,
+            ..Default::default()
+        }),
+        Default::default(),
+    ));
+    tauri::async_runtime::spawn(monitor(app.clone()));
+}
+
+async fn monitor(app: tauri::AppHandle) {
     let remote = app.state::<Remote>();
+    let mut timer = tokio::time::interval(Duration::from_secs(2));
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        timer.tick().await;
         let mut session = remote.0.lock().await;
-        if session.enabled {
+        if session.preferences.enabled {
             if session.error.is_some() {
                 let current = network::available().await;
                 if session.lans == current {
@@ -675,23 +693,24 @@ pub async fn remote_display(
     let mut session = state.0.lock().await;
     let dir = display_dir(&app).map_err(|e| e.to_string())?;
     if action == "disable" || action == "forget" {
-        *session = Session::default();
-    }
-    if !session.enabled {
-        let mut prefs = Preferences::load(&dir).map_err(|e| e.to_string())?;
+        session.running = None;
+        session.error = None;
+        session.preferences.enabled = false;
         if action == "forget" {
-            prefs.trusted.clear();
-            prefs.save(&dir).map_err(|e| e.to_string())?;
+            session.preferences.trusted.clear();
+            session.preferences.preferred.clear();
         }
+        session.preferences.save(&dir).map_err(|e| e.to_string())?;
+    }
+    if !session.preferences.enabled {
+        let mut prefs = Preferences::load(&dir).map_err(|e| e.to_string())?;
         if action == "enable" {
             prefs.hostname = network::hostname(hostname.as_deref().unwrap_or_default())
                 .map_err(|e| e.to_string())?;
+            prefs.enabled = true;
+            prefs.preferred = value.clone();
             prefs.save(&dir).map_err(|e| e.to_string())?;
-            session.preferred = value.clone();
-            session.enabled = true;
-        }
-        session.preferences = prefs;
-        if session.enabled {
+            session.preferences = prefs;
             session.refresh(&app).await;
         } else {
             session.lans = network::available().await;
@@ -703,15 +722,15 @@ pub async fn remote_display(
         }
         let mut prefs = Preferences::load(&dir).map_err(|e| e.to_string())?;
         prefs.trusted.insert(value.clone());
+        prefs.preferred = value.clone();
         prefs.save(&dir).map_err(|e| e.to_string())?;
         session.preferences = prefs;
-        session.preferred = value.clone();
         session.error = None;
         session.refresh(&app).await;
     }
     let Some(active) = &session.running else {
         return Ok(json!({
-            "interfaces":session.lans, "https":USE_HTTPS, "enabled":session.enabled,
+            "interfaces":session.lans, "https":USE_HTTPS, "enabled":session.preferences.enabled,
             "hostname":network::hostname(&session.preferences.hostname).map_err(|e| e.to_string())?,
             "trusted":session.preferences.trusted, "networkError":session.error,
         }));

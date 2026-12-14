@@ -33,6 +33,10 @@ pub fn hostname(input: &str) -> anyhow::Result<String> {
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Preferences {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub preferred: String,
     pub hostname: String,
     pub trusted: BTreeSet<String>,
 }
@@ -40,7 +44,11 @@ pub struct Preferences {
 impl Preferences {
     pub fn load(dir: &Path) -> anyhow::Result<Self> {
         match fs::read(dir.join("networks.json")) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Ok(bytes) => {
+                let mut prefs: Self = serde_json::from_slice(&bytes)?;
+                prefs.hostname = hostname(&prefs.hostname)?;
+                Ok(prefs)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e.into()),
         }
@@ -246,16 +254,31 @@ impl Drop for Advertisement {
 mod tests {
     use super::*;
     #[test]
-    fn preferences_persist_without_enabling_sharing() {
+    fn sharing_requires_explicit_opt_in_and_remembers_disable() {
         let dir = tempfile::tempdir().unwrap();
         let mut prefs = Preferences::load(dir.path()).unwrap();
         assert!(prefs.trusted.is_empty());
+        assert!(!prefs.enabled);
+        fs::write(
+            dir.path().join("networks.json"),
+            br#"{"hostname":"studio.local","trusted":["home"]}"#,
+        )
+        .unwrap();
+        prefs = Preferences::load(dir.path()).unwrap();
+        assert!(!prefs.enabled);
+        prefs.enabled = true;
+        prefs.preferred = "home".into();
         prefs.hostname = "studio.local".into();
         prefs.trusted.insert("home".into());
         prefs.save(dir.path()).unwrap();
         let mut saved = Preferences::load(dir.path()).unwrap();
+        assert!(saved.enabled);
+        assert_eq!(saved.preferred, "home");
         assert_eq!(saved.hostname, "studio.local");
         assert!(saved.trusted.contains("home"));
+        saved.enabled = false;
+        saved.save(dir.path()).unwrap();
+        assert!(!Preferences::load(dir.path()).unwrap().enabled);
         saved.trusted.clear();
         saved.save(dir.path()).unwrap();
         assert!(Preferences::load(dir.path()).unwrap().trusted.is_empty());

@@ -21,11 +21,11 @@ const rows = ["claude", "codex", "gemini", "antigravity"].map((id, i) => ({
   ),
 }));
 
-async function display(page: Page, count = 4, paired = true) {
+async function display(page: Page, count = 4, paired = true, remaining = true) {
   const snapshot = {
     version: 1,
     rows: rows.slice(0, count),
-    remaining: true,
+    remaining,
     updated: new Date().toISOString(),
   };
   await page.route("**/snapshot", (route) =>
@@ -46,6 +46,7 @@ for (const count of [1, 2, 3, 4]) {
     await page.goto("/src/display/index.html");
     await expect(page.locator("article")).toHaveCount(count);
     await expect(page.locator(".meter b").first()).toHaveText("58%");
+    await expect(page.locator("footer")).toContainText("Quota remaining");
     await page.getByRole("button", { name: "Settings" }).click();
     if (count > 1) await page.getByLabel("Move codex up").click();
     for (const [index, period] of ["Today", "Week", "Month", "Billing"].entries()) {
@@ -188,4 +189,15 @@ test.describe("phone display", () => {
       }
     });
   }
+});
+
+test("visible display reconnects after desktop restart and shows quota used", async ({ page }) => {
+  await display(page, 1, true, false);
+  let attempts = 0;
+  await page.route("**/snapshot", (route) =>
+    ++attempts <= 4 ? route.fulfill({ status: 503 }) : route.fallback(),
+  );
+  await page.goto("/src/display/index.html");
+  await expect(page.locator(".meter b").first()).toHaveText("42%", { timeout: 12000 });
+  await expect(page.locator("footer")).toContainText("Quota used");
 });

@@ -73,7 +73,6 @@
   let stream: EventSource | undefined;
   let retry: number;
   let watchdog: number;
-  let delay = 1000;
   let generation = 0;
   const media = matchMedia("(prefers-color-scheme: dark)");
   let dark = $state(media.matches);
@@ -129,7 +128,6 @@
       status = "Incompatible version · Reload display";
       return;
     }
-    delay = 1000;
     status = "Connected";
     data = value;
     order = [...new Set([...order, ...value.rows.map((r) => r.id)])];
@@ -137,14 +135,13 @@
   function offline() {
     stop();
     status = "Offline";
-    retry = window.setTimeout(connect, delay);
-    delay = Math.min(30000, delay * 2);
+    retry = window.setTimeout(connect, document.hidden ? 30000 : 2000);
   }
   async function connect() {
     stop();
     const id = generation;
     try {
-      const response = await fetch("/snapshot", { cache: "no-store", signal: AbortSignal.timeout(15000) });
+      const response = await fetch("/snapshot", { cache: "no-store", signal: AbortSignal.timeout(5000) });
       if (id !== generation) return;
       if (response.status === 401) {
         data = undefined;
@@ -215,9 +212,13 @@
         if (!pairing) connect();
       }
     };
+    const restorePage = (event: PageTransitionEvent) => {
+      if (event.persisted) resume();
+    };
     media.addEventListener("change", change);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", resume);
+    window.addEventListener("pageshow", restorePage);
     const timer = setInterval(() => (now = Date.now()), 5000);
     lock();
     if (challenge) pair(challenge);
@@ -229,6 +230,7 @@
       media.removeEventListener("change", change);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", resume);
+      window.removeEventListener("pageshow", restorePage);
     };
   });
 
@@ -410,7 +412,7 @@
       </div>
     {/if}
     <footer>
-      <span>Updated {clock(data.updated)} · {data.remaining ? "Remaining" : "Used"}</span>
+      <span>Updated {clock(data.updated)} · {data.remaining ? "Quota remaining" : "Quota used"}</span>
       {#if wakeError}Wake lock unavailable{/if}
       {#if "wakeLock" in navigator}<label>
           Keep awake <input type="checkbox" bind:checked={awake} onchange={() => setTimeout(lock)} />

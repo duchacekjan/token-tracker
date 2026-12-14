@@ -114,7 +114,7 @@
     {/each}
   {:else}
     {#if !status?.enabled}
-      <p>Sharing resumes on trusted networks while Token Tracker is running. It starts off each time you open the app.</p>
+      <p>When enabled, sharing resumes on trusted networks after a restart.</p>
       <label class="preference">
         <span>Local hostname</span>
         <input type="text" disabled={busy} placeholder="token-tracker.local" bind:value={hostname} />
