@@ -6,21 +6,17 @@
   type Status = {
     interfaces?: { interface: string; ip: string; gateway: string; id: string }[];
     enabled: boolean;
-    hostname: string;
     trusted: string[];
     networkError?: string;
     url?: string;
-    ipUrl?: string;
-    hostnameError?: string;
     https: boolean;
     cert?: string;
     fingerprint?: string;
     devices: Record<string, string>;
-    invite?: { code: string; qr: string; ipQr?: string; left: number };
+    invite?: { code: string; qr: string; left: number };
     pending?: { ip: string; id: string };
   };
   let status = $state<Status>();
-  let hostname = $state("token-tracker.local");
   let network = $state("");
   const selected = $derived(status?.interfaces?.find(lan => lan.id === network));
   let error = $state("");
@@ -29,7 +25,6 @@
   let request = 0;
   let dialog: HTMLDialogElement;
   let manual = $state(false);
-  let useIp = $state(false);
   let pairing = $state(false);
 
   async function run(action: string, value = "") {
@@ -38,16 +33,14 @@
     active = action;
     if (action !== "status") error = "";
     try {
-      const result = await invoke<Status>("remote_display", { action, value, hostname: hostname.trim() });
+      const result = await invoke<Status>("remote_display", { action, value });
       if (current !== request || !result) return;
-      if (!status || action === "disable" || result.enabled) hostname = result.hostname;
       status = result;
       if (!result.url || action === "cancel" || action === "approve" || action === "decline") {
         pairing = false;
         dialog.close();
       } else if ((result.invite || result.pending) && !pairing) {
         manual = false;
-        useIp = false;
         pairing = true;
         dialog.showModal();
       }
@@ -89,9 +82,7 @@
         <CopyButton label="Copy display address" value={status.url} />
       </div>
     </div>
-    {#if status.hostnameError}
-      <p role="status">{status.hostnameError} Sharing by IP address. Pair again if the IP address changes.</p>
-    {/if}
+    <p>If this IP address changes, pair again using the new address.</p>
     {#if status.https && status.cert && status.fingerprint}
       <details>
         <summary>Certificate setup</summary>
@@ -115,10 +106,6 @@
   {:else}
     {#if !status?.enabled}
       <p>When enabled, sharing resumes on trusted networks after a restart.</p>
-      <label class="preference">
-        <span>Local hostname</span>
-        <input type="text" disabled={busy} placeholder="token-tracker.local" bind:value={hostname} />
-      </label>
     {/if}
     <label class="preference">
       <span>LAN address</span>
@@ -129,7 +116,7 @@
       </select>
     </label>
     {#if status?.networkError}
-      <p role="alert">{status.networkError} Turn sharing off to change the hostname or retry.</p>
+      <p role="alert">{status.networkError} Turn sharing off and on to retry.</p>
     {:else if status?.enabled}
       {#if selected}
         <div class="preference">
@@ -166,11 +153,9 @@
       <p role="status">Allow the display at {pending.ip} to read quotas and usage? Approve only a request you just made.</p>
     {:else if status.invite && status.invite.left > 0}
       {@const invite = status.invite}
-      {@const address = useIp && status.ipUrl ? status.ipUrl : status.url}
-      {@const qr = useIp && invite.ipQr ? invite.ipQr : invite.qr}
       <div class="content">
         {#if !manual}
-          <img alt="Display pairing QR code" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(qr)} />
+          <img alt="Display pairing QR code" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(invite.qr)} />
         {/if}
         <div class="code-row">
           <div class="code" role="group" aria-label={invite.code}>
@@ -182,15 +167,11 @@
         </div>
         {#if manual}
           <div class="inline address">
-            <input type="text" aria-label="Display address" readonly value={address} />
-            <CopyButton label="Copy display address" value={address} />
+            <input type="text" aria-label="Display address" readonly value={status.url} />
+            <CopyButton label="Copy display address" value={status.url} />
           </div>
         {/if}
         <span role="timer">Expires in {Math.floor(invite.left / 60)}:{String(invite.left % 60).padStart(2, "0")}</span>
-        {#if status.ipUrl && invite.ipQr}
-          <button onclick={() => useIp = !useIp}>{useIp ? "Use hostname" : "Use IP address"}</button>
-          {#if useIp}<span>Pair again if the IP address changes.</span>{/if}
-        {/if}
       </div>
     {:else}
       <p role="alert">Pairing invitation expired.</p>

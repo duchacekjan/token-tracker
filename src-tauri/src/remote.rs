@@ -51,7 +51,7 @@ fn digest(data: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(data))
 }
 mod network;
-use network::{Advertisement, Lan, Preferences};
+use network::{Lan, Preferences};
 
 fn display_dir(app: &tauri::AppHandle) -> anyhow::Result<PathBuf> {
     Ok(app.path().app_config_dir()?.join(if fixture_mode() {
@@ -153,7 +153,6 @@ pub struct Remote(tokio::sync::Mutex<Session>, pub tokio::sync::Notify);
 struct Running {
     lan: Lan,
     server: Shared,
-    advertisement: Result<Advertisement, String>,
 }
 impl Drop for Running {
     fn drop(&mut self) {
@@ -172,16 +171,8 @@ struct Session {
 impl Session {
     async fn reconcile(&mut self, app: &tauri::AppHandle) -> anyhow::Result<()> {
         self.lans = network::available().await;
-        if let Some(active) = &mut self.running {
+        if let Some(active) = &self.running {
             if self.lans.contains(&active.lan) && !*active.server.stopped.borrow() {
-                if let Ok(ad) = &mut active.advertisement {
-                    if let Err(error) = ad.check() {
-                        if USE_HTTPS {
-                            return Err(error);
-                        }
-                        active.advertisement = Err(error.to_string());
-                    }
-                }
                 *active.server.verified.lock().unwrap() = std::time::SystemTime::now();
                 return Ok(());
             }
@@ -196,23 +187,8 @@ impl Session {
         .cloned() else {
             return Ok(());
         };
-        let name = &self.preferences.hostname;
-        let advertisement = match Advertisement::publish(name, lan.ip, lan.index).await {
-            Ok(ad) => Ok(ad),
-            Err(error) if USE_HTTPS => return Err(error),
-            Err(error) => Err(error.to_string()),
-        };
-        // Probing takes time. Revalidate before opening the LAN listener.
-        self.lans = network::available().await;
-        if !self.lans.contains(&lan) {
-            return Ok(());
-        }
-        let server = start(app.clone(), &lan, name).await?;
-        self.running = Some(Running {
-            lan,
-            server,
-            advertisement,
-        });
+        let server = start(app.clone(), &lan).await?;
+        self.running = Some(Running { lan, server });
         Ok(())
     }
 
@@ -263,13 +239,6 @@ impl Server {
     fn url(&self) -> String {
         format!("{}://{}", scheme(self.fingerprint.is_some()), self.host)
     }
-    // The HTTPS certificate covers the configured hostname only.
-    fn ip_host(&self) -> Option<String> {
-        self.fingerprint
-            .is_none()
-            .then(|| format!("{}:{PORT}", self.interface.1))
-    }
-
     fn stop(&self) {
         self.stopped.send_replace(true);
         self.handle.shutdown();
@@ -292,7 +261,7 @@ impl Server {
         let Some(host) = header("host") else {
             return false;
         };
-        if host != self.host && self.ip_host().as_deref() != Some(host) {
+        if host != self.host {
             return false;
         }
         let origin = format!("{}://{host}", scheme(self.fingerprint.is_some()));
@@ -630,15 +599,16 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
         .active
         .store(false, std::sync::atomic::Ordering::Relaxed);
 }
-async fn start(app: tauri::AppHandle, lan: &Lan, name: &str) -> anyhow::Result<Shared> {
+async fn start(app: tauri::AppHandle, lan: &Lan) -> anyhow::Result<Shared> {
     let ip = lan.ip;
+    let name = ip.to_string();
     let interface = (lan.interface.clone(), ip, lan.mask);
     let dir = display_dir(&app)?.join(if USE_HTTPS {
         format!("origin-{name}")
     } else {
         format!("http-{name}")
     });
-    let (tls, fingerprint) = prepare_transport(&dir, name, USE_HTTPS).await?;
+    let (tls, fingerprint) = prepare_transport(&dir, &name, USE_HTTPS).await?;
     let listener = TcpListener::bind((ip, PORT))?;
     listener.set_nonblocking(true)?;
     let devices = fs::read(dir.join("devices.json"))
@@ -688,7 +658,6 @@ pub async fn remote_display(
     state: tauri::State<'_, Remote>,
     action: String,
     value: String,
-    hostname: Option<String>,
 ) -> Result<Value, String> {
     let mut session = state.0.lock().await;
     let dir = display_dir(&app).map_err(|e| e.to_string())?;
@@ -705,8 +674,6 @@ pub async fn remote_display(
     if !session.preferences.enabled {
         let mut prefs = Preferences::load(&dir).map_err(|e| e.to_string())?;
         if action == "enable" {
-            prefs.hostname = network::hostname(hostname.as_deref().unwrap_or_default())
-                .map_err(|e| e.to_string())?;
             prefs.enabled = true;
             prefs.preferred = value.clone();
             prefs.save(&dir).map_err(|e| e.to_string())?;
@@ -731,7 +698,6 @@ pub async fn remote_display(
     let Some(active) = &session.running else {
         return Ok(json!({
             "interfaces":session.lans, "https":USE_HTTPS, "enabled":session.preferences.enabled,
-            "hostname":network::hostname(&session.preferences.hostname).map_err(|e| e.to_string())?,
             "trusted":session.preferences.trusted, "networkError":session.error,
         }));
     };
@@ -766,33 +732,21 @@ pub async fn remote_display(
         }
         _ => {}
     }
-    let mut url = s.url();
-    let mut ip_url = s.ip_host().map(|host| format!("http://{host}"));
-    if active.advertisement.is_err() {
-        if let Some(ip) = ip_url.take() {
-            url = ip;
-        }
-    }
+    let url = s.url();
     let invitation = a.invite.as_ref().map(|i| {
-        let qr = |address: &str| {
-            qrcode::QrCode::new(format!("{address}/#{}", i.token))
-                .unwrap()
-                .render::<qrcode::render::svg::Color>()
-                .build()
-        };
+        let qr = qrcode::QrCode::new(format!("{url}/#{}", i.token))
+            .unwrap()
+            .render::<qrcode::render::svg::Color>()
+            .build();
         json!({
             "code": i.code,
-            "qr": qr(&url),
-            "ipQr": ip_url.as_deref().map(qr),
+            "qr": qr,
             "left": i.expires.saturating_duration_since(Instant::now()).as_millis().div_ceil(1000)
         })
     });
     Ok(json!({
         "url": url,
-        "ipUrl": ip_url,
-        "hostnameError": active.advertisement.as_ref().err(),
         "enabled": true,
-        "hostname": session.preferences.hostname,
         "trusted": session.preferences.trusted,
         "https": s.fingerprint.is_some(),
         "cert": s.fingerprint.as_ref().map(|_| s.dir.join("TokenTracker.cer")),
@@ -806,15 +760,6 @@ pub async fn remote_display(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn validates_local_names() {
-        assert_eq!(network::hostname("").unwrap(), "token-tracker.local");
-        assert_eq!(network::hostname("Mac.local").unwrap(), "mac.local");
-        for bad in ["-bad.local", "a.b.local", "bad.example", "../bad.local"] {
-            assert!(network::hostname(bad).is_err());
-        }
-    }
-
     #[test]
     fn single_use_both_ways() {
         for manual in [true, false] {
@@ -911,11 +856,15 @@ mod tests {
             format!("{}://{host}", scheme(!https)).parse().unwrap(),
         );
         assert!(!s.allows("192.168.10.8".parse().unwrap(), &headers, &Method::POST));
-        let ip_host = format!("{}:{PORT}", s.interface.1);
-        headers.insert("host", ip_host.parse().unwrap());
-        headers.insert("origin", format!("http://{ip_host}").parse().unwrap());
         let client_ip = "192.168.10.8".parse().unwrap();
-        assert_eq!(s.allows(client_ip, &headers, &Method::POST), !https);
+        headers.insert("host", "token-tracker.local:8743".parse().unwrap());
+        headers.insert(
+            "origin",
+            format!("{}://token-tracker.local:8743", scheme(https))
+                .parse()
+                .unwrap(),
+        );
+        assert!(!s.allows(client_ip, &headers, &Method::GET));
         headers.insert("origin", url.parse().unwrap());
         assert!(!s.allows(client_ip, &headers, &Method::POST));
         headers.insert("host", "192.168.10.6:8743".parse().unwrap());

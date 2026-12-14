@@ -1,35 +1,6 @@
 use super::digest;
-#[cfg(target_os = "macos")]
-mod bonjour;
-#[cfg(target_os = "macos")]
-pub use bonjour::Advertisement;
-
-#[cfg(not(target_os = "macos"))]
-use super::{PORT, USE_HTTPS};
-#[cfg(not(target_os = "macos"))]
-use mdns_sd::{DaemonEvent, IfKind, ServiceDaemon, ServiceInfo};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, net::Ipv4Addr, path::Path};
-
-pub const DEFAULT_NAME: &str = "token-tracker.local";
-
-pub fn hostname(input: &str) -> anyhow::Result<String> {
-    let name = input.trim().to_ascii_lowercase();
-    if name.is_empty() {
-        return Ok(DEFAULT_NAME.into());
-    }
-    let label = name.strip_suffix(".local").unwrap_or("");
-    anyhow::ensure!(
-        (1..=63).contains(&label.len())
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-'),
-        "Enter a single host name ending in .local"
-    );
-    Ok(name)
-}
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Preferences {
@@ -37,18 +8,13 @@ pub struct Preferences {
     pub enabled: bool,
     #[serde(default)]
     pub preferred: String,
-    pub hostname: String,
     pub trusted: BTreeSet<String>,
 }
 
 impl Preferences {
     pub fn load(dir: &Path) -> anyhow::Result<Self> {
         match fs::read(dir.join("networks.json")) {
-            Ok(bytes) => {
-                let mut prefs: Self = serde_json::from_slice(&bytes)?;
-                prefs.hostname = hostname(&prefs.hostname)?;
-                Ok(prefs)
-            }
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e.into()),
         }
@@ -66,7 +32,6 @@ impl Preferences {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Lan {
     pub interface: String,
-    pub index: u32,
     pub ip: Ipv4Addr,
     pub mask: Ipv4Addr,
     pub gateway: Ipv4Addr,
@@ -145,7 +110,6 @@ pub async fn available() -> Vec<Lan> {
                     continue;
                 };
                 lans.push(Lan {
-                    index: nic.index,
                     interface: nic.friendly_name.as_ref().unwrap_or(&nic.name).clone(),
                     ip: addr.addr(),
                     mask: addr.netmask(),
@@ -175,81 +139,6 @@ pub fn select<'a>(lans: &'a [Lan], trusted: &BTreeSet<String>, preferred: &str) 
     lans.iter().find(|lan| trusted.contains(&lan.id))
 }
 
-#[cfg(not(target_os = "macos"))]
-pub struct Advertisement {
-    daemon: ServiceDaemon,
-    service: String,
-    events: mdns_sd::Receiver<DaemonEvent>,
-}
-
-#[cfg(not(target_os = "macos"))]
-impl Advertisement {
-    pub async fn publish(name: &str, ip: Ipv4Addr, _index: u32) -> anyhow::Result<Self> {
-        let kind = if USE_HTTPS {
-            "_https._tcp.local."
-        } else {
-            "_http._tcp.local."
-        };
-        let mut info = ServiceInfo::new(
-            kind,
-            name.trim_end_matches(".local"),
-            &format!("{name}."),
-            std::net::IpAddr::V4(ip),
-            PORT,
-            None,
-        )?;
-        info.set_interfaces(vec![IfKind::Addr(ip.into())]);
-        let daemon = ServiceDaemon::new()?;
-        let ad = Self {
-            events: daemon.monitor()?,
-            service: info.get_fullname().into(),
-            daemon,
-        };
-        ad.daemon.disable_interface(IfKind::All)?;
-        ad.daemon.enable_interface(IfKind::Addr(ip.into()))?;
-        ad.daemon.register(info)?;
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while !ad.check()? {
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            }
-            Ok::<_, anyhow::Error>(())
-        })
-        .await
-        .map_err(|_| {
-            anyhow::anyhow!(
-                "No local name announcement. Check local network permissions and multicast."
-            )
-        })??;
-        Ok(ad)
-    }
-
-    pub fn check(&self) -> anyhow::Result<bool> {
-        let mut announced = false;
-        loop {
-            match self.events.try_recv() {
-                Ok(DaemonEvent::NameChange(_)) => {
-                    anyhow::bail!("Local name already in use. Choose another hostname.")
-                }
-                Ok(DaemonEvent::Error(e)) => {
-                    anyhow::bail!("Could not advertise the local name: {e}")
-                }
-                Ok(DaemonEvent::Announce(_, _)) => announced = true,
-                Ok(_) => (),
-                Err(mdns_sd::TryRecvError::Empty) => return Ok(announced),
-                Err(_) => anyhow::bail!("Local name service stopped"),
-            }
-        }
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-impl Drop for Advertisement {
-    fn drop(&mut self) {
-        let _ = self.daemon.unregister(&self.service);
-        let _ = self.daemon.shutdown();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,13 +157,15 @@ mod tests {
         assert!(!prefs.enabled);
         prefs.enabled = true;
         prefs.preferred = "home".into();
-        prefs.hostname = "studio.local".into();
-        prefs.trusted.insert("home".into());
+        assert!(prefs.trusted.contains("home"));
         prefs.save(dir.path()).unwrap();
         let mut saved = Preferences::load(dir.path()).unwrap();
         assert!(saved.enabled);
+        assert!(serde_json::to_value(&saved)
+            .unwrap()
+            .get("hostname")
+            .is_none());
         assert_eq!(saved.preferred, "home");
-        assert_eq!(saved.hostname, "studio.local");
         assert!(saved.trusted.contains("home"));
         saved.enabled = false;
         saved.save(dir.path()).unwrap();
@@ -284,52 +175,11 @@ mod tests {
         assert!(Preferences::load(dir.path()).unwrap().trusted.is_empty());
     }
 
-    #[tokio::test]
-    #[ignore = "requires multicast support on loopback"]
-    async fn local_announcement_resolves() {
-        let name = format!("tt-test-{}.local", std::process::id());
-        let ip = Ipv4Addr::LOCALHOST;
-        let index = netdev::get_interfaces()
-            .into_iter()
-            .find(|nic| nic.ipv4.iter().any(|a| a.addr() == ip))
-            .unwrap()
-            .index;
-        let ad = Advertisement::publish(&name, ip, index).await.unwrap();
-        #[cfg(target_os = "macos")]
-        {
-            use std::net::ToSocketAddrs;
-            assert!((name.as_str(), 8743)
-                .to_socket_addrs()
-                .unwrap()
-                .any(|a| a.ip() == ip));
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let resolver = ServiceDaemon::new().unwrap();
-            resolver.disable_interface(IfKind::All).unwrap();
-            resolver.enable_interface(IfKind::Addr(ip.into())).unwrap();
-            let events = resolver
-                .resolve_hostname(&format!("{name}."), Some(3000))
-                .unwrap();
-            let mut resolved = false;
-            while let Ok(event) = events.recv_timeout(std::time::Duration::from_secs(4)) {
-                if let mdns_sd::HostnameResolutionEvent::AddressesFound(_, addresses) = event {
-                    resolved = addresses.iter().any(|a| a.to_ip_addr() == ip);
-                    break;
-                }
-            }
-            let _ = resolver.shutdown();
-            assert!(resolved);
-        }
-        drop(ad);
-    }
-
     #[test]
     fn trust_follows_router_not_dhcp_or_subnet() {
         let gateway = Ipv4Addr::new(192, 168, 1, 1);
         let mut home = Lan {
             interface: "Wi-Fi".into(),
-            index: 1,
             ip: Ipv4Addr::new(192, 168, 1, 4),
             mask: Ipv4Addr::new(255, 255, 255, 0),
             gateway,

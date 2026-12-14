@@ -3,11 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Advertise Remote Display and share read-only usage with paired devices on trusted networks.</string>
-  <key>NSBonjourServices</key>
-  <array>
-    <string>_http._tcp</string>
-    <string>_https._tcp</string>
-  </array>
+  <string>Share read-only usage with paired devices on trusted networks.</string>
 </dict>
 </plist>
