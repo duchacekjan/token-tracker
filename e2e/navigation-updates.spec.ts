@@ -467,7 +467,7 @@ test("Settings selects, text fields and date controls share one height", async (
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
   const settings = page.locator(".settings-content");
-  await expect(settings.getByLabel("Local hostname (optional)")).toBeVisible();
+  await expect(settings.getByLabel("Local hostname")).toBeVisible();
   for (const selector of ["select", 'input[type="text"]', ".date-field"]) {
     const fields = settings.locator(selector);
     await expect(fields.first()).toBeVisible();
@@ -476,20 +476,27 @@ test("Settings selects, text fields and date controls share one height", async (
   await expect(settings.getByRole("switch", { name: "Enable sharing" })).toHaveCSS("height", "20px");
 });
 
-test("sharing switch shows IP fallback and both pairing methods", async ({ page }) => {
+test("sharing trusts a LAN and pairs using the advertised hostname", async ({ page }) => {
   await mockUpdater(page);
   await page.goto("/");
   await page.evaluate(() => {
     const bridge = (window as any).__TAURI_INTERNALS__;
     const invoke = bridge.invoke;
     let enabled = false;
+    let trusted = false;
     let inviting = false;
+    let hostname = "token-tracker.local";
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: async (value: string) => { (window as any).copied = value; } },
     });
     bridge.invoke = async (command: string, args: any) => {
       if (command !== "remote_display") return invoke(command, args);
-      if (args.action === "enable") enabled = args.value === "192.168.1.5" && args.hostname === "mac.local";
+      if (args.action === "enable") {
+        enabled = true;
+        hostname = args.hostname;
+      }
+      if (args.action === "trust") trusted = args.value === "home";
+      if (args.action === "forget") enabled = trusted = false;
       if (args.action === "disable") enabled = false;
       if (args.action === "invite") inviting = true;
       if (args.action === "cancel" || (window as any).expire) inviting = false;
@@ -499,12 +506,14 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
       }
       if ((window as any).scanned) inviting = false;
       (window as any).expire = false;
-      return enabled ? {
-        url: "http://192.168.1.5:8743", fallback: true, devices: {},
+      const id = (window as any).away ? "other" : "home";
+      const common = { enabled, hostname, trusted: trusted ? ["home"] : [] };
+      return enabled && trusted && id === "home" ? {
+        ...common, url: `http://${hostname}:8743`, devices: {},
         https: false,
         pending: (window as any).scanned ? { id: "request-id", ip: "192.168.1.6" } : null,
         invite: inviting ? { code: "0AZ1-B2C3", left: 60, qr: '<svg xmlns="http://www.w3.org/2000/svg"/>' } : null,
-      } : { https: false, interfaces: [["en0", "192.168.1.5"]] };
+      } : { ...common, https: false, interfaces: [{ interface: "en0", ip: "192.168.1.5", gateway: "192.168.1.1", id }] };
     };
   });
   await page.getByRole("button", { name: "Settings" }).click();
@@ -513,10 +522,19 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   const toggle = page.getByRole("switch", { name: "Enable sharing" });
   await expect(toggle).not.toBeChecked();
   await expect(toggle).toHaveCSS("width", "36px");
-  await page.getByLabel("Local hostname (optional)").fill("mac.local");
+  await expect(page.getByLabel("Local hostname")).toHaveValue("token-tracker.local");
+  await page.getByLabel("Local hostname").fill("mac.local");
   await toggle.click();
   await expect(toggle).toBeChecked();
-  await expect(page.getByText(/Couldn’t resolve/)).toContainText("http://192.168.1.5:8743");
+  await expect(page.getByRole("button", { name: "Pair a display" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Trust and share" }).click();
+  const url = page.getByText("http://mac.local:8743", { exact: true });
+  await expect(url).toBeVisible();
+  await page.evaluate(() => { (window as any).away = true; });
+  await expect(page.getByText(/Sharing paused/)).toBeVisible();
+  await expect(url).toHaveCount(0);
+  await page.evaluate(() => { (window as any).away = false; });
+  await expect(url).toBeVisible();
   await expect(page.getByText(/HTTP sharing is unencrypted/)).toBeVisible();
   await expect(page.getByText("Certificate setup")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /fingerprint/i })).toHaveCount(0);
@@ -536,9 +554,9 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   await expect(qr).toHaveCount(0);
   await expect(dialog.getByRole("group")).toHaveText("0AZ1-B2C3");
   await expect(dialog.locator("strong")).toHaveCount(8);
-  await expect(dialog.getByLabel("Display address", { exact: true })).toHaveValue("http://192.168.1.5:8743");
+  await expect(dialog.getByLabel("Display address", { exact: true })).toHaveValue("http://mac.local:8743");
   await dialog.getByRole("button", { name: "Copy display address" }).click();
-  expect(await page.evaluate(() => (window as any).copied)).toBe("http://192.168.1.5:8743");
+  expect(await page.evaluate(() => (window as any).copied)).toBe("http://mac.local:8743");
   await copyCode.click();
   expect(await page.evaluate(() => (window as any).copied)).toBe("0AZ1-B2C3");
   await page.evaluate(() => { (window as any).expire = true; });
@@ -565,4 +583,9 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   await toggle.click();
   await expect(toggle).not.toBeChecked();
   await expect(page.getByLabel("LAN address")).toBeVisible();
+  await expect(page.getByLabel("Local hostname")).toHaveValue("mac.local");
+  await page.getByRole("button", { name: "Forget all and stop sharing" }).click();
+  await toggle.click();
+  await expect(page.getByRole("button", { name: "Trust and share" })).toBeVisible();
+  await expect(url).toHaveCount(0);
 });

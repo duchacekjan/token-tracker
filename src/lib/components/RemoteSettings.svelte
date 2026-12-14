@@ -4,9 +4,12 @@
   import { invoke, isTauri } from "@tauri-apps/api/core";
 
   type Status = {
-    interfaces?: [string, string, string][];
+    interfaces?: { interface: string; ip: string; gateway: string; id: string }[];
+    enabled: boolean;
+    hostname: string;
+    trusted: string[];
+    networkError?: string;
     url?: string;
-    fallback?: boolean;
     https: boolean;
     cert?: string;
     fingerprint?: string;
@@ -15,8 +18,9 @@
     pending?: { ip: string; id: string };
   };
   let status = $state<Status>();
-  let hostname = $state("");
-  let ip = $state("");
+  let hostname = $state("token-tracker.local");
+  let network = $state("");
+  const selected = $derived(status?.interfaces?.find(lan => lan.id === network));
   let error = $state("");
   let active = $state("");
   const busy = $derived(!!active && active !== "status");
@@ -33,6 +37,7 @@
     try {
       const result = await invoke<Status>("remote_display", { action, value, hostname: hostname.trim() });
       if (current !== request || !result) return;
+      if (!status || action === "disable" || result.enabled) hostname = result.hostname;
       status = result;
       if (!result.url || action === "cancel" || action === "approve" || action === "decline") {
         pairing = false;
@@ -42,8 +47,8 @@
         pairing = true;
         dialog.showModal();
       }
-      if (status.interfaces && !status.interfaces.some((i) => i[1] === ip))
-        ip = status.interfaces[0]?.[1] ?? "";
+      if (status.interfaces && !status.interfaces.some(lan => lan.id === network))
+        network = status.interfaces[0]?.id ?? "";
     } catch (e) {
       if (current === request) error = String(e);
     } finally {
@@ -62,11 +67,11 @@
 <div class="section preferences">
   <label class="preference">
     <span>Enable sharing</span>
-    <input class="switch" type="checkbox" role="switch" checked={!!status?.url}
-      disabled={busy || (!status?.url && !ip)}
+    <input class="switch" type="checkbox" role="switch" checked={!!status?.enabled}
+      disabled={busy || !status}
       onchange={(event) => {
-        event.currentTarget.checked = !!status?.url;
-        run(status?.url ? "disable" : "enable", ip);
+        event.currentTarget.checked = !!status?.enabled;
+        run(status?.enabled ? "disable" : "enable", network);
       }} />
   </label>
   {#if status && !status.https}
@@ -80,9 +85,6 @@
         <CopyButton label="Copy display address" value={status.url} />
       </div>
     </div>
-    {#if status.fallback}
-      <p role="status">Couldn’t resolve the local hostname. Sharing at {status.url}. This address has separate pairings.</p>
-    {/if}
     {#if status.https && status.cert && status.fingerprint}
       <details>
         <summary>Certificate setup</summary>
@@ -104,23 +106,46 @@
       <p>{label} <button onclick={() => run("revoke", id)}>Revoke</button></p>
     {/each}
   {:else}
-    <p>
-      Share read-only quotas and usage on trusted Wi-Fi. Reserve this address in your router. Sharing stops
-      when Token Tracker quits.
-    </p>
+    {#if !status?.enabled}
+      <p>Sharing resumes on trusted networks while Token Tracker is running. It starts off each time you open the app.</p>
+      <label class="preference">
+        <span>Local hostname</span>
+        <input type="text" disabled={busy} placeholder="token-tracker.local" bind:value={hostname} />
+      </label>
+    {/if}
     <label class="preference">
       <span>LAN address</span>
-      <select disabled={busy} bind:value={ip}>
-        {#each status?.interfaces ?? [] as [name, address]}
-          <option value={address}>{name} · {address}</option>
-        {:else}<option value="">No private address available</option>{/each}
+      <select disabled={busy} bind:value={network}>
+        {#each status?.interfaces ?? [] as lan}
+          <option value={lan.id}>{lan.interface} · {lan.ip}{status?.trusted.includes(lan.id) ? " · Trusted" : ""}</option>
+        {:else}<option value="">No verified network available</option>{/each}
       </select>
     </label>
-    <label class="preference">
-      <span>Local hostname (optional)</span>
-      <input type="text" disabled={busy} placeholder="computer.local" bind:value={hostname} />
-    </label>
+    {#if status?.networkError}
+      <p role="alert">{status.networkError} Turn sharing off to change the hostname or retry.</p>
+    {:else if status?.enabled}
+      {#if selected}
+        <div class="preference">
+          {#if status.trusted.includes(network)}
+            <span>Sharing paused. Resume on this trusted network?</span>
+          {:else}
+            <span>Sharing paused. Trust this network with router {selected.gateway}?</span>
+          {/if}
+          <button class="primary" disabled={busy} onclick={() => run("trust", network)}>
+            {status.trusted.includes(network) ? "Resume sharing" : "Trust and share"}
+          </button>
+        </div>
+      {:else}
+        <p role="status">Sharing paused. Waiting for a private network with an identifiable router.</p>
+      {/if}
+    {/if}
     {#if active === "enable"}<p role="status">Starting sharing…</p>{/if}
+  {/if}
+  {#if status?.trusted?.length}
+    <div class="preference">
+      <span>Trusted networks ({status.trusted.length})</span>
+      <button disabled={busy} onclick={() => run("forget")}>Forget all and stop sharing</button>
+    </div>
   {/if}
   {#if error && !pairing}<p role="alert">{error}</p>{/if}
 </div>
@@ -177,6 +202,7 @@
 
 <style>
   .preference { flex-wrap: wrap; }
+  select { max-width: 100%; }
   summary { cursor: pointer; color: var(--muted); }
   details { padding-block: var(--space-2); }
   code, strong { overflow-wrap: anywhere; }

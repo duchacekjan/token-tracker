@@ -50,20 +50,17 @@ fn secret() -> String {
 fn digest(data: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(data))
 }
-fn interfaces() -> Vec<(String, Ipv4Addr, Ipv4Addr)> {
-    if_addrs::get_if_addrs()
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|i| match i.addr {
-            if_addrs::IfAddr::V4(a)
-                if a.ip.is_private() && a.netmask.to_bits().count_ones() >= 8 =>
-            {
-                Some((i.name, a.ip, a.netmask))
-            }
-            _ => None,
-        })
-        .collect()
+mod network;
+use network::{Advertisement, Lan, Preferences};
+
+fn display_dir(app: &tauri::AppHandle) -> anyhow::Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join(if fixture_mode() {
+        "display-fixture"
+    } else {
+        "display"
+    }))
 }
+
 struct Invite {
     code: String,
     token: String,
@@ -142,7 +139,7 @@ struct Server {
     interface: (String, Ipv4Addr, Ipv4Addr),
     dir: PathBuf,
     host: String,
-    fallback: bool,
+    verified: Mutex<std::time::SystemTime>,
     fingerprint: Option<String>,
     handle: Handle<SocketAddr>,
     access: Mutex<Access>,
@@ -151,7 +148,88 @@ struct Server {
 }
 type Shared = Arc<Server>;
 #[derive(Default)]
-pub struct Remote(tokio::sync::Mutex<Option<Shared>>, pub tokio::sync::Notify);
+pub struct Remote(tokio::sync::Mutex<Session>, pub tokio::sync::Notify);
+
+struct Running {
+    lan: Lan,
+    server: Shared,
+    advertisement: Advertisement,
+}
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.server.stop();
+    }
+}
+
+#[derive(Default)]
+struct Session {
+    enabled: bool,
+    preferences: Preferences,
+    preferred: String,
+    running: Option<Running>,
+    error: Option<String>,
+    lans: Vec<Lan>,
+}
+
+impl Session {
+    async fn reconcile(&mut self, app: &tauri::AppHandle) -> anyhow::Result<()> {
+        self.lans = network::available().await;
+        if let Some(active) = &self.running {
+            if self.lans.contains(&active.lan) && !*active.server.stopped.borrow() {
+                active.advertisement.check()?;
+                *active.server.verified.lock().unwrap() = std::time::SystemTime::now();
+                return Ok(());
+            }
+            self.running = None;
+            self.preferred.clear();
+        }
+        let Some(lan) =
+            network::select(&self.lans, &self.preferences.trusted, &self.preferred).cloned()
+        else {
+            return Ok(());
+        };
+        let name = &self.preferences.hostname;
+        let advertisement = Advertisement::publish(name, lan.ip).await?;
+        // Probing takes time. Revalidate before opening the LAN listener.
+        self.lans = network::available().await;
+        if !self.lans.contains(&lan) {
+            return Ok(());
+        }
+        let server = start(app.clone(), &lan, name).await?;
+        self.running = Some(Running {
+            lan,
+            server,
+            advertisement,
+        });
+        Ok(())
+    }
+
+    async fn refresh(&mut self, app: &tauri::AppHandle) {
+        if let Err(e) = self.reconcile(app).await {
+            self.running = None;
+            self.error = Some(e.to_string());
+        }
+    }
+}
+
+pub async fn monitor(app: tauri::AppHandle) {
+    let remote = app.state::<Remote>();
+    loop {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let mut session = remote.0.lock().await;
+        if session.enabled {
+            if session.error.is_some() {
+                let current = network::available().await;
+                if session.lans == current {
+                    continue;
+                }
+                session.error = None;
+            }
+            session.refresh(&app).await;
+        }
+    }
+}
+
 impl Server {
     fn url(&self) -> String {
         format!("{}://{}", scheme(self.fingerprint.is_some()), self.host)
@@ -160,8 +238,17 @@ impl Server {
         self.stopped.send_replace(true);
         self.handle.shutdown();
     }
+    fn verified(&self) -> bool {
+        !*self.stopped.borrow()
+            && self
+                .verified
+                .lock()
+                .unwrap()
+                .elapsed()
+                .is_ok_and(|age| age < Duration::from_secs(5))
+    }
     fn authorized(&self, key: &str) -> bool {
-        self.access.lock().unwrap().devices.contains_key(key)
+        self.verified() && self.access.lock().unwrap().devices.contains_key(key)
     }
     fn allows(&self, peer: Ipv4Addr, headers: &HeaderMap, method: &Method) -> bool {
         let (_, ip, mask) = self.interface;
@@ -185,7 +272,7 @@ async fn guard(
     let SocketAddr::V4(peer) = addr else {
         return Code::FORBIDDEN.into_response();
     };
-    if !s.allows(*peer.ip(), req.headers(), req.method()) || *s.stopped.borrow() {
+    if !s.allows(*peer.ip(), req.headers(), req.method()) || !s.verified() {
         return Code::FORBIDDEN.into_response();
     }
     let mut response = next.run(req).await;
@@ -502,62 +589,15 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
         .active
         .store(false, std::sync::atomic::Ordering::Relaxed);
 }
-async fn sharing_name(
-    ip: Ipv4Addr,
-    hostname: &str,
-    lookup: impl std::future::Future<Output = std::io::Result<impl Iterator<Item = SocketAddr>>>,
-) -> anyhow::Result<(String, bool)> {
-    if hostname.is_empty() {
-        return Ok((ip.to_string(), false));
-    }
-    let name = hostname.to_ascii_lowercase();
-    let label = name.strip_suffix(".local").unwrap_or("");
-    anyhow::ensure!(
-        (1..=63).contains(&label.len())
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'-'),
-        "Enter a single host name ending in .local"
-    );
-    match tokio::time::timeout(Duration::from_secs(5), lookup).await {
-        Ok(Ok(mut addresses)) => {
-            anyhow::ensure!(
-                addresses.any(|a| a.ip() == ip),
-                "The local hostname must resolve to the selected interface"
-            );
-            Ok((name, false))
-        }
-        _ => Ok((ip.to_string(), true)),
-    }
-}
-
-async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow::Result<Shared> {
-    let (name, fallback) = sharing_name(
-        ip,
-        &hostname,
-        tokio::net::lookup_host((hostname.as_str(), PORT)),
-    )
-    .await?;
-    let interface = interfaces()
-        .into_iter()
-        .find(|i| i.1 == ip)
-        .ok_or_else(|| anyhow::anyhow!("Select a private LAN address"))?;
-    let dir = app
-        .path()
-        .app_config_dir()?
-        .join(if fixture_mode() {
-            "display-fixture"
-        } else {
-            "display"
-        })
-        .join(if USE_HTTPS {
-            format!("origin-{name}")
-        } else {
-            format!("http-{name}")
-        });
-    let (tls, fingerprint) = prepare_transport(&dir, &name, USE_HTTPS).await?;
+async fn start(app: tauri::AppHandle, lan: &Lan, name: &str) -> anyhow::Result<Shared> {
+    let ip = lan.ip;
+    let interface = (lan.interface.clone(), ip, lan.mask);
+    let dir = display_dir(&app)?.join(if USE_HTTPS {
+        format!("origin-{name}")
+    } else {
+        format!("http-{name}")
+    });
+    let (tls, fingerprint) = prepare_transport(&dir, name, USE_HTTPS).await?;
     let listener = TcpListener::bind((ip, PORT))?;
     listener.set_nonblocking(true)?;
     let devices = fs::read(dir.join("devices.json"))
@@ -568,7 +608,7 @@ async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow:
         interface,
         dir,
         host: format!("{name}:{PORT}"),
-        fallback,
+        verified: Mutex::new(std::time::SystemTime::now()),
         fingerprint,
         handle: Handle::new(),
         access: Mutex::new(Access {
@@ -579,15 +619,10 @@ async fn start(app: tauri::AppHandle, ip: Ipv4Addr, hostname: String) -> anyhow:
         stopped: watch::channel(false).0,
     });
     let router = routes(&s);
-    let mut run = serve(listener, tls, s.handle.clone(), router)?;
+    let run = serve(listener, tls, s.handle.clone(), router)?;
     let task = s.clone();
     tauri::async_runtime::spawn(async move {
-        loop {
-            tokio::select! {
-                _=&mut run=>break,
-                _=tokio::time::sleep(Duration::from_secs(2))=>if !interfaces().contains(&task.interface){break}
-            }
-        }
+        let _ = run.await;
         task.stop();
     });
     tauri::async_runtime::spawn(refresh(s.clone(), app));
@@ -614,26 +649,51 @@ pub async fn remote_display(
     value: String,
     hostname: Option<String>,
 ) -> Result<Value, String> {
-    let mut slot = state.0.lock().await;
-    if slot.as_ref().is_some_and(|s| *s.stopped.borrow()) || action == "disable" {
-        if let Some(s) = slot.take() {
-            s.stop()
+    let mut session = state.0.lock().await;
+    let dir = display_dir(&app).map_err(|e| e.to_string())?;
+    if action == "disable" || action == "forget" {
+        *session = Session::default();
+    }
+    if !session.enabled {
+        let mut prefs = Preferences::load(&dir).map_err(|e| e.to_string())?;
+        if action == "forget" {
+            prefs.trusted.clear();
+            prefs.save(&dir).map_err(|e| e.to_string())?;
         }
+        if action == "enable" {
+            prefs.hostname = network::hostname(hostname.as_deref().unwrap_or_default())
+                .map_err(|e| e.to_string())?;
+            prefs.save(&dir).map_err(|e| e.to_string())?;
+            session.preferred = value.clone();
+            session.enabled = true;
+        }
+        session.preferences = prefs;
+        if session.enabled {
+            session.refresh(&app).await;
+        } else {
+            session.lans = network::available().await;
+        }
+    } else if action == "trust" && session.running.is_none() {
+        let lans = network::available().await;
+        if !lans.iter().any(|lan| lan.id == value) {
+            return Err("Network changed. Check the current network and try again.".into());
+        }
+        let mut prefs = Preferences::load(&dir).map_err(|e| e.to_string())?;
+        prefs.trusted.insert(value.clone());
+        prefs.save(&dir).map_err(|e| e.to_string())?;
+        session.preferences = prefs;
+        session.preferred = value.clone();
+        session.error = None;
+        session.refresh(&app).await;
     }
-    if action == "enable" && slot.is_none() {
-        *slot = Some(
-            start(
-                app,
-                value.parse().map_err(|_| "Invalid address")?,
-                hostname.unwrap_or_default(),
-            )
-            .await
-            .map_err(|e| e.to_string())?,
-        );
-    }
-    let Some(s) = slot.as_ref() else {
-        return Ok(json!({"interfaces":interfaces(), "https":USE_HTTPS}));
+    let Some(active) = &session.running else {
+        return Ok(json!({
+            "interfaces":session.lans, "https":USE_HTTPS, "enabled":session.enabled,
+            "hostname":network::hostname(&session.preferences.hostname).map_err(|e| e.to_string())?,
+            "trusted":session.preferences.trusted, "networkError":session.error,
+        }));
     };
+    let s = &active.server;
     let mut a = s.access.lock().unwrap();
     a.expire();
     match action.as_str() {
@@ -678,7 +738,9 @@ pub async fn remote_display(
     });
     Ok(json!({
         "url": url,
-        "fallback": s.fallback,
+        "enabled": true,
+        "hostname": session.preferences.hostname,
+        "trusted": session.preferences.trusted,
         "https": s.fingerprint.is_some(),
         "cert": s.fingerprint.as_ref().map(|_| s.dir.join("TokenTracker.cer")),
         "fingerprint": s.fingerprint,
@@ -691,26 +753,13 @@ pub async fn remote_display(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[tokio::test]
-    async fn sharing_name_checks_resolved_addresses_and_handles_timeout() {
-        let ip = Ipv4Addr::new(192, 168, 1, 5);
-        let lookup = |addr| std::future::ready(Ok(std::iter::once(SocketAddr::new(addr, PORT))));
-        assert_eq!(
-            sharing_name(ip, "Mac.local", lookup(ip.into()))
-                .await
-                .unwrap(),
-            ("mac.local".to_string(), false)
-        );
-        assert!(
-            sharing_name(ip, "mac.local", lookup(Ipv4Addr::LOCALHOST.into()))
-                .await
-                .is_err()
-        );
-        let pending = std::future::pending::<std::io::Result<std::iter::Empty<SocketAddr>>>();
-        assert_eq!(
-            sharing_name(ip, "mac.local", pending).await.unwrap(),
-            (ip.to_string(), true)
-        );
+    #[test]
+    fn validates_local_names() {
+        assert_eq!(network::hostname("").unwrap(), "token-tracker.local");
+        assert_eq!(network::hostname("Mac.local").unwrap(), "mac.local");
+        for bad in ["-bad.local", "a.b.local", "bad.example", "../bad.local"] {
+            assert!(network::hostname(bad).is_err());
+        }
     }
 
     #[test]
@@ -789,7 +838,7 @@ mod tests {
             ),
             dir: temp.path().into(),
             host: host.clone(),
-            fallback: false,
+            verified: Mutex::new(std::time::SystemTime::now()),
             fingerprint,
             handle: Handle::new(),
             access: Mutex::new(Access {

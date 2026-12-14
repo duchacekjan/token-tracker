@@ -268,6 +268,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             app.manage(remote::Remote::default());
+            tauri::async_runtime::spawn(remote::monitor(app.handle().clone()));
             app.manage(quota::Refresh::default());
             app.manage(quota::AntigravityQuotaState::default());
             app.manage(NavigationRequested(AtomicU8::new(0)));
