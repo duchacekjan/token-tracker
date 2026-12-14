@@ -1,6 +1,6 @@
 <script lang="ts">
   import CopyButton from "./CopyButton.svelte";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { invoke, isTauri } from "@tauri-apps/api/core";
 
   type Status = {
@@ -13,6 +13,7 @@
     cert?: string;
     fingerprint?: string;
     devices: Record<string, string>;
+    deviceNames?: Record<string, string>;
     invite?: { code: string; qr: string; left: number };
     pending?: { ip: string; id: string };
   };
@@ -26,15 +27,18 @@
   let dialog: HTMLDialogElement;
   let manual = $state(false);
   let pairing = $state(false);
+  let editingDevice = $state("");
+  let deviceName = $state("");
+  let nameInput = $state<HTMLInputElement>();
 
-  async function run(action: string, value = "") {
-    if (busy || (active && action === "status")) return;
+  async function run(action: string, value = "", name?: string) {
+    if (busy || (active && action === "status")) return false;
     const current = ++request;
     active = action;
     if (action !== "status") error = "";
     try {
-      const result = await invoke<Status>("remote_display", { action, value });
-      if (current !== request || !result) return;
+      const result = await invoke<Status>("remote_display", { action, value, name });
+      if (current !== request || !result) return false;
       status = result;
       if (!result.url || action === "cancel" || action === "approve" || action === "decline") {
         pairing = false;
@@ -46,11 +50,22 @@
       }
       if (status.interfaces && !status.interfaces.some(lan => lan.id === network))
         network = status.interfaces[0]?.id ?? "";
+      return true;
     } catch (e) {
       if (current === request) error = String(e);
+      return false;
     } finally {
       if (current === request) active = "";
     }
+  }
+  async function editDevice(id: string) {
+    editingDevice = id;
+    deviceName = status?.deviceNames?.[id] ?? "";
+    await tick();
+    nameInput?.focus();
+  }
+  async function saveDevice(id: string) {
+    if (await run("rename", id, deviceName)) editingDevice = "";
   }
   onMount(() => {
     if (!isTauri()) return;
@@ -100,8 +115,29 @@
         <button class="primary" disabled={busy} onclick={() => run("invite")}>Pair a display</button>
       </div>
     {/if}
-    {#each Object.entries(status.devices) as [id, label]}
-      <p class="device">{label} <button onclick={() => run("revoke", id)}>Revoke</button></p>
+    {#each Object.entries(status.devices) as [id, label] (id)}
+      <div class="device">
+        {#if editingDevice === id}
+          <form class="device-editor" onsubmit={(event) => { event.preventDefault(); saveDevice(id); }}>
+            <input bind:this={nameInput} bind:value={deviceName} aria-label="Device name" type="text"
+              onkeydown={(event) => { if (event.key === "Escape") { event.preventDefault(); editingDevice = ""; } }} />
+            <button type="submit" disabled={busy}>Save</button>
+            <button type="button" disabled={busy} onclick={() => editingDevice = ""}>Cancel</button>
+          </form>
+        {:else}
+          <button class="edit-device" type="button" aria-label="Rename device" title="Rename device"
+            disabled={busy} onclick={() => editDevice(id)}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+            </svg>
+          </button>
+          <div class="device-label">
+            <span>{status.deviceNames?.[id] || label}</span>
+            {#if status.deviceNames?.[id]}<span class="device-original">{label}</span>{/if}
+          </div>
+        {/if}
+        <button class="revoke" disabled={busy} onclick={() => run("revoke", id)}>Revoke</button>
+      </div>
     {/each}
   {:else}
     {#if !status?.enabled}
@@ -196,8 +232,14 @@
 
 <style>
   .preference { flex-wrap: wrap; }
-  .device { display: flex; align-items: center; gap: var(--space-2); }
-  .device button { margin-inline-start: auto; }
+  .device { display: flex; align-items: center; gap: var(--space-2); margin-block: var(--space-3); }
+  .device-label { min-width: 0; overflow-wrap: anywhere; }
+  .device-original { display: block; color: var(--muted); }
+  .edit-device { display: grid; place-items: center; padding: 0; width: var(--control-height); height: var(--control-height); flex: none; }
+  .edit-device svg { width: var(--space-4); height: var(--space-4); }
+  .device-editor { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-width: 0; }
+  .device-editor input { min-width: 0; max-width: 100%; }
+  .device .revoke { margin-inline-start: auto; flex: none; }
   select { max-width: 100%; }
   summary { cursor: pointer; color: var(--muted); }
   details { padding-block: var(--space-2); }
