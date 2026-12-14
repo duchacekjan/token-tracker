@@ -325,7 +325,7 @@ define_class!(
                     state: MouseButtonState::Down,
                 }),
             );
-            on_tray_click(self, MouseButton::Left);
+            on_tray_click(self, event, MouseButton::Left);
         }
 
         #[unsafe(method(mouseUp:))]
@@ -355,7 +355,7 @@ define_class!(
                     state: MouseButtonState::Down,
                 }),
             );
-            on_tray_click(self, MouseButton::Right);
+            on_tray_click(self, event, MouseButton::Right);
         }
 
         #[unsafe(method(rightMouseUp:))]
@@ -463,7 +463,7 @@ impl TrayTarget {
     }
 }
 
-fn on_tray_click(this: &TrayTarget, button: MouseButton) {
+fn on_tray_click(this: &TrayTarget, event: &NSEvent, button: MouseButton) {
     let mtm = MainThreadMarker::from(this);
     let ns_button = this.ivars().status_item.button(mtm).unwrap();
 
@@ -472,25 +472,23 @@ fn on_tray_click(this: &TrayTarget, button: MouseButton) {
     if (menu_on_right_click && button == MouseButton::Right)
         || (menu_on_left_click && button == MouseButton::Left)
     {
-        // Retain the menu out of the `RefCell`: the popup runs a
-        // nested event loop that may re-enter `set_menu`.
+        // The overlay is an NSView, not the status button. Forward the original
+        // event to its parent button so AppKit tracks the clicked display/Space.
+        // Release the borrow before the menu's nested loop can call set_menu.
         let menu = this.ivars().menu.borrow().clone();
-        if let Some(menu) = menu {
-            if menu.numberOfItems() > 0 {
-                // A replicated status button can belong to a different Space
-                // than its window. Use AppKit screen points (including negative
-                // origins) directly, without anchoring to the status window.
-                let anchor = NSEvent::mouseLocation();
-                ns_button.highlight(true);
-                let _ = menu.popUpMenuPositioningItem_atLocation_inView(None, anchor, None);
-                ns_button.highlight(false);
-                return;
+        if let Some(menu) = menu.filter(|menu| menu.numberOfItems() > 0) {
+            let item = &this.ivars().status_item;
+            item.setMenu(Some(&menu));
+            if button == MouseButton::Right {
+                ns_button.rightMouseDown(event);
+            } else {
+                ns_button.mouseDown(event);
             }
+            item.setMenu(None);
+            return;
         }
-        ns_button.highlight(true);
-    } else {
-        ns_button.highlight(true);
     }
+    ns_button.highlight(true);
 }
 
 fn get_tray_rect(window: &NSWindow) -> Rect {

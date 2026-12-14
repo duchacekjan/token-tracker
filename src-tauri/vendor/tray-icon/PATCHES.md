@@ -5,7 +5,10 @@ This is the crates.io `tray-icon` 0.25.1 source with the macOS popup fix from
 (commit `8cd6dce`) adapted to this release. It uses `popUpStatusItemMenu` and
 retains the menu before the modal call so menu actions can replace it safely.
 
-For left and right clicks, the overlay covers the button’s local bounds.
-Open the menu at the pointer in AppKit screen coordinates with a nil view.
-This avoids relying on the status item window to identify the fullscreen
-display. Keep the #318 status-item fallback for programmatic opens.
+For [issue #251](https://github.com/tauri-apps/tray-icon/issues/251), the
+overlay covers the button’s local bounds and sends Rust click events as usual.
+For enabled menu clicks, temporarily attach the menu to the status item and
+forward the original mouseDown: or rightMouseDown: event to the parent
+NSStatusBarButton. The overlay's superclass is NSView, so calling super
+would rely on responder-chain forwarding. Let AppKit handle placement.
+Keep the #318 fallback for programmatic opens.
