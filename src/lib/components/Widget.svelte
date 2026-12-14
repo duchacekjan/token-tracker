@@ -6,7 +6,7 @@
   import CollapsedTab from "./CollapsedTab.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { openDashboard, getQuotaWindows, getSettings, getVersionLabel, getWidgetMode, refreshQuotaAuth, widgetDockDrag, widgetDockEnd, widgetLayout } from "../api";
+  import { openDashboard, getQuotaWindows, getSettings, resolveVersionLabel, getWidgetMode, refreshQuotaAuth, widgetDockDrag, widgetDockEnd, widgetLayout } from "../api";
   import { SOURCE_LABEL } from "../sourceLabels";
   import { amount as amountFor, quotaColor as quotaColorFor, quotaTextColor as quotaTextColorFor, selectCollapsedWindow, showClaudeDesktopHint } from "../widgetQuota";
   import type { QuotaWindow, Settings, Source, WidgetMode } from "../types";
@@ -330,7 +330,7 @@
     document.documentElement.classList.add("widget-host");
     const syncMode = () => getWidgetMode().then((value) => { if (active) { clearHoverTimers(); mode = value; } }).catch(() => {});
     mounted = true;
-    getVersionLabel().then((value) => { if (active && value) versionLabel = value; }).catch(() => {});
+    resolveVersionLabel().then((value) => { if (active) versionLabel = value; });
     syncMode().finally(() => { if (active) { modeKnown = true; void relayout(); } });
     const root = document.documentElement;
     root.addEventListener("pointerenter", hoverEnter);

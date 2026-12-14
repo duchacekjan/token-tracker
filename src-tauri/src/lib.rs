@@ -277,7 +277,7 @@ pub fn run() {
             apply_background_mode(app.handle(), true)?;
             #[cfg(not(target_os = "macos"))]
             if let Some(window) = app.get_webview_window("main") {
-                window.set_title(&format!("Token Tracker v{}", app.package_info().version))?;
+                window.set_title(&format!("Token Tracker v{}", commands::version_label()))?;
                 window.show()?;
             }
             let cache_dir = app.path().app_cache_dir()?;
@@ -331,7 +331,7 @@ pub fn run() {
                 // into fullscreen Spaces after the dashboard is shown.
                 apply_background_mode(app.handle(), false)?;
                 if let Some(window) = app.get_webview_window("main") {
-                    window.set_title(&format!("Token Tracker v{}", app.package_info().version))?;
+                    window.set_title(&format!("Token Tracker v{}", commands::version_label()))?;
                     dashboard_placement::restore(&window);
                     window.show()?;
                 }
