@@ -1,0 +1,771 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import HarnessIcon from "../lib/components/HarnessIcon.svelte";
+  import { SOURCE_LABEL } from "../lib/sourceLabels";
+  import { fmtCompact, fmtUsd } from "../lib/format";
+  import { amount, quotaColor, type WidgetThresholds } from "../lib/widgetQuota";
+  import type { Source, QuotaWindow } from "../lib/types";
+
+  type WindowData = Pick<QuotaWindow, "label" | "usedPercent" | "resetsAt">;
+  type Row = {
+    id: Source;
+    windows: WindowData[];
+    last: string | null;
+    status: string;
+    usage: Record<string, { tokens: number | null; cost: number | null; coverage: string }>;
+  };
+  type Snapshot = {
+    version: number;
+    rows: Row[];
+    updated: string;
+    remaining: boolean;
+    thresholds: WidgetThresholds;
+  };
+  let { challenge }: { challenge: string } = $props();
+  let data = $state<Snapshot>();
+  let status = $state("Loading");
+  let pairing = $state(false);
+  let pending = $state(false);
+  let code = $state("");
+  let now = $state(Date.now());
+  let dialog: HTMLDialogElement;
+  let stream: EventSource | undefined;
+  let retry: number;
+  let watchdog: number;
+  let delay = 1000;
+  let generation = 0;
+  const media = matchMedia("(prefers-color-scheme: dark)");
+  let dark = $state(media.matches);
+  let theme = $state(localStorage.theme || "System");
+  let layout = $state(localStorage.layout || "Grid");
+  let period = $state(localStorage.period || "Today");
+  let order = $state<Source[]>(JSON.parse(localStorage.order || "[]"));
+  let rows = $derived([...(data?.rows ?? [])].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
+  let awake = $state(localStorage.awake === "true");
+  let wake: WakeLockSentinel | undefined;
+  let wakeError = $state(false);
+  let stale = $derived(data && (status !== "Connected" || now - Date.parse(data.updated) > 125000));
+
+  $effect(() => {
+    document.documentElement.dataset.theme = (
+      theme === "System" ? (dark ? "dark" : "light") : theme
+    ).toLowerCase();
+    Object.assign(localStorage, {
+      theme,
+      layout,
+      period,
+      order: JSON.stringify(order),
+      awake: String(awake),
+    });
+  });
+  async function lock() {
+    await wake?.release();
+    wakeError = false;
+    if (awake && !document.hidden && navigator.wakeLock) {
+      try {
+        wake = await navigator.wakeLock.request("screen");
+      } catch {
+        wakeError = true;
+      }
+    }
+  }
+  function stop() {
+    generation++;
+    clearTimeout(retry);
+    clearTimeout(watchdog);
+    stream?.close();
+  }
+  function receive(value: Snapshot | null) {
+    clearTimeout(watchdog);
+    watchdog = window.setTimeout(offline, 130000);
+    if (!value) {
+      status = "Loading";
+      return;
+    }
+    if (value.version !== 1) {
+      stop();
+      data = undefined;
+      status = "Incompatible version · Reload display";
+      return;
+    }
+    delay = 1000;
+    status = "Connected";
+    data = value;
+    order = [...new Set([...order, ...value.rows.map((r) => r.id)])];
+  }
+  function offline() {
+    stop();
+    status = "Offline";
+    retry = window.setTimeout(connect, delay);
+    delay = Math.min(30000, delay * 2);
+  }
+  async function connect() {
+    stop();
+    const id = generation;
+    try {
+      const response = await fetch("/snapshot", { cache: "no-store", signal: AbortSignal.timeout(15000) });
+      if (id !== generation) return;
+      if (response.status === 401) {
+        data = undefined;
+        dialog.close();
+        pairing = true;
+        status = localStorage.paired ? "Access revoked · Pair again" : "";
+        return;
+      }
+      if (!response.ok) throw Error();
+      const value = await response.json();
+      if (id !== generation) return;
+      receive(value);
+      if (id !== generation) return;
+      stream = new EventSource("/events");
+      stream.onmessage = (e) => {
+        if (id === generation) receive(JSON.parse(e.data));
+      };
+      stream.onerror = () => {
+        if (id === generation) offline();
+      };
+    } catch {
+      if (id === generation) offline();
+    }
+  }
+  const post = (path: string, value = "") =>
+    fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Display": "1" },
+      body: JSON.stringify(value),
+    });
+  async function pair(value: string) {
+    stop();
+    pairing = pending = true;
+    status = "Waiting for desktop approval…";
+    try {
+      if (!(await post("/pair", value)).ok) throw Error();
+      localStorage.paired = "1";
+      pairing = false;
+      status = "Loading";
+      connect();
+    } catch {
+      status = "Invalid, expired or declined. Request a new code and try again.";
+    } finally {
+      pending = false;
+      code = "";
+    }
+  }
+  async function disconnect() {
+    try {
+      const r = await post("/disconnect");
+      if (!r.ok && r.status !== 401) throw Error();
+      stop();
+      delete localStorage.paired;
+      data = undefined;
+      pairing = true;
+      status = "";
+      dialog.close();
+    } catch {
+      status = "Unable to disconnect";
+      dialog.close();
+    }
+  }
+  onMount(() => {
+    const change = () => (dark = media.matches);
+    const resume = () => {
+      if (!document.hidden) {
+        lock();
+        if (!pairing) connect();
+      }
+    };
+    media.addEventListener("change", change);
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    const timer = setInterval(() => (now = Date.now()), 5000);
+    lock();
+    if (challenge) pair(challenge);
+    else connect();
+    return () => {
+      stop();
+      clearInterval(timer);
+      wake?.release();
+      media.removeEventListener("change", change);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+    };
+  });
+
+  function move(from: number, to: number) {
+    const visible = rows.map((r) => r.id);
+    visible.splice(to, 0, ...visible.splice(from, 1));
+    const active = new Set(visible);
+    order = order.map((id) => (active.has(id) ? visible.shift()! : id));
+  }
+  let drag = -1;
+  function reset(value: string | null, time: number) {
+    if (!value) return "";
+    const m = Math.ceil((Date.parse(value) - time) / 60000);
+    if (!(m > 0)) return "";
+    const h = Math.floor(m / 60);
+    return (
+      "Resets in " +
+      (h >= 24 ? Math.floor(h / 24) + "d " + (h % 24) + "h" : h ? h + "h " + (m % 60) + "m" : m + "m")
+    );
+  }
+  const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  function tokens(n: number | null) {
+    return n == null ? "—" : fmtCompact(n).replace(/([KMB])?$/, " $1Tok");
+  }
+</script>
+
+{#snippet usage(row: Row)}
+  {@const u = row.usage[period]}
+  <div class="usage"><span>Usage</span><strong>{tokens(u.tokens)} · {fmtUsd(u.cost)}</strong></div>
+  {#if u.coverage === "partial"}<small>Partial pricing</small>{/if}
+{/snippet}
+{#snippet name(row: Row)}
+  <h2><HarnessIcon source={row.id} />{SOURCE_LABEL[row.id]}</h2>
+  {#if row.status !== "live"}
+    <small class="warning">
+      {row.status === "auth"
+        ? "Sign in on desktop"
+        : row.status === "empty"
+          ? "No quota data"
+          : "Refresh failed"}
+      {row.last ? "· Stale · " + clock(row.last) : ""}
+    </small>
+  {/if}
+{/snippet}
+{#snippet meter(w: WindowData)}
+  {@const pct = amount(w.usedPercent, !!data?.remaining)}
+  <div class="meter">
+    <div>
+      {#if layout !== "Table"}{w.label}{/if} <b>{Math.round(pct)}%</b>
+    </div>
+    {#if layout !== "Rings"}<div class="track">
+        <div style:width={pct + "%"} style:background={quotaColor(w.usedPercent, data?.thresholds)}></div>
+      </div>{/if}
+    <small>{reset(w.resetsAt, now)}</small>
+  </div>
+{/snippet}
+<div class="display">
+  <header>
+    <h1>Token Tracker</h1>
+    {#if !pairing}<span class:warning={stale}>{status}{stale ? " · Stale" : ""}</span>{/if}
+    {#if data}<button aria-label="Settings" onclick={() => dialog.showModal()}>⚙</button>{/if}
+  </header>
+  {#if pairing}
+    <form
+      onsubmit={(e) => {
+        e.preventDefault();
+        pair(code);
+      }}
+    >
+      <h2>Pair display</h2>
+      <p>
+        Open Settings → Remote Display on your computer. For Home Screen use, install first and enter a fresh
+        code in the app.
+      </p>
+      <label>
+        Pairing code<input
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          value={code}
+          oninput={(e) => {
+            code = e.currentTarget.value = e.currentTarget.value.replace(/[^0-9]/g, "").slice(0, 6);
+          }}
+        />
+      </label>
+      <button class="primary" disabled={pending || code.length !== 6}>Pair display</button>
+      <p role="status">{status}</p>
+      <small>Or scan the desktop QR code with your camera.</small>
+    </form>
+  {:else if data}
+    {#if !rows.length}<p>No visible harnesses</p>
+    {:else if layout === "Table"}
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Harness</th><th>Session</th><th>Weekly</th></tr></thead>
+          <tbody>
+            {#each rows as row}
+              <tr style:--harness={"var(--" + row.id + ")"}>
+                <td>{@render name(row)}{@render usage(row)}</td>
+                {#each ["Session", "Weekly"] as label}
+                  <td>
+                    <span class="column-label" aria-hidden="true">{label}</span>
+                    {#each row.windows.filter((w) => w.label === label) as w}{@render meter(w)}{:else}—{/each}
+                  </td>
+                {/each}
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {:else}
+      <div class="cards" class:rings={layout === "Rings"} class:single={rows.length === 1}>
+        {#each rows as row}
+          <article style:--harness={"var(--" + row.id + ")"}>
+            {@render name(row)}
+            {#if layout === "Rings"}
+              {#each Array.from( { length: Math.ceil(row.windows.length / 2) }, (_, i) => row.windows.slice(i * 2, i * 2 + 2) ) as pair}
+                <div class="ring">
+                  <svg viewBox="0 0 100 100" aria-hidden="true">
+                    {#each pair as w, i}
+                      {@const length = pair.length === 1 ? 100 : 48}
+                      <g transform={i ? "rotate(93 50 50)" : "rotate(-87 50 50)"}>
+                        <circle
+                          cx="50"
+                          cy="50"
+                          r="44"
+                          pathLength="100"
+                          stroke="var(--border)"
+                          stroke-dasharray={length + " 100"}
+                        />
+                        <circle
+                          cx="50"
+                          cy="50"
+                          r="44"
+                          pathLength="100"
+                          stroke={quotaColor(w.usedPercent, data.thresholds)}
+                          stroke-dasharray={(length * amount(w.usedPercent, data.remaining)) / 100 + " 100"}
+                        />
+                      </g>
+                    {/each}
+                  </svg>
+                  <span><HarnessIcon source={row.id} /></span>
+                </div>
+                {#each pair as w}{@render meter(w)}{/each}
+              {/each}
+            {:else}
+              {#each row.windows as w}{@render meter(w)}{/each}
+            {/if}
+            {@render usage(row)}
+          </article>
+        {/each}
+      </div>
+    {/if}
+    <footer>
+      <span>Updated {clock(data.updated)} · {data.remaining ? "Remaining" : "Used"}</span>
+      {#if wakeError}Wake lock unavailable{/if}
+      {#if "wakeLock" in navigator}<label>
+          Keep awake <input type="checkbox" bind:checked={awake} onchange={() => setTimeout(lock)} />
+        </label>{/if}
+    </footer>
+  {/if}
+</div>
+
+<dialog bind:this={dialog} aria-label="Settings">
+  <header>
+    <h2>Settings</h2>
+    <button aria-label="Close" onclick={() => dialog.close()}>×</button>
+  </header>
+  <div class="segments">
+    {#each ["Grid", "Table", "Rings"] as option}
+      <button aria-pressed={layout === option} onclick={() => (layout = option)}>{option}</button>
+    {/each}
+  </div>
+  <div class="prefs">
+    <div>
+      <h3>Usage period</h3>
+      {#each ["Today", "Week", "Month", "Billing"] as option}
+        <label><input type="radio" bind:group={period} value={option} /> {option}</label>
+      {/each}
+    </div>
+    <div>
+      <h3>Harness order</h3>
+      {#each rows as row, i}
+        <div
+          class="order"
+          role="group"
+          aria-label={SOURCE_LABEL[row.id]}
+          ondragover={(e) => e.preventDefault()}
+          ondrop={() => {
+            if (drag >= 0) move(drag, i);
+            drag = -1;
+          }}
+        >
+          <span
+            draggable="true"
+            role="button"
+            tabindex="-1"
+            aria-label="Drag to reorder"
+            ondragstart={(e) => {
+              drag = i;
+              e.dataTransfer?.setData("text/plain", row.id);
+            }}
+            ondragend={() => (drag = -1)}
+          >
+            ⠿
+          </span>
+          {SOURCE_LABEL[row.id]}
+          <button disabled={!i} aria-label={"Move " + row.id + " up"} onclick={() => move(i, i - 1)}>
+            ↑
+          </button>
+          <button
+            disabled={i === rows.length - 1}
+            aria-label={"Move " + row.id + " down"}
+            onclick={() => move(i, i + 1)}
+          >
+            ↓
+          </button>
+        </div>
+      {/each}
+    </div>
+  </div>
+  <h3>Theme</h3>
+  <div class="segments">
+    {#each ["System", "Light", "Dark"] as option}
+      <button aria-pressed={theme === option} onclick={() => (theme = option)}>{option}</button>
+    {/each}
+  </div>
+  <button onclick={disconnect}>Disconnect</button>
+</dialog>
+
+<style>
+  .display,
+  dialog {
+    font: clamp(16px, 1.85vw, 30px)/1.35 system-ui;
+    font-variant-numeric: tabular-nums;
+  }
+  .display {
+    padding: max(2vw, env(safe-area-inset-top)) max(2vw, env(safe-area-inset-left))
+      max(2vw, env(safe-area-inset-bottom)) max(2vw, env(safe-area-inset-right));
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    gap: 1em;
+  }
+  header,
+  footer,
+  .usage,
+  .meter > div:first-child,
+  .order {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45em;
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  h1 {
+    font-size: 1.55em;
+    margin-right: auto;
+  }
+  h2 {
+    font-size: 1.26em;
+    overflow-wrap: anywhere;
+  }
+  h3 {
+    font-size: 1em;
+    margin: 0.6em 0;
+  }
+  header span,
+  footer,
+  small,
+  .usage {
+    color: var(--muted);
+    font-size: 0.87em;
+  }
+  .warning {
+    color: var(--warn);
+  }
+  article,
+  dialog,
+  form,
+  table {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.7em;
+  }
+  .cards {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1em;
+  }
+  .cards.single {
+    grid-template-columns: 1fr;
+  }
+  article {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+    gap: 0.85em;
+    padding: 1.1em;
+  }
+  b {
+    font-size: 1.25em;
+  }
+  .track {
+    height: 0.55em;
+    background: var(--border);
+    border-radius: 1em;
+    margin: 0.25em 0;
+  }
+  .track div {
+    height: 100%;
+    border-radius: inherit;
+  }
+  .usage {
+    border-top: 1px solid var(--border);
+    padding-top: 0.7em;
+  }
+  strong {
+    color: var(--text);
+    font-weight: 550;
+    text-align: right;
+  }
+  .scroll {
+    overflow: auto;
+    flex: 1;
+    display: grid;
+  }
+  table {
+    width: 100%;
+    border-spacing: 0;
+    text-align: left;
+  }
+  th,
+  td {
+    font-size: 1em;
+    padding: 0.9em;
+    border-bottom: 1px solid var(--border);
+    min-width: 9em;
+  }
+  th + th,
+  td + td {
+    width: 33%;
+    border-left: 1px solid var(--border);
+  }
+  td .usage {
+    justify-content: start;
+    white-space: nowrap;
+    border: none;
+  }
+  td .meter + .meter {
+    margin-top: 1em;
+  }
+  .rings {
+    grid-template-columns: repeat(auto-fit, minmax(20%, 1fr));
+    text-align: center;
+  }
+  .rings article {
+    padding: 0.8em;
+  }
+  .rings h2 {
+    font-size: 1.05em;
+  }
+  .rings h2 :global(img) {
+    display: none;
+  }
+  .ring {
+    display: grid;
+    place-items: center;
+  }
+  .ring > * {
+    grid-area: 1/1;
+  }
+  .ring span {
+    font-size: 3em;
+  }
+  .ring :global(img) {
+    margin: 0;
+  }
+  svg {
+    width: 100%;
+    max-height: 30vh;
+    fill: none;
+    stroke-width: 8;
+  }
+  .rings .meter > div:first-child,
+  .rings .usage {
+    display: block;
+  }
+  .rings b,
+  .rings strong {
+    display: block;
+    text-align: center;
+    font-size: 1.1em;
+  }
+  .rings b {
+    font-size: 1.6em;
+  }
+  .rings .meter + .meter {
+    border-top: 1px solid var(--border);
+    padding-top: 0.7em;
+  }
+  form,
+  dialog {
+    padding: 1.4em;
+    font-size: 18px;
+    color: var(--text);
+  }
+  form {
+    width: min(100%, 29em);
+    margin: auto;
+    display: grid;
+    gap: 1em;
+  }
+  form input {
+    display: block;
+    width: 100%;
+    margin-top: 0.4em;
+    font-size: 1.4em;
+  }
+  dialog {
+    width: min(94vw, 36em);
+  }
+  dialog::backdrop {
+    background: #0009;
+  }
+  .segments {
+    display: flex;
+    margin: 1em 0;
+  }
+  .segments button {
+    flex: 1;
+    border-radius: 0;
+  }
+  .segments button:first-child {
+    border-radius: 6px 0 0 6px;
+  }
+  .segments button:last-child {
+    border-radius: 0 6px 6px 0;
+  }
+  button[aria-pressed="true"] {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+  .prefs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1em;
+    justify-content: space-between;
+  }
+  .prefs label {
+    display: block;
+    padding: 0.45em 0;
+  }
+  .order {
+    margin-bottom: 0.25em;
+  }
+  .order span {
+    cursor: grab;
+  }
+  .order button:first-of-type {
+    margin-left: auto;
+  }
+  input {
+    accent-color: var(--accent);
+  }
+  @media (orientation: portrait) {
+    .rings {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ring svg {
+      max-height: 14vh;
+    }
+    th,
+    td {
+      padding: 0.55em;
+      min-width: 7em;
+    }
+  }
+  .column-label {
+    display: none;
+  }
+  @media (pointer: coarse) {
+    button, .prefs label {
+      min-height: calc(var(--nav-button-size) + var(--space-2));
+    }
+    button {
+      min-width: calc(var(--nav-button-size) + var(--space-2));
+    }
+  }
+  @media (max-width: 600px), (max-height: 480px) {
+    .display {
+      padding: max(var(--space-3), env(safe-area-inset-top))
+        max(var(--space-3), env(safe-area-inset-right))
+        max(var(--space-3), env(safe-area-inset-bottom))
+        max(var(--space-3), env(safe-area-inset-left));
+    }
+    form, dialog {
+      font-size: var(--dialog-title-size);
+      padding: var(--space-4);
+    }
+    form label, form input, .segments button {
+      min-width: 0;
+    }
+    dialog {
+      max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--space-4));
+      overflow: auto;
+    }
+    .segments button, .order button {
+      padding-inline: var(--space-2);
+    }
+    header, footer {
+      flex-wrap: wrap;
+    }
+    .cards, .rings {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .usage {
+      flex-wrap: wrap;
+    }
+    article strong {
+      margin-left: auto;
+    }
+    .ring svg {
+      max-height: none;
+      max-width: 50%;
+    }
+    .ring span {
+      font-size: inherit;
+      width: 20%;
+    }
+    .ring span :global(img) {
+      width: 100%;
+      height: auto;
+    }
+    .scroll, table, tbody {
+      display: block;
+    }
+    thead {
+      position: absolute;
+      clip-path: inset(100%);
+    }
+    tr {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    td, td + td {
+      width: auto;
+      min-width: 0;
+      padding: var(--space-2) var(--space-3);
+      white-space: normal;
+    }
+    td:first-child {
+      grid-column: 1 / -1;
+    }
+    td .usage {
+      flex-wrap: nowrap;
+    }
+    .column-label {
+      display: block;
+      color: var(--muted);
+    }
+  }
+  @media (max-width: 600px) {
+    .cards {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .display header span {
+      order: 1;
+      flex-basis: 100%;
+    }
+    .prefs > div {
+      width: 100%;
+    }
+  }
+</style>
