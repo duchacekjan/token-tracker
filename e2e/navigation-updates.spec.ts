@@ -503,7 +503,7 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
         url: "http://192.168.1.5:8743", fallback: true, devices: {},
         https: false,
         pending: (window as any).scanned ? { id: "request-id", ip: "192.168.1.6" } : null,
-        invite: inviting ? { code: "0AZ1-B2C3", left: 120, qr: '<svg xmlns="http://www.w3.org/2000/svg"/>' } : null,
+        invite: inviting ? { code: "0AZ1-B2C3", left: 60, qr: '<svg xmlns="http://www.w3.org/2000/svg"/>' } : null,
       } : { https: false, interfaces: [["en0", "192.168.1.5"]] };
     };
   });
@@ -524,7 +524,7 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
   const dialog = page.getByRole("dialog", { name: "Pair a display" });
   const qr = dialog.getByAltText("Display pairing QR code");
   await expect(qr).toBeVisible();
-  await expect(dialog.getByRole("timer")).toHaveText("Expires in 2:00");
+  await expect(dialog.getByRole("timer")).toHaveText("Expires in 1:00");
   await expect(dialog.getByRole("group")).toHaveText("0AZ1-B2C3");
   const copyCode = dialog.getByRole("button", { name: "Copy pairing code" });
   await copyCode.click();

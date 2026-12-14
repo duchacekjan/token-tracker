@@ -85,7 +85,7 @@ impl Invite {
                 code
             },
             token: secret(),
-            expires: Instant::now() + Duration::from_secs(120),
+            expires: Instant::now() + Duration::from_secs(60),
             attempts: 5,
         }
     }
@@ -731,7 +731,10 @@ mod tests {
     }
     #[test]
     fn attempt_and_time_limits() {
+        let start = Instant::now();
         let mut i = Invite::new();
+        assert!(i.expires >= start + Duration::from_secs(60));
+        assert!(i.expires <= Instant::now() + Duration::from_secs(60));
         for _ in 0..5 {
             assert!(!i.accept("bad"))
         }
