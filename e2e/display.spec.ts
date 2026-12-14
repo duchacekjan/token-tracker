@@ -42,6 +42,7 @@ async function display(page: Page, count = 4, paired = true, remaining = true) {
 
 for (const count of [1, 2, 3, 4]) {
   test("display preferences with " + count + " harnesses", async ({ page }) => {
+    if (count === 1) await page.addInitScript(() => { localStorage.layout = "Grid"; });
     await display(page, count);
     await page.goto("/src/display/index.html");
     await expect(page.locator("article")).toHaveCount(count);
@@ -49,6 +50,7 @@ for (const count of [1, 2, 3, 4]) {
     await expect(page.locator("footer")).toContainText("Updated");
     await expect(page.locator("footer")).not.toContainText("Quota");
     await page.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByRole("button", { name: "Card", exact: true })).toHaveAttribute("aria-pressed", "true");
     if (count > 1) await page.getByLabel("Move codex up").click();
     for (const [index, period] of ["Today", "Week", "Month", "Billing"].entries()) {
       await page.getByLabel(period, { exact: true }).check();
@@ -60,7 +62,7 @@ for (const count of [1, 2, 3, 4]) {
       [1180, 820],
     ]) {
       await page.setViewportSize({ width, height });
-      for (const layout of ["Table", "Rings", "Grid"]) {
+      for (const layout of ["Table", "Rings", "Card"]) {
         await page.getByRole("button", { name: layout, exact: true }).click();
         await expect(page.locator(".usage")).toHaveCount(count);
         if (layout === "Table")
@@ -221,7 +223,7 @@ test.describe("phone display", () => {
       await expect(page.locator("article")).toHaveCount(4);
       for (const size of [{ width, height }, { width: height, height: width }]) {
         await page.setViewportSize(size);
-        for (const layout of ["Grid", "Table", "Rings"]) {
+        for (const layout of ["Card", "Table", "Rings"]) {
           await page.getByRole("button", { name: "Settings" }).tap();
           await fits();
           await page.getByRole("button", { name: layout, exact: true }).tap();
@@ -247,7 +249,7 @@ test.describe("phone display", () => {
             const reset = meter.locator("small");
             await expect(reset).toContainText("Resets in");
             expect((await reset.boundingBox())!.y).toBeLessThan((await meter.locator("b").boundingBox())!.y + 10);
-            expect(first!.height).toBeLessThan(layout === "Grid" ? 180 : 240);
+            expect(first!.height).toBeLessThan(layout === "Card" ? 180 : 240);
             expect(first!.x === second!.x).toBe(size.width <= 600);
             if (layout === "Rings") await expect(page.locator(".ring")).toHaveCount(4);
           }

@@ -79,7 +79,7 @@
   const media = matchMedia("(prefers-color-scheme: dark)");
   let dark = $state(media.matches);
   let theme = $state(localStorage.theme || "System");
-  let layout = $state(localStorage.layout || "Grid");
+  let layout = $state(["Table", "Rings"].includes(localStorage.layout) ? localStorage.layout : "Card");
   let period = $state(localStorage.period || "Today");
   let order = $state<Source[]>(JSON.parse(localStorage.order || "[]"));
   let rows = $derived([...(data?.rows ?? [])].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
@@ -465,7 +465,7 @@
     <button aria-label="Close" onclick={() => dialog.close()}>×</button>
   </header>
   <div class="segments">
-    {#each ["Grid", "Table", "Rings"] as option}
+    {#each ["Card", "Table", "Rings"] as option}
       <button aria-pressed={layout === option} onclick={() => (layout = option)}>{option}</button>
     {/each}
   </div>
