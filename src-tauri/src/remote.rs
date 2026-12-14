@@ -153,7 +153,7 @@ pub struct Remote(tokio::sync::Mutex<Session>, pub tokio::sync::Notify);
 struct Running {
     lan: Lan,
     server: Shared,
-    advertisement: Advertisement,
+    advertisement: Result<Advertisement, String>,
 }
 impl Drop for Running {
     fn drop(&mut self) {
@@ -176,7 +176,14 @@ impl Session {
         self.lans = network::available().await;
         if let Some(active) = &mut self.running {
             if self.lans.contains(&active.lan) && !*active.server.stopped.borrow() {
-                active.advertisement.check()?;
+                if let Ok(ad) = &mut active.advertisement {
+                    if let Err(error) = ad.check() {
+                        if USE_HTTPS {
+                            return Err(error);
+                        }
+                        active.advertisement = Err(error.to_string());
+                    }
+                }
                 *active.server.verified.lock().unwrap() = std::time::SystemTime::now();
                 return Ok(());
             }
@@ -189,7 +196,11 @@ impl Session {
             return Ok(());
         };
         let name = &self.preferences.hostname;
-        let advertisement = Advertisement::publish(name, lan.ip, lan.index).await?;
+        let advertisement = match Advertisement::publish(name, lan.ip, lan.index).await {
+            Ok(ad) => Ok(ad),
+            Err(error) if USE_HTTPS => return Err(error),
+            Err(error) => Err(error.to_string()),
+        };
         // Probing takes time. Revalidate before opening the LAN listener.
         self.lans = network::available().await;
         if !self.lans.contains(&lan) {
@@ -234,6 +245,13 @@ impl Server {
     fn url(&self) -> String {
         format!("{}://{}", scheme(self.fingerprint.is_some()), self.host)
     }
+    // The HTTPS certificate covers the configured hostname only.
+    fn ip_host(&self) -> Option<String> {
+        self.fingerprint
+            .is_none()
+            .then(|| format!("{}:{PORT}", self.interface.1))
+    }
+
     fn stop(&self) {
         self.stopped.send_replace(true);
         self.handle.shutdown();
@@ -252,11 +270,16 @@ impl Server {
     }
     fn allows(&self, peer: Ipv4Addr, headers: &HeaderMap, method: &Method) -> bool {
         let (_, ip, mask) = self.interface;
-        let origin = self.url();
         let header = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
+        let Some(host) = header("host") else {
+            return false;
+        };
+        if host != self.host && self.ip_host().as_deref() != Some(host) {
+            return false;
+        }
+        let origin = format!("{}://{host}", scheme(self.fingerprint.is_some()));
         (peer & mask) == (ip & mask)
             && peer.is_private()
-            && header("host") == Some(&self.host)
             && (header("origin") == Some(&origin)
                 || (!headers.contains_key("origin") && method == Method::GET))
             && (method == Method::GET || header("x-display") == Some("1"))
@@ -724,20 +747,31 @@ pub async fn remote_display(
         }
         _ => {}
     }
-    let url = s.url();
+    let mut url = s.url();
+    let mut ip_url = s.ip_host().map(|host| format!("http://{host}"));
+    if active.advertisement.is_err() {
+        if let Some(ip) = ip_url.take() {
+            url = ip;
+        }
+    }
     let invitation = a.invite.as_ref().map(|i| {
-        let qr = qrcode::QrCode::new(format!("{url}/#{}", i.token))
-            .unwrap()
-            .render::<qrcode::render::svg::Color>()
-            .build();
+        let qr = |address: &str| {
+            qrcode::QrCode::new(format!("{address}/#{}", i.token))
+                .unwrap()
+                .render::<qrcode::render::svg::Color>()
+                .build()
+        };
         json!({
             "code": i.code,
-            "qr": qr,
+            "qr": qr(&url),
+            "ipQr": ip_url.as_deref().map(qr),
             "left": i.expires.saturating_duration_since(Instant::now()).as_millis().div_ceil(1000)
         })
     });
     Ok(json!({
         "url": url,
+        "ipUrl": ip_url,
+        "hostnameError": active.advertisement.as_ref().err(),
         "enabled": true,
         "hostname": session.preferences.hostname,
         "trusted": session.preferences.trusted,
@@ -858,6 +892,15 @@ mod tests {
             format!("{}://{host}", scheme(!https)).parse().unwrap(),
         );
         assert!(!s.allows("192.168.10.8".parse().unwrap(), &headers, &Method::POST));
+        let ip_host = format!("{}:{PORT}", s.interface.1);
+        headers.insert("host", ip_host.parse().unwrap());
+        headers.insert("origin", format!("http://{ip_host}").parse().unwrap());
+        let client_ip = "192.168.10.8".parse().unwrap();
+        assert_eq!(s.allows(client_ip, &headers, &Method::POST), !https);
+        headers.insert("origin", url.parse().unwrap());
+        assert!(!s.allows(client_ip, &headers, &Method::POST));
+        headers.insert("host", "192.168.10.6:8743".parse().unwrap());
+        assert!(!s.allows(client_ip, &headers, &Method::GET));
         let router = routes(&s).layer(axum::Extension(ConnectInfo(peer)));
         assert_eq!(s.url(), url);
         let task = tokio::spawn(serve(listener, tls, s.handle.clone(), router).unwrap());

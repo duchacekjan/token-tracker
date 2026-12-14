@@ -10,11 +10,13 @@
     trusted: string[];
     networkError?: string;
     url?: string;
+    ipUrl?: string;
+    hostnameError?: string;
     https: boolean;
     cert?: string;
     fingerprint?: string;
     devices: Record<string, string>;
-    invite?: { code: string; qr: string; left: number };
+    invite?: { code: string; qr: string; ipQr?: string; left: number };
     pending?: { ip: string; id: string };
   };
   let status = $state<Status>();
@@ -27,6 +29,7 @@
   let request = 0;
   let dialog: HTMLDialogElement;
   let manual = $state(false);
+  let useIp = $state(false);
   let pairing = $state(false);
 
   async function run(action: string, value = "") {
@@ -44,6 +47,7 @@
         dialog.close();
       } else if ((result.invite || result.pending) && !pairing) {
         manual = false;
+        useIp = false;
         pairing = true;
         dialog.showModal();
       }
@@ -85,6 +89,9 @@
         <CopyButton label="Copy display address" value={status.url} />
       </div>
     </div>
+    {#if status.hostnameError}
+      <p role="status">{status.hostnameError} Sharing by IP address. Pair again if the IP address changes.</p>
+    {/if}
     {#if status.https && status.cert && status.fingerprint}
       <details>
         <summary>Certificate setup</summary>
@@ -159,9 +166,11 @@
       <p role="status">Allow the display at {pending.ip} to read quotas and usage? Approve only a request you just made.</p>
     {:else if status.invite && status.invite.left > 0}
       {@const invite = status.invite}
+      {@const address = useIp && status.ipUrl ? status.ipUrl : status.url}
+      {@const qr = useIp && invite.ipQr ? invite.ipQr : invite.qr}
       <div class="content">
         {#if !manual}
-          <img alt="Display pairing QR code" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(invite.qr)} />
+          <img alt="Display pairing QR code" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(qr)} />
         {/if}
         <div class="code-row">
           <div class="code" role="group" aria-label={invite.code}>
@@ -173,11 +182,15 @@
         </div>
         {#if manual}
           <div class="inline address">
-            <input type="text" aria-label="Display address" readonly value={status.url} />
-            <CopyButton label="Copy display address" value={status.url} />
+            <input type="text" aria-label="Display address" readonly value={address} />
+            <CopyButton label="Copy display address" value={address} />
           </div>
         {/if}
         <span role="timer">Expires in {Math.floor(invite.left / 60)}:{String(invite.left % 60).padStart(2, "0")}</span>
+        {#if status.ipUrl && invite.ipQr}
+          <button onclick={() => useIp = !useIp}>{useIp ? "Use hostname" : "Use IP address"}</button>
+          {#if useIp}<span>Pair again if the IP address changes.</span>{/if}
+        {/if}
       </div>
     {:else}
       <p role="alert">Pairing invitation expired.</p>

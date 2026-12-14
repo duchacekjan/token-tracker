@@ -509,10 +509,10 @@ test("sharing trusts a LAN and pairs using the advertised hostname", async ({ pa
       const id = (window as any).away ? "other" : "home";
       const common = { enabled, hostname, trusted: trusted ? ["home"] : [] };
       return enabled && trusted && id === "home" ? {
-        ...common, url: `http://${hostname}:8743`, devices: {},
+        ...common, url: `http://${hostname}:8743`, ipUrl: "http://192.168.1.5:8743", devices: {},
         https: false,
         pending: (window as any).scanned ? { id: "request-id", ip: "192.168.1.6" } : null,
-        invite: inviting ? { code: "0AZ1-B2C3", left: 60, qr: '<svg xmlns="http://www.w3.org/2000/svg"/>' } : null,
+        invite: inviting ? { code: "0AZ1-B2C3", left: 60, ipQr: '<svg xmlns="http://www.w3.org/2000/svg" id="ip"/>', qr: '<svg xmlns="http://www.w3.org/2000/svg"/>' } : null,
       } : { ...common, https: false, interfaces: [{ interface: "en0", ip: "192.168.1.5", gateway: "192.168.1.1", id }] };
     };
   });
@@ -544,6 +544,10 @@ test("sharing trusts a LAN and pairs using the advertised hostname", async ({ pa
   await expect(qr).toBeVisible();
   await expect(dialog.getByRole("timer")).toHaveText("Expires in 1:00");
   await expect(dialog.getByRole("group")).toHaveText("0AZ1-B2C3");
+  const hostnameQr = await qr.getAttribute("src");
+  await dialog.getByText("Use IP address").click();
+  await expect(qr).not.toHaveAttribute("src", hostnameQr!);
+  await expect(dialog.getByRole("group")).toHaveText("0AZ1-B2C3");
   const copyCode = dialog.getByRole("button", { name: "Copy pairing code" });
   await copyCode.click();
   expect(await page.evaluate(() => (window as any).copied)).toBe("0AZ1-B2C3");
@@ -554,6 +558,10 @@ test("sharing trusts a LAN and pairs using the advertised hostname", async ({ pa
   await expect(qr).toHaveCount(0);
   await expect(dialog.getByRole("group")).toHaveText("0AZ1-B2C3");
   await expect(dialog.locator("strong")).toHaveCount(8);
+  await expect(dialog.getByRole("textbox")).toHaveValue("http://192.168.1.5:8743");
+  await dialog.getByRole("button", { name: "Copy display address" }).click();
+  expect(await page.evaluate(() => (window as any).copied)).toBe("http://192.168.1.5:8743");
+  await dialog.getByText("Use hostname").click();
   await expect(dialog.getByLabel("Display address", { exact: true })).toHaveValue("http://mac.local:8743");
   await dialog.getByRole("button", { name: "Copy display address" }).click();
   expect(await page.evaluate(() => (window as any).copied)).toBe("http://mac.local:8743");
