@@ -7,7 +7,7 @@ const rows = ["claude", "codex", "gemini", "antigravity"].map((id, i) => ({
   windows: ["Session", "Weekly"].slice(0, i === 2 ? 1 : 2).map((label) => ({
     label,
     usedPercent: i === 1 ? 93 : 42,
-    resetsAt: null,
+    resetsAt: new Date(Date.now() + 5 * 86400000 + 12 * 3600000).toISOString(),
   })),
   usage: Object.fromEntries(
     ["Today", "Week", "Month", "Billing"].map((period, n) => [
@@ -230,6 +230,11 @@ test.describe("phone display", () => {
             const cards = page.locator("article");
             const first = await cards.nth(0).boundingBox();
             const second = await cards.nth(1).boundingBox();
+            const meter = cards.first().locator(".meter").first();
+            const reset = meter.locator("small");
+            await expect(reset).toContainText("Resets in");
+            expect((await reset.boundingBox())!.y).toBeLessThan((await meter.locator("b").boundingBox())!.y + 10);
+            expect(first!.height).toBeLessThan(layout === "Grid" ? 180 : 240);
             expect(first!.x === second!.x).toBe(size.width <= 600);
             if (layout === "Rings") await expect(page.locator(".ring")).toHaveCount(4);
           }

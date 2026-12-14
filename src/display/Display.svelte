@@ -858,8 +858,49 @@
     header, footer {
       flex-wrap: wrap;
     }
+    .display, .cards {
+      gap: var(--space-2);
+    }
     .cards, .rings {
+      flex: none;
+      align-items: start;
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .cards article {
+      width: 100%;
+      padding: var(--space-2) var(--space-3);
+      gap: var(--space-2);
+    }
+    .cards h2, .cards .meter b {
+      font-size: var(--stat-value-size);
+    }
+    .cards .meter {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: baseline;
+      column-gap: var(--space-2);
+    }
+    .cards .meter > div:first-child {
+      display: contents;
+    }
+    .cards .meter b {
+      grid-area: 1 / 3;
+    }
+    .cards .meter small {
+      grid-area: 1 / 2;
+      text-align: right;
+    }
+    .cards .track {
+      grid-column: 1 / -1;
+      margin: var(--space-1) 0 0;
+    }
+    .rings .meter + .meter {
+      border: none;
+      padding: 0;
+    }
+    .cards .usage {
+      display: flex;
+      padding-top: var(--space-1);
     }
     .usage {
       flex-wrap: wrap;
@@ -868,12 +909,12 @@
       margin-left: auto;
     }
     .ring svg {
-      max-height: none;
+      max-height: calc(2 * var(--nav-button-size));
       max-width: 50%;
     }
     .ring span {
       font-size: inherit;
-      width: 20%;
+      width: var(--control-height);
     }
     .ring span :global(img) {
       width: 100%;

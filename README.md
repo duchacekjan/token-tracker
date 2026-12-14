@@ -44,7 +44,7 @@ Token Tracker stores the sharing switch and hashes of the router IPv4 and hardwa
 
 ### Display settings and privacy
 
-On small screens, the dot beside Settings is green when connected with fresh data and amber when offline, loading or showing stale data. Screen readers announce the status. Home Screen and fullscreen modes leave extra room above the header for the system bar.
+On small screens, Grid and Rings cards fit their contents and show reset times beside the percentages. The dot beside Settings is green when connected with fresh data and amber when offline, loading or showing stale data. Screen readers announce the status. Home Screen and fullscreen modes leave extra room above the header for the system bar.
 
 Open the gear to select Grid, Table or Rings, theme, usage period and harness order. Drag a handle or use the arrow buttons. Preferences belong to this browser and origin. Quotas use the desktop widget's selection, thresholds and used/remaining mode. Usage always shows tokens consumed and known USD cost. Partial pricing is marked separately. An em dash means unavailable. Today, Monday–Sunday, calendar month and each harness's billing cycle use desktop local dates and session start times, independently of Dashboard filters. Billing defaults to calendar month and clamps the anchor to short months.
 
