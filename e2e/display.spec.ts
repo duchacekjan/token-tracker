@@ -201,3 +201,16 @@ test("visible display reconnects after desktop restart and shows quota used", as
   await expect(page.locator(".meter b").first()).toHaveText("42%", { timeout: 12000 });
   await expect(page.locator("footer")).toContainText("Quota used");
 });
+
+test("offline reconnect button retries before the automatic timer", async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T00:00:01Z"));
+  await display(page, 1);
+  await page.route("**/snapshot", (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.goto("/src/display/index.html");
+  const reconnect = page.getByRole("button", { name: "Reconnect" });
+  await expect(reconnect.locator("svg")).toBeVisible();
+  await expect(page.locator(".connection")).toContainText("Offline");
+  await reconnect.click();
+  await expect(page.getByRole("button", { name: "Settings" }).locator("svg")).toBeVisible();
+});

@@ -290,8 +290,30 @@
 <div class="display">
   <header>
     <h1>Token Tracker</h1>
-    {#if !pairing}<span class:warning={stale}>{status}{stale ? " · Stale" : ""}</span>{/if}
-    {#if data}<button aria-label="Settings" onclick={() => dialog.showModal()}>⚙</button>{/if}
+    {#if !pairing}
+      <span class="connection" class:warning={stale}>
+        {#if status === "Offline"}
+          <button class="dashboard-icon-button" aria-label="Reconnect" title="Reconnect" onclick={connect}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16">
+              <g>
+                <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
+                <path d="M6 6v3h3" />
+              </g>
+              <g transform="rotate(180 12 12)">
+                <path d="M18.5 12a6.5 6.5 0 0 0-11-4.6L6 9" />
+                <path d="M6 6v3h3" />
+              </g>
+            </svg>
+          </button>
+        {/if}
+        {status}{stale ? " · Stale" : ""}
+      </span>
+    {/if}
+    {#if data}
+      <button class="dashboard-icon-button" aria-label="Settings" title="Settings" onclick={() => dialog.showModal()}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    {/if}
   </header>
   {#if pairing}
     <form
@@ -642,7 +664,12 @@
   .ring :global(img) {
     margin: 0;
   }
-  svg {
+  .connection {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .ring svg {
     width: 100%;
     max-height: 30vh;
     fill: none;
