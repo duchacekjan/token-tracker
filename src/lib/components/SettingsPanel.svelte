@@ -218,7 +218,13 @@
           {/each}
         </ul>
       </div>
-      <a href="#settings-display">Remote Display</a>
+      <a href="#settings-display">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <rect x="3" y="4" width="18" height="13" rx="2" />
+          <path d="M12 17v4M8 21h8" />
+        </svg>
+        Remote Display
+      </a>
       <a href="#settings-pricing">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
           <path d="M20.5 13.5 13 21l-9-9V4h8z" />

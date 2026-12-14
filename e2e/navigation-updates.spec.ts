@@ -484,6 +484,8 @@ test("sharing switch shows IP fallback and both pairing methods", async ({ page 
     };
   });
   await page.getByRole("button", { name: "Settings" }).click();
+  const displayLink = page.getByRole("link", { name: "Remote Display" });
+  await expect(displayLink.locator("svg.nav-icon")).toBeVisible();
   const toggle = page.getByRole("switch", { name: "Enable sharing" });
   await expect(toggle).not.toBeChecked();
   await expect(toggle).toHaveCSS("width", "36px");
