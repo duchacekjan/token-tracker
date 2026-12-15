@@ -383,6 +383,14 @@
     return zeroQuotas && ["Session", "Weekly"].includes(window.label)
       ? 0 : amount(window.usedPercent, !!data?.remaining);
   }
+  function activityState(activity: Activity, row: Row): Activity["state"] {
+    if (activity.state !== "running" || row.status !== "live" || stale) return activity.state;
+    const exhausted = row.windows.some((window) =>
+      ["Session", "Weekly"].includes(window.label) && window.usedPercent >= 100 &&
+      (!window.resetsAt || Date.parse(window.resetsAt) > now),
+    );
+    return exhausted ? "out_of_usage" : activity.state;
+  }
   function tokens(n: number | null) {
     return n == null ? "—" : fmtCompact(n).replace(/([KMB])?$/, " $1Tok");
   }
@@ -560,9 +568,10 @@
               <section class="activities" aria-label="Active sessions">
                 <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length || "None"}</span></div>
                 {#each activities as activity}
+                  {@const state = activityState(activity, row)}
                   <div class="activity">
-                    <svg class="activity-icon" class:warning={activity.state === "input" || activity.state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={activity.state === "input" || activity.state === "out_of_usage" ? "M12 7v6m0 3v1" : activity.state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
-                    <div class="activity-copy"><strong>{activity.title}</strong><small>{activity.project}</small><small class:warning={activity.state === "input" || activity.state === "out_of_usage"}>{activity.state === "input" ? "Needs input" : activity.state === "out_of_usage" ? "Out of usage" : activity.state === "background" ? "Background task" : "Running"}</small></div>
+                    <svg class="activity-icon" class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
+                    <div class="activity-copy"><strong>{activity.title}</strong><small>{activity.project}</small><small class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
                     <small>{elapsed(activity.since, now)}</small>
                   </div>
                 {/each}
