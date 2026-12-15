@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
@@ -274,9 +274,9 @@ fn run(source: &str, event: Value, root: &Path) -> Result<(), Box<dyn std::error
             .map(|s| clean(&s))
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "Session".to_owned());
-        let project = Path::new(cwd)
-            .file_name()
-            .map(|s| clean(&s.to_string_lossy()))
+        let env_dir = std::env::var("CLAUDE_PROJECT_DIR").ok();
+        let project = project_dir(cwd, env_dir.as_deref())
+            .and_then(|p| p.file_name().map(|s| clean(&s.to_string_lossy())))
             .filter(|s| !s.is_empty())
             .unwrap_or("Project".into());
         let since = if strv(&old, "state") == state {
@@ -302,6 +302,37 @@ fn run(source: &str, event: Value, root: &Path) -> Result<(), Box<dyn std::error
     let _ = fs::remove_dir(lock);
     result
 }
+/// Project root used only for its folder name; never stored.
+fn project_dir(cwd: &str, env_dir: Option<&str>) -> Option<PathBuf> {
+    if let Some(d) = env_dir.map(Path::new).filter(|p| p.is_absolute()) {
+        if d.file_name().is_some() {
+            return Some(d.to_path_buf());
+        }
+    }
+    let start = Path::new(cwd);
+    if start.is_absolute() {
+        for dir in start.ancestors().take(32) {
+            let git = dir.join(".git");
+            if git.is_dir() {
+                return Some(dir.to_path_buf());
+            }
+            if git.is_file() {
+                return Some(worktree_main(&git, dir).unwrap_or_else(|| dir.to_path_buf()));
+            }
+        }
+    }
+    Some(start.to_path_buf()).filter(|p| p.file_name().is_some())
+}
+/// Resolve a `.git` file of a linked worktree to the main repository root.
+fn worktree_main(git_file: &Path, dir: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(git_file).ok()?;
+    let target = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+    let gitdir = dir.join(target);
+    let common = fs::read_to_string(gitdir.join("commondir")).ok()?;
+    let common = gitdir.join(common.trim()).canonicalize().ok()?;
+    let root = common.parent()?;
+    (common.file_name()? == ".git" && root.file_name().is_some()).then(|| root.to_path_buf())
+}
 fn main() {
     let source = std::env::args().nth(1).unwrap_or_default();
     if source != "codex" && source != "claude" {
@@ -321,6 +352,33 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn project_detection() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().canonicalize().unwrap();
+        let repo = root.join("repo");
+        let sub = repo.join("src-tauri/deep");
+        fs::create_dir_all(&sub).unwrap();
+        fs::create_dir_all(repo.join(".git/worktrees/wt")).unwrap();
+        let name = |p: Option<PathBuf>| p.unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        let sub_s = sub.to_string_lossy().into_owned();
+        assert_eq!(name(project_dir(&sub_s, None)), "repo");
+        let other = root.join("other");
+        fs::create_dir_all(&other).unwrap();
+        assert_eq!(name(project_dir(&sub_s, Some(&other.to_string_lossy()))), "other");
+        assert_eq!(name(project_dir(&sub_s, Some("relative"))), "repo");
+        let wt = root.join("feature-wt");
+        fs::create_dir_all(wt.join("sub")).unwrap();
+        let gd = repo.join(".git/worktrees/wt");
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", gd.display())).unwrap();
+        fs::write(gd.join("commondir"), "../..\n").unwrap();
+        assert_eq!(name(project_dir(&wt.join("sub").to_string_lossy(), None)), "repo");
+        fs::write(gd.join("commondir"), "../../missing").unwrap();
+        assert_eq!(name(project_dir(&wt.join("sub").to_string_lossy(), None)), "feature-wt");
+        let plain = root.join("plain/x");
+        fs::create_dir_all(&plain).unwrap();
+        assert_eq!(name(project_dir(&plain.to_string_lossy(), None)), "x");
+    }
     #[test]
     fn lifecycle() {
         let dir = tempfile::tempdir().unwrap();
