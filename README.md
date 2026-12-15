@@ -54,12 +54,16 @@ A connected stream keeps a shared desktop refresh running about once per minute.
 
 Remote Display shows active sessions under their harness card when supported hooks report them. Needs input appears first. Running turns and reported subagents appear as Running or Background task. Background task remains after the foreground turn ends while a reported subagent is still active. Idle and completed sessions are hidden, and the list disappears when the display becomes stale. Only Codex and Claude Code hooks are supported. Sessions without hooks do not appear.
 
-Install Node.js and ensure `node` is on the hook process PATH. Merge the relevant example into your existing configuration.
+Open desktop **Settings → Remote Display → Active session tracking** and select **Install** for each harness you want to track. **Update** refreshes an outdated installation. **Uninstall** removes Token Tracker's hook entries and keeps other hooks and settings. The shared helper is removed when neither harness uses it and both configurations can be checked. Token Tracker refreshes its owned helper on launch after an app update.
+
+Codex requires you to review and trust new hooks. Open `/hooks` in Codex and approve the Token Tracker entries. Start a new turn after installing. If a configuration is malformed, fix it before retrying. Symbolic links in configuration paths are rejected.
+
+For manual setup, merge the relevant example into your existing configuration.
 
 - Codex uses `$CODEX_HOME/hooks.json`, defaulting to `~/.codex/hooks.json`. See the [Codex example](scripts/activity-hook-examples/codex.json) and [Codex hooks reference](https://developers.openai.com/codex/hooks/).
 - Claude Code uses `~/.claude/settings.json` for user-level settings. See the [Claude example](scripts/activity-hook-examples/claude.json) and [Claude hooks reference](https://code.claude.com/docs/en/hooks).
 
-Replace the placeholder with the absolute path to [activity-hook.mjs](scripts/activity-hook.mjs). Review each event and preserve existing hooks when merging. Token Tracker does not modify your configuration. Follow your harness's hook trust and approval prompts where applicable, then start a new turn.
+Replace the placeholder with the absolute path to the native `token-tracker-hook` executable in `~/.token-tracker/bin` (`token-tracker-hook.exe` on Windows). The app installs this helper when you select Install. For development, `cargo build --manifest-path src-tauri/activity-hook/Cargo.toml` also builds a helper under `src-tauri/activity-hook/target/debug`. Review each event and preserve existing hooks when merging. The helper is bundled with the app and needs no Node.js runtime.
 
 The bridge writes small state files under `~/.token-tracker/activity`. It does not store prompts or tool arguments. By default, labels use a short session hash. Set `TOKEN_TRACKER_ACTIVITY_TITLE` in the harness environment to supply a label. The project is the working directory basename. The bridge attempts to identify the host process from parent process metadata. If detection fails, set `TOKEN_TRACKER_ACTIVITY_PID` to the live host process ID in the harness environment. A process ID may change after restarting the harness. Multiple sessions can share a host process, so a live PID alone cannot confirm that a session is still active. A missed Stop or denied hook can leave a state visible until the next lifecycle hook or host exit. State files from dead processes are ignored. Hook coverage varies by client and version, so some waiting and background states may be unavailable. Background reporting tracks explicit SubagentStart and SubagentStop events. Other background jobs are not tracked.
 
