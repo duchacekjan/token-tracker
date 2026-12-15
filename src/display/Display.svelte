@@ -480,12 +480,12 @@
                   <svg viewBox="0 0 44 44" aria-hidden="true">
                     {#if pair.length === 1}
                       <circle class="ring-track" cx="22" cy="22" r="17" />
-                      <circle class="ring-fill" stroke={disabledDisplay ? "var(--muted)" : quotaColor(pair[0].usedPercent, data.thresholds)} cx="22" cy="22" r="17" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray={quotaAmount(pair[0]) + " 100"} />
+                      {#if quotaAmount(pair[0]) > 0}<circle class="ring-fill" stroke={disabledDisplay ? "var(--muted)" : quotaColor(pair[0].usedPercent, data.thresholds)} cx="22" cy="22" r="17" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray={quotaAmount(pair[0]) + " 100"} />{/if}
                     {:else}
                       {#each pair as w, i}
                         {@const path = i === 0 ? "M 6.1 16 A 17 17 0 0 1 37.9 16" : "M 37.9 28 A 17 17 0 0 1 6.1 28"}
                         <path class="ring-track" d={path} pathLength="100" />
-                        <path class="ring-fill" d={path} pathLength="100" stroke={disabledDisplay ? "var(--muted)" : quotaColor(w.usedPercent, data.thresholds)} stroke-dasharray={quotaAmount(w) + " 100"} />
+                        {#if quotaAmount(w) > 0}<path class="ring-fill" d={path} pathLength="100" stroke={disabledDisplay ? "var(--muted)" : quotaColor(w.usedPercent, data.thresholds)} stroke-dasharray={quotaAmount(w) + " 100"} />{/if}
                       {/each}
                     {/if}
                   </svg>
@@ -501,7 +501,8 @@
                 <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length}</span></div>
                 {#each activities as activity}
                   <div class="activity">
-                    <div><strong>{activity.title}</strong><small>{activity.project}</small><small class:warning={activity.state === "input"}>{activity.state === "input" ? "Needs input" : activity.state === "background" ? "Background task" : "Running"}</small></div>
+                    <svg class="activity-icon" class:warning={activity.state === "input"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={activity.state === "input" ? "M12 7v6m0 3v1" : activity.state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
+                    <div class="activity-copy"><strong>{activity.title}</strong><small>{activity.project}</small><small class:warning={activity.state === "input"}>{activity.state === "input" ? "Needs input" : activity.state === "background" ? "Background task" : "Running"}</small></div>
                     <small>{Math.max(0, Math.floor((now - Date.parse(activity.since)) / 60000))} min</small>
                   </div>
                 {/each}
@@ -534,7 +535,7 @@
       <button aria-pressed={layout === option} onclick={() => (layout = option)}>{option === "Card" ? "Progress bar" : "Ring"}</button>
     {/each}
   </div>
-  <label class="awake">Show active sessions <input class="switch" type="checkbox" role="switch" bind:checked={showActivities} onchange={() => { if (!pairing) connect(); }} /></label>
+  <label class="awake">Show active sessions <input class="switch" type="checkbox" role="switch" checked={showActivities} onchange={(event) => { showActivities = event.currentTarget.checked; if (!pairing) connect(); }} /></label>
   <div class="prefs">
     <div>
       <h3>Usage period</h3>
@@ -614,6 +615,10 @@
   .activities { border-top: 1px solid var(--border); padding-top: var(--space-2); }
   .activity-heading, .activity { display: flex; justify-content: space-between; gap: var(--space-2); }
   .activity { border-top: 1px solid var(--border); padding: var(--space-2) 0; }
+  .activity-icon { width: var(--space-4); height: var(--space-4); flex: none; color: var(--muted); }
+  .activity-icon.warning { color: var(--warn); }
+  .activity-copy { flex: 1; min-width: 0; }
+  .activity > small { white-space: nowrap; }
   .activity strong, .activity small { display: block; text-align: left; overflow-wrap: anywhere; }
   .display,
   dialog {
@@ -698,8 +703,7 @@
   }
   article,
   dialog,
-  form,
-  table {
+  form {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 0.7em;
@@ -742,87 +746,10 @@
     font-weight: 550;
     text-align: right;
   }
-  .scroll {
-    overflow: auto;
-    flex: none;
-    display: grid;
-    align-items: start;
-  }
-  table {
-    width: 100%;
-    border-spacing: 0;
-    text-align: left;
-  }
-  th,
-  td {
-    font-size: 1em;
-    padding: 0.9em;
-    border-bottom: 1px solid var(--border);
-    min-width: 9em;
-  }
-  th + th,
-  td + td {
-    width: 33%;
-    border-left: 1px solid var(--border);
-  }
-  td .usage {
-    justify-content: start;
-    white-space: nowrap;
-    border: none;
-  }
-  td .meter + .meter {
-    margin-top: 1em;
-  }
-  .rings {
-    grid-template-columns: repeat(auto-fit, minmax(20%, 1fr));
-    text-align: center;
-  }
-  .rings h2 {
-    font-size: 1.05em;
-  }
-  .rings h2 :global(img) {
-    display: none;
-  }
-  .ring {
-    display: grid;
-    place-items: center;
-  }
-  .ring > * {
-    grid-area: 1/1;
-  }
-  .ring span {
-    font-size: 3em;
-  }
-  .ring :global(img) {
-    margin: 0;
-  }
   .connection {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-  }
-  .ring svg {
-    width: 100%;
-    max-height: 30vh;
-    fill: none;
-    stroke-width: 8;
-  }
-  .rings .meter > div:first-child,
-  .rings .usage {
-    display: block;
-  }
-  .rings b,
-  .rings strong {
-    display: block;
-    text-align: center;
-    font-size: 1.1em;
-  }
-  .rings b {
-    font-size: 1.6em;
-  }
-  .rings .meter + .meter {
-    border-top: 1px solid var(--border);
-    padding-top: 0.7em;
   }
   form,
   dialog {
@@ -907,22 +834,6 @@
   input {
     accent-color: var(--accent);
   }
-  @media (orientation: portrait) {
-    .rings {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .ring svg {
-      max-height: 14vh;
-    }
-    th,
-    td {
-      padding: 0.55em;
-      min-width: 7em;
-    }
-  }
-  .column-label {
-    display: none;
-  }
   @media (pointer: coarse) {
     button, .prefs label {
       min-height: calc(var(--nav-button-size) + var(--space-2));
@@ -984,7 +895,7 @@
     .display {
       gap: var(--space-2);
     }
-    .cards, .rings {
+    .cards {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .cards article {
@@ -1015,10 +926,6 @@
       grid-column: 1 / -1;
       margin: var(--space-1) 0 0;
     }
-    .rings .meter + .meter {
-      border: none;
-      padding: 0;
-    }
     .cards .usage {
       display: flex;
       padding-top: var(--space-1);
@@ -1029,45 +936,7 @@
     article strong {
       margin-left: auto;
     }
-    .ring svg {
-      max-height: calc(2 * var(--nav-button-size));
-      max-width: 50%;
-    }
-    .ring span {
-      font-size: inherit;
-      width: var(--control-height);
-    }
-    .ring span :global(img) {
-      width: 100%;
-      height: auto;
-    }
-    .scroll, table, tbody {
-      display: block;
-    }
-    thead {
-      position: absolute;
-      clip-path: inset(100%);
-    }
-    tr {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    td, td + td {
-      width: auto;
-      min-width: 0;
-      padding: var(--space-2) var(--space-3);
-      white-space: normal;
-    }
-    td:first-child {
-      grid-column: 1 / -1;
-    }
-    td .usage {
-      flex-wrap: nowrap;
-    }
-    .column-label {
-      display: block;
-      color: var(--muted);
-    }
+
   }
   @media (max-width: 600px) {
     .cards {
