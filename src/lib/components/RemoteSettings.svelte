@@ -210,11 +210,13 @@
     <div class="preference">
       <span>{label} · {hookState.busy[source] ? "Working…" : hook?.status === "installed" ? "Installed" : hook?.status === "outdated" ? "Reinstall needed" : hook?.status === "error" ? "Unavailable" : hook ? "Not installed" : "Loading…"}</span>
       <div class="inline">
-        {#if hook?.status === "installed" || hook?.status === "outdated"}
-          <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "uninstall")}>Uninstall</button>
-        {/if}
-        {#if hook?.status === "missing" || hook?.status === "outdated"}
-          <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "install")}>{hook.status === "outdated" ? "Reinstall" : "Install"}</button>
+        {#if hook?.status === "missing"}
+          <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "install")}>Install</button>
+        {:else if hook?.status === "installed" || hook?.status === "outdated"}
+          <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "install")}>Reinstall</button>
+          <button class="hook-delete" disabled={hookState.busy[source]} aria-label={"Uninstall " + label + " hook"} title="Uninstall" onclick={() => manageHook(source, "uninstall")}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 10v6m4-6v6" /></svg>
+          </button>
         {:else if hook?.status === "error"}
           <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "status")}>Retry</button>
         {/if}
@@ -308,6 +310,8 @@
   .trust-guide p { margin-block: var(--space-2) 0; }
   code, strong { overflow-wrap: anywhere; }
   .warning { color: var(--warn); background: var(--warn-bg); padding: var(--space-2); border-radius: var(--radius-md); }
+  .hook-delete { display: inline-grid; place-items: center; width: var(--control-height); padding: 0; color: var(--danger); }
+  .hook-delete svg { width: var(--space-4); height: var(--space-4); }
   .inline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
   .content { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--space-4); margin-block: var(--space-4); }
   img { max-width: 100%; max-height: 50vh; object-fit: contain; }

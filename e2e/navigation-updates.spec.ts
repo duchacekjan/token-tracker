@@ -551,12 +551,19 @@ test("activity hooks can be managed while sharing is disabled", async ({ page })
   await codex.getByRole("button", { name: "Retry" }).click();
   await codex.getByRole("button", { name: "Install" }).click();
   await expect(codex).toContainText("Installed");
+  await expect(codex.getByRole("button", { name: "Reinstall" })).toBeVisible();
+  const trash = codex.getByRole("button", { name: "Uninstall" });
+  await expect(trash).toHaveText("");
+  await expect(trash).toHaveCSS("color", await page.evaluate(() => { const p = document.createElement("span"); p.style.color = "var(--danger)"; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; }));
   await claude.getByRole("button", { name: "Reinstall" }).click();
   await expect(claude).toContainText("Installed");
   await expect(sidebarDot).toHaveCount(0);
   await expect(navDot).toHaveCount(0);
   await codex.getByRole("button", { name: "Uninstall" }).click();
   await expect(codex).toContainText("Not installed");
+  await expect(codex.getByRole("button", { name: "Install" })).toBeVisible();
+  await expect(codex.getByRole("button", { name: "Reinstall" })).toHaveCount(0);
+  await expect(codex.getByRole("button", { name: "Uninstall" })).toHaveCount(0);
   await expect(claude).toContainText("Installed");
   expect(await page.evaluate(() => (window as any).__hookCalls)).toEqual(expect.arrayContaining([
     { source: "codex", action: "install" },
