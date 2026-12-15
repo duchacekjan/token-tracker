@@ -885,6 +885,26 @@ test("activity row shows project, title and short id without copy button", async
   await expect(page.getByRole("button", { name: /copy/i })).toHaveCount(0);
 });
 
+test("branch replaces label and hash on the second row and truncates its start", async ({ page }) => {
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  const branch = "feature/" + "very-long-segment-".repeat(8) + "END";
+  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [{ ...idActivity, branch }] } }));
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto("/src/display/index.html");
+  const row = page.locator(".activity-row").first();
+  const el = row.locator(".activity-branch");
+  await expect(el).toHaveText(branch);
+  await expect(row.locator(".activity-label")).toHaveCount(0);
+  await expect(row.locator(".activity-id")).toHaveCount(0);
+  const clipped = await el.evaluate(e => e.scrollWidth > e.clientWidth);
+  expect(clipped).toBe(true);
+  // rtl clipping keeps the end of the text in view
+  expect(await el.evaluate(e => e.scrollLeft)).toBeLessThanOrEqual(0);
+  const box = await el.evaluate(e => { const r = document.createRange(); r.selectNodeContents(e.querySelector("bdi")!); const t = r.getBoundingClientRect(), p = e.getBoundingClientRect(); return { tr: t.right, pr: p.right, tl: t.left, pl: p.left }; });
+  expect(Math.round(box.tr)).toBeLessThanOrEqual(Math.round(box.pr) + 1);
+  expect(box.tl).toBeLessThan(box.pl);
+});
+
 test("default session title hides duplicate hash and ids right-align with elapsed time", async ({ page }) => {
   await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
   const activities = [{ ...idActivity, title: "Session " + hashId.slice(0, 6) }, { ...idActivity, id: "b".repeat(64), title: "Custom" }];

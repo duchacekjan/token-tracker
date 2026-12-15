@@ -7,6 +7,7 @@ Departures from the design system in `design-system/`. Add an entry to "Approved
 | Date | What | Where | Why | Approved by |
 | --- | --- | --- | --- | --- |
 | 2026-12-15 | New `--info` blue token (light `#0369a1`, dark `#38bdf8`) for the Background task state | `src/app.css`, `design-system/tokens.json`, `design-system/README.md`, `src/display/Display.svelte` | Background task needs a distinct blue; no info token existed | Jan Ducháček, in chat |
+| 2026-12-15 | New `--success` green token (light `#0b7a5b`, dark `#5fd3ad`) for the Running activity icon, replacing brand token `--codex` | `src/app.css`, `design-system/tokens.json`, `design-system/README.md`, `src/display/Display.svelte` | Status colour must not borrow a harness brand colour | Jan Ducháček, in chat |
 
 The 2026-12-14 label-colour deviation was replaced by the `quota-warning-text`, `quota-critical-text` and `quota-blocked-text` tokens (system change approved by Jan Ducháček, 2026-12-14).
 

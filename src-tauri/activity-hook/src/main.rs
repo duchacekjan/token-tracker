@@ -279,12 +279,16 @@ fn run(source: &str, event: Value, root: &Path) -> Result<(), Box<dyn std::error
             .and_then(|p| p.file_name().map(|s| clean(&s.to_string_lossy())))
             .filter(|s| !s.is_empty())
             .unwrap_or("Project".into());
+        let branch = git_branch(cwd).map(|b| clean(&b)).filter(|b| !b.is_empty());
         let since = if strv(&old, "state") == state {
             old["since"].as_str().unwrap_or(&now)
         } else {
             &now
         };
-        let value = json!({"id":id,"source":source,"project":project,"title":title,"state":state,"since":since,"pid":pid,"updated":now});
+        let mut value = json!({"id":id,"source":source,"project":project,"title":title,"state":state,"since":since,"pid":pid,"updated":now});
+        if let Some(branch) = branch {
+            value["branch"] = branch.into();
+        }
         for (target, value) in [
             (
                 &meta,
@@ -323,6 +327,32 @@ fn project_dir(cwd: &str, env_dir: Option<&str>) -> Option<PathBuf> {
     }
     Some(start.to_path_buf()).filter(|p| p.file_name().is_some())
 }
+/// Current branch name of the checkout containing `cwd`, read from `HEAD`; `None` when detached or not a repository.
+fn git_branch(cwd: &str) -> Option<String> {
+    let start = Path::new(cwd);
+    if !start.is_absolute() {
+        return None;
+    }
+    for dir in start.ancestors().take(32) {
+        let git = dir.join(".git");
+        let gitdir = if git.is_dir() {
+            git
+        } else if git.is_file() {
+            let text = fs::read_to_string(&git).ok()?;
+            let target = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+            dir.join(target)
+        } else {
+            continue;
+        };
+        let head = fs::read_to_string(gitdir.join("HEAD")).ok()?;
+        return head
+            .trim()
+            .strip_prefix("ref: refs/heads/")
+            .map(str::to_owned)
+            .filter(|b| !b.is_empty());
+    }
+    None
+}
 /// Resolve a `.git` file of a linked worktree to the main repository root.
 fn worktree_main(git_file: &Path, dir: &Path) -> Option<PathBuf> {
     let text = fs::read_to_string(git_file).ok()?;
@@ -352,6 +382,24 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn branch_detection() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().canonicalize().unwrap();
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join(".git/HEAD"), "ref: refs/heads/feature/x\n").unwrap();
+        assert_eq!(git_branch(&root.join("sub").to_string_lossy()).as_deref(), Some("feature/x"));
+        fs::write(root.join(".git/HEAD"), "0123456789abcdef\n").unwrap();
+        assert_eq!(git_branch(&root.to_string_lossy()), None);
+        let wt = root.join("wt");
+        fs::create_dir_all(root.join(".git/worktrees/wt")).unwrap();
+        fs::create_dir_all(&wt).unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", root.join(".git/worktrees/wt").display())).unwrap();
+        fs::write(root.join(".git/worktrees/wt/HEAD"), "ref: refs/heads/wt-branch\n").unwrap();
+        assert_eq!(git_branch(&wt.to_string_lossy()).as_deref(), Some("wt-branch"));
+        assert_eq!(git_branch("relative"), None);
+    }
     #[test]
     fn project_detection() {
         let t = tempfile::tempdir().unwrap();

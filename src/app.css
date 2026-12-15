@@ -27,6 +27,7 @@
   --warn: #b45309;
   --warn-bg: #fef3c7;
   --info: #0369a1;
+  --success: #0b7a5b;
   --danger: #b42318;
   --danger-bg: #fee4e2;
   --quota-warning-text: #8a6d00;
@@ -56,6 +57,7 @@
     --warn: #fbbf24;
     --warn-bg: #3a2e10;
     --info: #38bdf8;
+    --success: #5fd3ad;
     --danger: #fda29b;
     --danger-bg: #3d1a17;
     --quota-warning-text: #f1c40f;

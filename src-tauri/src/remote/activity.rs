@@ -10,6 +10,8 @@ pub(super) struct Activity {
     source: String,
     project: String,
     title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    branch: Option<String>,
     state: String,
     since: String,
 }
@@ -21,6 +23,8 @@ struct Record {
     source: String,
     project: String,
     title: String,
+    #[serde(default)]
+    branch: Option<String>,
     state: String,
     since: String,
     pid: u32,
@@ -95,6 +99,9 @@ fn parse(bytes: &[u8], stem: &str) -> Option<Activity> {
         || r.project.contains(['/', '\\'])
         || r.project.chars().any(char::is_control)
         || r.title.chars().any(char::is_control)
+        || r.branch
+            .as_deref()
+            .is_some_and(|b| b.is_empty() || b.len() > 255 || b.chars().any(char::is_control))
         || DateTime::parse_from_rfc3339(&r.since).is_err()
         || DateTime::parse_from_rfc3339(&r.updated).is_err()
         || !alive(r.pid)
@@ -106,6 +113,7 @@ fn parse(bytes: &[u8], stem: &str) -> Option<Activity> {
         source: r.source,
         project: r.project,
         title: r.title,
+        branch: r.branch,
         state: r.state,
         since: r.since,
     })
@@ -201,6 +209,14 @@ mod tests {
                 .len(),
             6
         );
+        let mut with_branch = value.clone();
+        with_branch["branch"] = "feature/x".into();
+        let json = serde_json::to_value(parse(&with_branch, "x").unwrap()).unwrap();
+        assert_eq!(json["branch"], "feature/x");
+        for bad in ["", "a\nb"] {
+            with_branch["branch"] = bad.into();
+            assert!(parse(&with_branch, "x").is_none());
+        }
         let mut limited = value.clone();
         limited["state"] = "out_of_usage".into();
         assert!(parse(&limited, "x").is_some());
