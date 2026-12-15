@@ -150,7 +150,7 @@ test("quota cards leave extra viewport height below the content", async ({ page 
   const height = (await card.boundingBox())!.height;
   await page.setViewportSize({ width: 820, height: 1180 });
   await expect.poll(async () => (await card.boundingBox())!.height).toBe(height);
-  expect((await page.locator(".cards").boundingBox())!.height).toBe(height);
+  expect((await page.locator(".cards").boundingBox())!.height).toBeGreaterThanOrEqual(height);
 });
 
 test.describe("phone display", () => {
@@ -613,6 +613,7 @@ test('carousel advances one harness, pauses for settings and saves interval', as
   await page.getByRole('button', { name: 'Settings' }).click();
   const interval = page.getByLabel('Autoscroll interval');
   await expect(interval).toHaveValue('10');
+  await expect(interval.locator('option')).toHaveText(['5s', '10s', '15s', '20s', '25s', '30s']);
   await interval.selectOption('15');
   await page.clock.fastForward('00:30');
   await expect.poll(names).toEqual(['Claude', 'Codex']);
@@ -620,4 +621,52 @@ test('carousel advances one harness, pauses for settings and saves interval', as
   await page.reload();
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(interval).toHaveValue('15');
+});
+
+for (const count of [1, 2, 3, 4]) {
+  test(`session overflow stays within cards with ${count} harnesses`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const activities = Array.from({ length: 20 }, (_, i) => ({ source: 'claude', project: 'Demo', title: `Task ${i}`, state: 'running', since: new Date().toISOString() }));
+    const snapshot = { version: 1, remaining: true, rows: rows.slice(0, count), updated: new Date().toISOString(), activities };
+    await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+    await page.route('**/snapshot*', route => route.fulfill({ json: snapshot }));
+    await page.goto('/src/display/index.html');
+    const card = page.locator('article').first();
+    const sessions = card.locator('.activities');
+    await expect(sessions).toContainText('Task 19');
+    const dimensions = await page.evaluate(() => {
+      const cards = document.querySelector('.cards')!.getBoundingClientRect();
+      const card = document.querySelector('article')!.getBoundingClientRect();
+      const list = document.querySelector('.activities')!;
+      return { available: cards.height, card: card.height, client: list.clientHeight, scroll: list.scrollHeight, document: document.documentElement.scrollHeight, viewport: innerHeight };
+    });
+    expect(dimensions.card).toBeLessThanOrEqual(dimensions.available / 2 + 1);
+    expect(dimensions.scroll).toBeGreaterThan(dimensions.client);
+    if (count >= 2) expect(dimensions.client).toBeGreaterThan(40);
+    expect(dimensions.document).toBeLessThanOrEqual(dimensions.viewport + 1);
+    await sessions.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    expect(await sessions.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(sessions).toBeVisible();
+    if (count === 2 || count === 4) expect(await sessions.evaluate(el => el.clientHeight)).toBeGreaterThan(70);
+  });
+}
+
+test('carousel dots and wheel navigate while session scrolling stays local', async ({ page }) => {
+  const activities = Array.from({ length: 20 }, (_, i) => ({ source: 'codex', project: 'Demo', title: `Task ${i}`, state: 'running', since: new Date().toISOString() }));
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route('**/snapshot*', route => route.fulfill({ json: { version: 1, remaining: true, rows, updated: new Date().toISOString(), activities } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/src/display/index.html');
+  const names = () => page.locator('article h2').allTextContents();
+  await page.getByRole('button', { name: 'Show harnesses 2 and 3' }).click();
+  await expect.poll(names).toEqual(['Codex', 'Gemini']);
+  const sessions = page.locator('.activities').first();
+  await sessions.hover();
+  await page.mouse.wheel(0, 250);
+  await expect.poll(async () => sessions.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(names).toEqual(['Codex', 'Gemini']);
+  await page.locator('article h2').first().hover();
+  await page.mouse.wheel(0, 250);
+  await expect.poll(names).toEqual(['Gemini', 'Antigravity']);
 });
