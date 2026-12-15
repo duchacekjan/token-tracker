@@ -95,8 +95,20 @@
   let layout = $state(localStorage.layout === "Rings" ? "Rings" : "Card");
   let showActivities = $state(localStorage.showActivities !== "false");
   let period = $state(localStorage.period || "Today");
+  let interval = $state([5, 10, 15, 20, 25, 30].includes(Number(localStorage.carouselInterval)) ? Number(localStorage.carouselInterval) : 10);
+  let page = $state(0);
+  let lastInteraction = Date.now();
+  let touchStart = 0;
+  let settingsOpen = $state(false);
+  function navigate(delta: number) {
+    page = (Math.min(page, rows.length - 2) + delta + rows.length - 1) % (rows.length - 1);
+    lastInteraction = Date.now();
+  }
+  function interact() { lastInteraction = Date.now(); }
+
   let order = $state<Source[]>(JSON.parse(localStorage.order || "[]"));
   let rows = $derived([...(data?.rows ?? [])].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
+  let visibleRows = $derived(rows.length > 2 ? rows.slice(Math.min(page, rows.length - 2), Math.min(page, rows.length - 2) + 2) : rows);
   let awake = $state(localStorage.awake === "true");
   let wake: WakeLockSentinel | undefined;
   let wakeError = $state(false);
@@ -114,6 +126,7 @@
     Object.assign(localStorage, {
       theme,
       layout,
+      carouselInterval: String(interval),
       showActivities: String(showActivities),
       period,
       order: JSON.stringify(order),
@@ -296,7 +309,10 @@
     window.addEventListener("online", networkOnline);
     window.addEventListener("offline", networkOffline);
     window.addEventListener("pageshow", restorePage);
-    const timer = setInterval(() => (now = Date.now()), 5000);
+    const timer = setInterval(() => {
+      now = Date.now();
+      if (rows.length > 2 && !document.hidden && !settingsOpen && now - lastInteraction >= interval * 1000) navigate(1);
+    }, 1000);
     lock();
     if (challenge) pair(challenge);
     else connect();
@@ -406,7 +422,7 @@
       </div>
     {/if}
     {#if data}
-      <button class="dashboard-icon-button" aria-label="Settings" title="Settings" onclick={() => dialog.showModal()}>
+      <button class="dashboard-icon-button" aria-label="Settings" title="Settings" onclick={() => { settingsOpen = true; dialog.showModal(); }}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
     {/if}
@@ -468,8 +484,20 @@
   {:else if data}
     {#if !rows.length}<p>No visible harnesses</p>
     {:else}
-      <div class="cards" class:single={rows.length === 1}>
-        {#each rows as row}
+      <div class="carousel" class:multiple={rows.length > 2}>
+      <div role="region" aria-label="Harness cards" class="cards" class:single={rows.length === 1} class:vertical={rows.length > 2}
+        onpointerdown={interact} onwheel={(event) => {
+          interact();
+          if (rows.length <= 2 || (event.target as Element).closest(".activities")) return;
+          if (Math.abs(event.deltaY) > 5) { event.preventDefault(); navigate(event.deltaY > 0 ? 1 : -1); }
+        }}
+        ontouchstart={(event) => { interact(); touchStart = event.touches[0].clientY; }}
+        ontouchend={(event) => {
+          if (rows.length <= 2 || (event.target as Element).closest(".activities")) return;
+          const distance = touchStart - event.changedTouches[0].clientY;
+          if (Math.abs(distance) > 40) navigate(distance > 0 ? 1 : -1);
+        }}>
+        {#each visibleRows as row}
           {@const windows = displayedWindows(row)}
           {@const activities = showActivities && !stale ? (data.activities ?? []).filter(a => a.source === row.id).sort((a, b) => Number(b.state === "input") - Number(a.state === "input")) : []}
           <article class:disabled={disabledDisplay} style:--harness={"var(--" + row.id + ")"}>
@@ -511,6 +539,14 @@
           </article>
         {/each}
       </div>
+      {#if rows.length > 2}
+        <nav class="carousel-dots" aria-label="Harness pages">
+          {#each Array.from({ length: rows.length - 1 }) as _, i}
+            <button type="button" aria-label={`Show harnesses ${i + 1} and ${i + 2}`} aria-current={page === i ? "true" : undefined} onclick={() => { page = i; interact(); }}><span></span></button>
+          {/each}
+        </nav>
+      {/if}
+      </div>
     {/if}
     <footer>
       <span class="version">v{shownVersion}</span>
@@ -519,7 +555,7 @@
   {/if}
 </div>
 
-<dialog bind:this={dialog} aria-label="Settings"
+<dialog bind:this={dialog} aria-label="Settings" onclose={() => { settingsOpen = false; interact(); }}
   onpointerdown={(event) => { backdropPress = outsideDialog(event); }}
   onpointercancel={() => { backdropPress = false; }}
   onclick={(event) => {
@@ -536,6 +572,7 @@
     {/each}
   </div>
   <label class="awake">Show active sessions <input class="switch" type="checkbox" role="switch" checked={showActivities} onchange={(event) => { showActivities = event.currentTarget.checked; if (!pairing) connect(); }} /></label>
+  <label class="awake">Autoscroll interval <select aria-label="Autoscroll interval" bind:value={interval} onchange={interact}>{#each [5, 10, 15, 20, 25, 30] as seconds}<option value={seconds}>{seconds}s</option>{/each}</select></label>
   <div class="prefs">
     <div>
       <h3>Usage period</h3>
@@ -612,7 +649,7 @@
   .ring-row svg { width: calc(2 * var(--nav-button-size)); flex: none; fill: none; stroke-width: 4; stroke-linecap: round; }
   .ring-track { stroke: var(--border); }
   .ring-details { flex: 1; min-width: 0; }
-  .activities { border-top: 1px solid var(--border); padding-top: var(--space-2); }
+  .activities { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); padding-top: var(--space-2); }
   .activity-heading, .activity { display: flex; justify-content: space-between; gap: var(--space-2); }
   .activity-heading { padding-bottom: var(--space-2); }
   .activity-heading strong { margin-left: 0; text-align: left; }
@@ -633,7 +670,7 @@
       max(2vw, env(safe-area-inset-bottom)) max(2vw, env(safe-area-inset-right));
     display: flex;
     flex-direction: column;
-    min-height: 100dvh;
+    height: 100dvh;
     gap: 1em;
   }
   .display.standalone {
@@ -710,8 +747,16 @@
     border: 1px solid var(--border);
     border-radius: 0.7em;
   }
+  .carousel { display: flex; gap: var(--space-2); min-height: 0; }
+  .carousel.multiple { flex: 1; }
+  .carousel-dots { display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); }
+  .carousel-dots button { padding: var(--space-1); min-width: 0; min-height: 0; border: 0; background: transparent; }
+  .carousel-dots span { display: block; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-md); background: var(--muted); }
+  .carousel-dots button[aria-current="true"] span { background: var(--accent); }
+  .cards.vertical { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .cards.vertical article { width: 100%; max-height: calc((100% - var(--space-2)) / 2); min-height: 0; overflow: auto; }
   .cards {
-    flex: none;
+    flex: 1; min-height: 0;
     display: grid;
     align-items: start;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -720,6 +765,7 @@
   .cards.single {
     grid-template-columns: 1fr;
   }
+  .cards article { max-height: 100%; min-height: 0; overflow: auto; }
   article {
     display: flex;
     flex-direction: column;
