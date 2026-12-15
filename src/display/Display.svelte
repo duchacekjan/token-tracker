@@ -15,7 +15,7 @@
     status: string;
     usage: Record<string, { tokens: number | null; cost: number | null; coverage: string }>;
   };
-  type Activity = { source: Source; project: string; title: string; state: "input" | "running" | "background" | "out_of_usage"; since: string };
+  type Activity = { id?: string; source: Source; project: string; title: string; state: "input" | "running" | "background" | "out_of_usage"; since: string };
   type Snapshot = {
     activities?: Activity[];
     version: number;
@@ -101,6 +101,20 @@
   let touchStart = 0;
   let touchStartX = 0;
   let interacting = false;
+  let openId = $state<string | null>(null);
+  let ignoredIds = $state<string[]>([]);
+  let rowX = 0;
+  let rowY = 0;
+  async function ignoreActivity(id: string) {
+    openId = null;
+    ignoredIds = [...ignoredIds, id];
+    try {
+      const response = await fetch("/activities/ignore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+      if (!response.ok) throw Error();
+    } catch {
+      ignoredIds = ignoredIds.filter(value => value !== id);
+    }
+  }
   let wheelAt = 0;
   let settingsOpen = $state(false);
   function navigate(delta: number) {
@@ -428,6 +442,8 @@
     {#if !offlineDisplay}<small>{reset(w.resetsAt, now)}</small>{/if}
   </div>
 {/snippet}
+<svelte:window onpointerdown={(event) => { if (openId && !(event.target as Element | null)?.closest?.(".activity-row.revealed")) openId = null; }} />
+
 <div class="display" class:standalone>
   <header>
     <h1>Token Tracker</h1>
@@ -537,7 +553,7 @@
         }}>
         {#each visibleRows as row (row.id)}
           {@const windows = displayedWindows(row)}
-          {@const activities = showActivities && !stale ? (data.activities ?? []).filter(a => a.source === row.id).sort((a, b) => Number(b.state === "input") - Number(a.state === "input")) : []}
+          {@const activities = showActivities && !stale ? (data.activities ?? []).filter(a => a.source === row.id && !(a.id && ignoredIds.includes(a.id))).sort((a, b) => Number(b.state === "input") - Number(a.state === "input")) : []}
           <article class:disabled={disabledDisplay} style:--harness={"var(--" + row.id + ")"}>
             <div class="quota-content">
             {@render name(row)}
@@ -569,10 +585,24 @@
                 <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length || "None"}</span></div>
                 {#each activities as activity}
                   {@const state = activityState(activity, row)}
-                  <div class="activity">
-                    <svg class="activity-icon" class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
-                    <div class="activity-copy"><strong>{activity.title}</strong><small>{activity.project}</small><small class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
-                    <small>{elapsed(activity.since, now)}</small>
+                  {@const shortId = activity.id?.slice(0, 6)}
+                  {@const revealed = !!activity.id && openId === activity.id}
+                  <div class="activity-row" class:revealed
+                    ontouchstart={(event) => { rowX = event.touches[0].clientX; rowY = event.touches[0].clientY; }}
+                    ontouchend={(event) => {
+                      const dx = rowX - event.changedTouches[0].clientX;
+                      const dy = rowY - event.changedTouches[0].clientY;
+                      if (Math.abs(dx) <= 40 || Math.abs(dx) <= Math.abs(dy)) return;
+                      event.stopPropagation();
+                      interact();
+                      if (activity.id) openId = dx > 0 ? activity.id : null;
+                    }}>
+                    {#if activity.id}<button type="button" class="ignore-button" tabindex={revealed ? 0 : -1} aria-label={"Ignore session " + activity.title} onclick={() => ignoreActivity(activity.id!)}>Ignore</button>{/if}
+                    <div class="activity">
+                      <svg class="activity-icon" class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
+                      <div class="activity-copy"><strong>{activity.project}</strong><span class="activity-sub"><small>{activity.title}</small>{#if shortId}<small class="activity-id">{shortId}</small>{/if}</span><small class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
+                      <small>{elapsed(activity.since, now)}</small>
+                    </div>
                   </div>
                 {/each}
               </section>
@@ -705,7 +735,15 @@
   .activity-heading, .activity { display: flex; justify-content: space-between; gap: var(--space-2); }
   .activity-heading { padding-bottom: var(--space-2); }
   .activity-heading strong { margin-left: 0; text-align: left; }
-  .activity { border-top: 1px solid var(--border); padding: var(--space-2) 0; }
+  .activity-row { --ignore-width: calc(2 * var(--nav-button-size)); position: relative; overflow: hidden; border-top: 1px solid var(--border); touch-action: pan-y; }
+  .activity-row .activity { position: relative; background: var(--surface); transition: transform 0.2s; }
+  .activity-row.revealed .activity, .activity-row:focus-within .activity { transform: translateX(calc(-1 * var(--ignore-width))); }
+  .ignore-button { position: absolute; top: 0; right: 0; bottom: 0; width: var(--ignore-width); border: 0; border-radius: 0; background: var(--danger); color: var(--accent-text); opacity: 0; pointer-events: none; }
+  .activity-row.revealed .ignore-button, .activity-row:focus-within .ignore-button { opacity: 1; pointer-events: auto; }
+  @media (prefers-reduced-motion: reduce) { .activity-row .activity { transition: none; } }
+  .activity-sub { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .activity-id { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .activity { padding: var(--space-2) 0; }
   .activity-icon { width: var(--space-4); height: var(--space-4); flex: none; color: var(--muted); }
   .activity-icon.warning { color: var(--warn); }
   .activity-copy { flex: 1; min-width: 0; }

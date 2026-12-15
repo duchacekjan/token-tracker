@@ -863,3 +863,68 @@ test('landscape carousel fills height and swipes horizontally', async ({ browser
   await checkGeometry();
   await context.close();
 });
+
+const hashId = "abcdef" + "0".repeat(58);
+const idActivity = { id: hashId, source: "codex", project: "Proj", title: "Label", state: "running", since: new Date().toISOString() };
+
+test("activity row shows project, title and short id without copy button", async ({ page }) => {
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
+  await page.goto("/src/display/index.html");
+  const row = page.locator(".activity");
+  await expect(row.locator(".activity-copy strong")).toHaveText("Proj");
+  await expect(row.locator(".activity-sub small").first()).toHaveText("Label");
+  await expect(row.locator(".activity-id")).toHaveText("abcdef");
+  await expect(row.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /copy/i })).toHaveCount(0);
+});
+
+test("swipe left reveals Ignore, tap posts id and hides row", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  let body: any;
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
+  await page.route("**/activities/ignore", route => { body = route.request().postDataJSON(); return route.fulfill({ status: 204 }); });
+  await page.goto("/src/display/index.html");
+  const cdp = await context.newCDPSession(page);
+  const box = (await page.locator(".activity-row").boundingBox())!;
+  const y = box.y + box.height / 2;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + box.width - 20, y }] });
+  for (let i = 1; i <= 5; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: box.x + box.width - 20 - 20 * i, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
+  await page.getByRole("button", { name: "Ignore session Label" }).tap();
+  await expect(page.locator(".activity")).toHaveCount(0);
+  expect(body).toEqual({ id: hashId });
+  await context.close();
+});
+
+test("failed ignore restores the row", async ({ page }) => {
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
+  await page.route("**/activities/ignore", route => route.fulfill({ status: 500 }));
+  await page.goto("/src/display/index.html");
+  await page.getByRole("button", { name: "Ignore session Label" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".activity")).toHaveCount(1);
+});
+
+test("row swipe in landscape does not change cards", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows, updated: new Date().toISOString(), activities: [idActivity] } }));
+  await page.goto("/src/display/index.html");
+  const names = () => page.locator("article h2").allTextContents();
+  const before = await names();
+  const cdp = await context.newCDPSession(page);
+  const box = (await page.locator(".activity-row").first().boundingBox())!;
+  const y = box.y + box.height / 2;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + box.width - 10, y }] });
+  for (let i = 1; i <= 5; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: box.x + box.width - 10 - 12 * i, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
+  expect(await names()).toEqual(before);
+  await context.close();
+});
