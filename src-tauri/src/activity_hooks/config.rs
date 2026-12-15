@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::path::Path;
 
 pub(super) fn configure(
@@ -47,18 +47,15 @@ pub(super) fn configure(
             }
         }
     }
-    let count = |hooks: Option<&Map<String, Value>>| -> usize {
-        events
-            .keys()
-            .map(|event| {
-                hooks
-                    .and_then(|h| h.get(event))
-                    .and_then(Value::as_array)
-                    .map_or(0, |groups| groups.iter().filter(|v| *v == &group).count())
-            })
-            .sum()
-    };
-    let found = count(object.get("hooks").and_then(Value::as_object));
+    let found = object
+        .get("hooks")
+        .and_then(Value::as_object)
+        .map_or(0, |h| {
+            h.values()
+                .filter_map(Value::as_array)
+                .map(|groups| groups.iter().filter(|v| *v == &group).count())
+                .sum::<usize>()
+        });
     if action == "status" {
         return Ok(if found == 0 {
             "missing"
@@ -82,6 +79,9 @@ pub(super) fn configure(
         .or_insert_with(|| json!({}))
         .as_object_mut()
         .unwrap();
+    for groups in hooks.values_mut().filter_map(Value::as_array_mut) {
+        groups.retain(|v| v != &group);
+    }
     for event in events.keys() {
         if action == "install" {
             let groups = hooks
@@ -126,6 +126,16 @@ mod tests {
         configure(&mut v, "codex", path, "uninstall").unwrap();
         assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["command"], "other");
         assert_eq!(v["other"], true);
+    }
+    #[test]
+    fn removes_obsolete_owned_events() {
+        let mut v = json!({});
+        let p = Path::new("/tmp/hook");
+        configure(&mut v, "codex", p, "install").unwrap();
+        v["hooks"]["Obsolete"] = v["hooks"]["Stop"].clone();
+        assert_eq!(configure(&mut v, "codex", p, "status").unwrap(), "outdated");
+        configure(&mut v, "codex", p, "install").unwrap();
+        assert!(v["hooks"]["Obsolete"].as_array().unwrap().is_empty());
     }
     #[test]
     fn rejects_malformed_without_changes() {

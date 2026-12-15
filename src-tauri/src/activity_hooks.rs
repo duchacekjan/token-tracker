@@ -137,6 +137,9 @@ fn manage_at(
         }
     }
     if action == "install" || input.is_some() {
+        if read(path)? != input {
+            anyhow::bail!("Hook configuration changed during update. Retry.");
+        }
         write(path, &serde_json::to_vec_pretty(&root)?, false)?;
     }
     if action == "uninstall" && status == "missing" && owned {
@@ -159,10 +162,55 @@ fn manage_at(
     }
     Ok(status)
 }
+fn clear_activity(dir: &Path, source: &str) -> anyhow::Result<()> {
+    safe(dir)?;
+    let entries = match std::fs::read_dir(dir) {
+        Ok(v) => v,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(stem) = path.file_stem().and_then(|v| v.to_str()) else {
+            continue;
+        };
+        if path.extension().and_then(|v| v.to_str()) != Some("json")
+            || stem.len() != 64
+            || !stem.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            continue;
+        }
+        let Some(bytes) = read(&path)? else { continue };
+        if bytes.len() > 8192 {
+            continue;
+        }
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            continue;
+        };
+        if value["source"] != source {
+            continue;
+        }
+        let metadata = dir.join(format!(".{stem}.state"));
+        safe(&metadata)?;
+        std::fs::remove_file(&path)?;
+        match std::fs::remove_file(metadata) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
 fn manage(source: &str, action: &str) -> anyhow::Result<&'static str> {
     let (path, helper, marker) = paths(source)?;
     let (other, _, _) = paths(if source == "codex" { "claude" } else { "codex" })?;
-    manage_at(source, action, &path, &other, &helper, &marker)
+    let status = manage_at(source, action, &path, &other, &helper, &marker)?;
+    if action == "uninstall" && status == "missing" {
+        if let Some(home) = dirs::home_dir() {
+            clear_activity(&home.join(".token-tracker/activity"), source)?;
+        }
+    }
+    Ok(status)
 }
 #[tauri::command]
 pub(crate) fn activity_hooks(action: String, source: String) -> HookResult {
