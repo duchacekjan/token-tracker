@@ -66,6 +66,14 @@ fn read(path: &Path) -> anyhow::Result<Option<Vec<u8>>> {
     }
 }
 fn write(path: &Path, bytes: &[u8], executable: bool) -> anyhow::Result<()> {
+    write_checked(path, bytes, executable, None)
+}
+fn write_checked(
+    path: &Path,
+    bytes: &[u8],
+    executable: bool,
+    expected: Option<&Option<Vec<u8>>>,
+) -> anyhow::Result<()> {
     use std::io::Write;
     safe(path)?;
     let parent = path
@@ -87,6 +95,11 @@ fn write(path: &Path, bytes: &[u8], executable: bool) -> anyhow::Result<()> {
     }
     #[cfg(not(unix))]
     let _ = executable;
+    if let Some(expected) = expected {
+        if &read(path)? != expected {
+            anyhow::bail!("Hook configuration changed during update. Retry.");
+        }
+    }
     tmp.persist(path)?;
     Ok(())
 }
@@ -137,10 +150,12 @@ fn manage_at(
         }
     }
     if action == "install" || input.is_some() {
-        if read(path)? != input {
-            anyhow::bail!("Hook configuration changed during update. Retry.");
-        }
-        write(path, &serde_json::to_vec_pretty(&root)?, false)?;
+        write_checked(
+            path,
+            &serde_json::to_vec_pretty(&root)?,
+            false,
+            Some(&input),
+        )?;
     }
     if action == "uninstall" && status == "missing" && owned {
         let other_source = if source == "codex" { "claude" } else { "codex" };
@@ -242,6 +257,33 @@ pub(crate) fn refresh_owned() {
 #[cfg(test)]
 mod storage_tests {
     use super::*;
+    #[test]
+    fn config_conflicts_are_preserved() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let path = root.join("config.json");
+        std::fs::write(&path, b"original").unwrap();
+        let expected = read(&path).unwrap();
+        std::fs::write(&path, b"external change").unwrap();
+        assert!(write_checked(&path, b"ours", false, Some(&expected)).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"external change");
+    }
+    #[test]
+    fn cleanup_preserves_other_sources_and_files() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let c = "a".repeat(64);
+        let x = "b".repeat(64);
+        std::fs::write(root.join(format!("{c}.json")), br#"{"source":"codex"}"#).unwrap();
+        std::fs::write(root.join(format!(".{c}.state")), b"metadata").unwrap();
+        std::fs::write(root.join(format!("{x}.json")), br#"{"source":"claude"}"#).unwrap();
+        std::fs::write(root.join("notes.json"), br#"{"source":"codex"}"#).unwrap();
+        clear_activity(&root, "codex").unwrap();
+        assert!(!root.join(format!("{c}.json")).exists());
+        assert!(!root.join(format!(".{c}.state")).exists());
+        assert!(root.join(format!("{x}.json")).exists());
+        assert!(root.join("notes.json").exists());
+    }
     #[test]
     fn installs_preserves_and_removes_shared_helper() {
         let d = tempfile::tempdir().unwrap();
