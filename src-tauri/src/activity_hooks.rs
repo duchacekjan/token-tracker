@@ -314,6 +314,58 @@ mod storage_tests {
         manage_at("claude", "uninstall", &claude, &codex, &helper, &marker).unwrap();
         assert!(!helper.exists());
     }
+    #[cfg(unix)]
+    #[test]
+    fn installed_helper_runs_and_updates_owned_binary() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let codex = root.join("codex/hooks.json");
+        let claude = root.join("claude/settings.json");
+        let helper = root.join("bin/hook");
+        let marker = root.join("bin/hash");
+        manage_at("codex", "install", &codex, &claude, &helper, &marker).unwrap();
+        manage_at("claude", "install", &claude, &codex, &helper, &marker).unwrap();
+        std::fs::write(&helper, b"old owned helper").unwrap();
+        std::fs::write(&marker, hash(b"old owned helper")).unwrap();
+        assert_eq!(
+            manage_at("claude", "status", &claude, &codex, &helper, &marker).unwrap(),
+            "outdated"
+        );
+        manage_at("claude", "install", &claude, &codex, &helper, &marker).unwrap();
+        assert_eq!(std::fs::read(&helper).unwrap(), HELPER);
+        let config: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&claude).unwrap()).unwrap();
+        let run = |event: &str| {
+            let command = config["hooks"][event][0]["hooks"][0]["command"]
+                .as_str()
+                .unwrap();
+            let mut child = Command::new("/bin/sh")
+                .args(["-c", command])
+                .env("HOME", &root)
+                .env("TOKEN_TRACKER_ACTIVITY_PID", std::process::id().to_string())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            write!(child.stdin.take().unwrap(), "{}", serde_json::json!({"session_id":"secret", "cwd":"/tmp/demo", "hook_event_name":event, "prompt":"private"})).unwrap();
+            assert!(child.wait_with_output().unwrap().status.success());
+        };
+        run("UserPromptSubmit");
+        let activity = root.join(".token-tracker/activity");
+        let record = std::fs::read_dir(&activity)
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .unwrap();
+        let data = std::fs::read_to_string(record.path()).unwrap();
+        assert!(data.contains("\"running\""));
+        assert!(!data.contains("private"));
+        assert!(!data.contains("secret"));
+        run("Stop");
+        assert!(!record.path().exists());
+    }
     #[test]
     fn rejects_unowned_helper_and_recovers_marker() {
         let d = tempfile::tempdir().unwrap();
