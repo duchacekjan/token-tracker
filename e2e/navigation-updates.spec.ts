@@ -504,7 +504,13 @@ test("activity hooks can be managed while sharing is disabled", async ({ page })
   const codex = page.locator(".preference").filter({ hasText: "Codex ·" });
   const claude = page.locator(".preference").filter({ hasText: "Claude Code ·" });
   await expect(codex).toContainText("Not installed");
-  await expect(claude).toContainText("Update available");
+  await expect(claude).toContainText("Reinstall needed");
+  const sidebarDot = page.locator("button.nav-button .attention-dot");
+  const navDot = page.getByRole("link", { name: /Active session tracking/ }).locator(".attention-dot");
+  await expect(sidebarDot).toBeVisible();
+  await expect(navDot).toBeVisible();
+  await expect(page.getByRole("button", { name: "Settings, activity hooks need reinstalling" })).toBeVisible();
+  await expect(sidebarDot).toHaveCSS("background-color", await page.evaluate(() => { const p = document.createElement("span"); p.style.color = "var(--info)"; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; }));
   await page.getByRole("link", { name: "Active session tracking" }).click();
   await expect(page).toHaveURL(/#settings-activity$/);
   await expect(page.locator("#settings-activity")).toBeInViewport();
@@ -545,8 +551,10 @@ test("activity hooks can be managed while sharing is disabled", async ({ page })
   await codex.getByRole("button", { name: "Retry" }).click();
   await codex.getByRole("button", { name: "Install" }).click();
   await expect(codex).toContainText("Installed");
-  await claude.getByRole("button", { name: "Update" }).click();
+  await claude.getByRole("button", { name: "Reinstall" }).click();
   await expect(claude).toContainText("Installed");
+  await expect(sidebarDot).toHaveCount(0);
+  await expect(navDot).toHaveCount(0);
   await codex.getByRole("button", { name: "Uninstall" }).click();
   await expect(codex).toContainText("Not installed");
   await expect(claude).toContainText("Installed");

@@ -150,6 +150,7 @@ button:focus-visible {
   margin-top: auto;
 }
 button.nav-button {
+  position: relative;
   display: grid;
   place-items: center;
   width: 36px;
@@ -162,6 +163,16 @@ button.nav-button {
 button.nav-button.active {
   background: var(--surface-2);
   color: var(--text);
+}
+.attention-dot {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: 50%;
+  background: var(--info);
+  pointer-events: none;
 }
 .nav-button svg {
   width: 20px;

@@ -2,6 +2,7 @@
   import CopyButton from "./CopyButton.svelte";
   import { onMount, tick } from "svelte";
   import { invoke, isTauri } from "@tauri-apps/api/core";
+  import { checkHooks, hookState, manageHook, type HookSource } from "../hooksStatus.svelte";
 
   type Status = {
     interfaces?: { interface: string; ip: string; gateway: string; id: string }[];
@@ -30,22 +31,6 @@
   let editingDevice = $state("");
   let deviceName = $state("");
   let nameInput = $state<HTMLInputElement>();
-  type HookSource = "codex" | "claude";
-  type HookResult = { status: "installed" | "missing" | "outdated" | "error"; message?: string };
-  let hooks = $state<Partial<Record<HookSource, HookResult>>>({});
-  let hookBusy = $state<Partial<Record<HookSource, boolean>>>({});
-  async function manageHook(source: HookSource, action: "status" | "install" | "uninstall") {
-    if (hookBusy[source]) return;
-    hookBusy[source] = true;
-    try {
-      hooks[source] = await invoke<HookResult>("activity_hooks", { action, source });
-    } catch (e) {
-      hooks[source] = { status: "error", message: String(e) };
-    } finally {
-      hookBusy[source] = false;
-    }
-  }
-
   let ignored = $state(0);
   let ignoredBusy = $state(false);
   async function ignoredSessions(restore: boolean) {
@@ -99,8 +84,7 @@
   onMount(() => {
     if (!isTauri()) return;
     run("status");
-    manageHook("codex", "status");
-    manageHook("claude", "status");
+    checkHooks();
     ignoredSessions(false);
     const timer = setInterval(() => { run("status"); ignoredSessions(false); }, 1000);
     return () => clearInterval(timer);
@@ -217,22 +201,22 @@
   <p>Paired displays can see project names and session status when tracking is installed.</p>
   <div class="preference">
     <span>Check hook configuration and helper</span>
-    <button disabled={hookBusy.codex || hookBusy.claude} onclick={() => { manageHook("codex", "status"); manageHook("claude", "status"); }}>Check hooks</button>
+    <button disabled={hookState.busy.codex || hookState.busy.claude} onclick={checkHooks}>Check hooks</button>
   </div>
   {#each ["codex", "claude"] as sourceValue}
     {@const source = sourceValue as HookSource}
     {@const label = source === "codex" ? "Codex" : "Claude Code"}
-    {@const hook = hooks[source]}
+    {@const hook = hookState.hooks[source]}
     <div class="preference">
-      <span>{label} · {hookBusy[source] ? "Working…" : hook?.status === "installed" ? "Installed" : hook?.status === "outdated" ? "Update available" : hook?.status === "error" ? "Unavailable" : hook ? "Not installed" : "Loading…"}</span>
+      <span>{label} · {hookState.busy[source] ? "Working…" : hook?.status === "installed" ? "Installed" : hook?.status === "outdated" ? "Reinstall needed" : hook?.status === "error" ? "Unavailable" : hook ? "Not installed" : "Loading…"}</span>
       <div class="inline">
         {#if hook?.status === "installed" || hook?.status === "outdated"}
-          <button disabled={hookBusy[source]} onclick={() => manageHook(source, "uninstall")}>Uninstall</button>
+          <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "uninstall")}>Uninstall</button>
         {/if}
         {#if hook?.status === "missing" || hook?.status === "outdated"}
-          <button disabled={hookBusy[source]} onclick={() => manageHook(source, "install")}>{hook.status === "outdated" ? "Update" : "Install"}</button>
+          <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "install")}>{hook.status === "outdated" ? "Reinstall" : "Install"}</button>
         {:else if hook?.status === "error"}
-          <button disabled={hookBusy[source]} onclick={() => manageHook(source, "status")}>Retry</button>
+          <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "status")}>Retry</button>
         {/if}
       </div>
     </div>
