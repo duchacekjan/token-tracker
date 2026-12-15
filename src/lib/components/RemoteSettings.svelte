@@ -197,9 +197,13 @@
   {#if error && !pairing}<p role="alert">{error}</p>{/if}
 </div>
 
-<h3>Active session tracking</h3>
+<h3 id="settings-activity">Active session tracking</h3>
 <div class="section preferences">
   <p>Paired displays can see project names and session status when tracking is installed.</p>
+  <div class="preference">
+    <span>Check hook configuration and helper</span>
+    <button disabled={hookBusy.codex || hookBusy.claude} onclick={() => { manageHook("codex", "status"); manageHook("claude", "status"); }}>Check hooks</button>
+  </div>
   {#each ["codex", "claude"] as sourceValue}
     {@const source = sourceValue as HookSource}
     {@const label = source === "codex" ? "Codex" : "Claude Code"}
@@ -219,7 +223,8 @@
     </div>
     {#if hook?.message}<p role={hook.status === "error" ? "alert" : "status"}>{hook.message}</p>{/if}
   {/each}
-  <p>In Codex, open /hooks to review and trust newly installed hooks.</p>
+  <p>Installed checks the configuration and helper. It does not check hook trust or live execution.</p>
+  <p>In Codex, open /hooks to review and trust newly installed hooks. Start a new turn and check the paired display to verify live activity.</p>
 </div>
 
 <dialog class="app-dialog" bind:this={dialog} aria-labelledby="pair-title"
