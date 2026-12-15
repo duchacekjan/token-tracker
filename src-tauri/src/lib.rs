@@ -1,3 +1,4 @@
+mod activity_hooks;
 pub mod aggregate;
 pub mod claude_install;
 pub mod commands;
@@ -269,6 +270,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(quota::Refresh::default());
             app.manage(quota::AntigravityQuotaState::default());
+            activity_hooks::refresh_owned();
             remote::initialize(app.handle());
             app.manage(NavigationRequested(AtomicU8::new(0)));
             let settings = discovery::load_settings(&app.path().app_config_dir()?);
@@ -389,6 +391,7 @@ pub fn run() {
             commands::get_version_label,
             quota::get_quota_windows,
             remote::remote_display,
+            activity_hooks::activity_hooks,
             quota::refresh_antigravity_quota,
             quota::refresh_quota_auth,
             claude_install::get_claude_install,
