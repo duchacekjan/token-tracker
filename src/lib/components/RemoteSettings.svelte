@@ -37,7 +37,7 @@
     if (ignoredBusy) return;
     ignoredBusy = true;
     try {
-      ignored = await invoke<number>("ignored_activities", { restore });
+      ignored = Number(await invoke<number>("ignored_activities", { restore })) || 0;
     } catch (e) {
       error = String(e);
     } finally {
