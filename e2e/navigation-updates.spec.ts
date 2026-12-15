@@ -476,6 +476,52 @@ test("Settings selects, text fields and date controls share one height", async (
   await expect(settings.getByRole("switch", { name: "Enable sharing" })).toHaveCSS("height", "20px");
 });
 
+test("activity hooks can be managed while sharing is disabled", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const w = window as any;
+    const bridge = w.__TAURI_INTERNALS__;
+    const original = bridge.invoke;
+    const states: Record<string, string> = { codex: "missing", claude: "outdated" };
+    w.__hookCalls = [];
+    let failed = false;
+    bridge.invoke = async (command: string, args: any) => {
+      if (command === "remote_display") return { enabled: false, trusted: [], https: false, devices: {}, interfaces: [] };
+      if (command !== "activity_hooks") return original(command, args);
+      w.__hookCalls.push({ ...args });
+      if (args.source === "codex" && args.action === "install" && !failed) {
+        failed = true;
+        throw new Error("Install failed");
+      }
+      if (args.action === "install") states[args.source] = "installed";
+      if (args.action === "uninstall") states[args.source] = "missing";
+      return { status: states[args.source] };
+    };
+  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("switch", { name: "Enable sharing" })).not.toBeChecked();
+  const codex = page.locator(".preference").filter({ hasText: "Codex ·" });
+  const claude = page.locator(".preference").filter({ hasText: "Claude Code ·" });
+  await expect(codex).toContainText("Not installed");
+  await expect(claude).toContainText("Update available");
+  await codex.getByRole("button", { name: "Install" }).click();
+  await expect(page.getByRole("alert")).toContainText("Install failed");
+  await codex.getByRole("button", { name: "Retry" }).click();
+  await codex.getByRole("button", { name: "Install" }).click();
+  await expect(codex).toContainText("Installed");
+  await claude.getByRole("button", { name: "Update" }).click();
+  await expect(claude).toContainText("Installed");
+  await codex.getByRole("button", { name: "Uninstall" }).click();
+  await expect(codex).toContainText("Not installed");
+  await expect(claude).toContainText("Installed");
+  expect(await page.evaluate(() => (window as any).__hookCalls)).toEqual(expect.arrayContaining([
+    { source: "codex", action: "install" },
+    { source: "claude", action: "install" },
+    { source: "codex", action: "uninstall" },
+  ]));
+});
+
 test("paired displays can be renamed and revoked", async ({ page }) => {
   await mockUpdater(page);
   await page.goto("/");
