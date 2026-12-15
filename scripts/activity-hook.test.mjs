@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// Build first with cargo build --manifest-path src-tauri/activity-hook/Cargo.toml.
+const hookBinary = join("src-tauri", "activity-hook", "target", "debug", process.platform === "win32" ? "token-tracker-hook.exe" : "token-tracker-hook");
 import { spawnSync } from "node:child_process";
 
 test("hook records only approved fields and clears on stop", async () => {
   const home = await mkdtemp(join(tmpdir(), "activity-hook-"));
-  const run = (event, extra = {}) => spawnSync(process.execPath, ["scripts/activity-hook.mjs", "claude"], {
+  const run = (event, extra = {}) => spawnSync(hookBinary, ["claude"], {
     input: JSON.stringify({ session_id: "secret-id", cwd: "/private/example", hook_event_name: event, prompt: "private prompt", ...extra }),
     env: { ...process.env, HOME: home, USERPROFILE: home, TOKEN_TRACKER_ACTIVITY_PID: String(process.pid) },
     encoding: "utf8",
@@ -55,7 +58,7 @@ test("hook records only approved fields and clears on stop", async () => {
 
 test("Codex paired subagents and blocking input remain ordered", async () => {
   const home = await mkdtemp(join(tmpdir(), "activity-codex-"));
-  const run = (event, extra = {}) => spawnSync(process.execPath, ["scripts/activity-hook.mjs", "codex"], {
+  const run = (event, extra = {}) => spawnSync(hookBinary, ["codex"], {
     input: JSON.stringify({ session_id: "codex-id", cwd: "/tmp/example", hook_event_name: event, ...extra }),
     env: { ...process.env, HOME: home, USERPROFILE: home, TOKEN_TRACKER_ACTIVITY_PID: String(process.pid) },
     encoding: "utf8",
