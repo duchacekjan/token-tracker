@@ -548,9 +548,9 @@
             {/if}
             {@render usage(row)}
             </div>
-            {#if activities.length}
+            {#if showActivities && !stale}
               <section class="activities" aria-label="Active sessions">
-                <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length}</span></div>
+                <div class="activity-heading"><strong>{activities.length > 1 ? "Active sessions" : "Active session"}</strong><span>{activities.length || "None"}</span></div>
                 {#each activities as activity}
                   <div class="activity">
                     <svg class="activity-icon" class:warning={activity.state === "input"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={activity.state === "input" ? "M12 7v6m0 3v1" : activity.state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
@@ -599,10 +599,10 @@
   <label class="awake">Autoscroll interval <select aria-label="Autoscroll interval" bind:value={interval} onchange={interact}>{#each [5, 10, 15, 20, 25, 30] as seconds}<option value={seconds}>{seconds}s</option>{/each}</select></label>
   <div class="prefs">
     <div>
-      <h3>Usage period</h3>
-      {#each ["Today", "Week", "Month", "Billing"] as option}
-        <label><input type="radio" bind:group={period} value={option} /> {option}</label>
-      {/each}
+      <label for="usage-period">Usage period</label>
+      <select id="usage-period" bind:value={period}>
+        {#each ["Today", "Week", "Month", "Billing"] as option}<option value={option}>{option}</option>{/each}
+      </select>
     </div>
     <div>
       <h3>Harness order</h3>
@@ -669,6 +669,12 @@
 </dialog>
 
 <style>
+  dialog select { height: var(--control-height); }
+  dialog .switch { appearance: none; flex: none; width: var(--nav-button-size); height: calc(var(--space-4) + var(--space-1)); margin: 0; border: 1px solid var(--muted); border-radius: var(--nav-button-size); background: var(--muted); cursor: pointer; }
+  dialog .switch::before { content: ""; display: block; width: calc(var(--space-4) - var(--space-1) / 2); height: calc(var(--space-4) - var(--space-1) / 2); margin: calc(var(--space-1) / 2); border-radius: 50%; background: var(--surface); }
+  dialog .switch:checked { background: var(--accent); border-color: var(--accent); }
+  dialog .switch:checked::before { transform: translateX(var(--space-4)); }
+  @media (forced-colors: active) { dialog .switch { appearance: auto; } dialog .switch::before { display: none; } }
   .ring-row { display: flex; align-items: center; gap: var(--space-3); }
   .ring-row svg { width: calc(2 * var(--nav-button-size)); flex: none; fill: none; stroke-width: 4; stroke-linecap: round; }
   .ring-track { stroke: var(--border); }
