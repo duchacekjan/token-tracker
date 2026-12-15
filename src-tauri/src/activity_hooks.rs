@@ -90,19 +90,28 @@ fn write(path: &Path, bytes: &[u8], executable: bool) -> anyhow::Result<()> {
     tmp.persist(path)?;
     Ok(())
 }
-fn manage(source: &str, action: &str) -> anyhow::Result<&'static str> {
-    let (path, helper, marker) = paths(source)?;
-    let mut root = match read(&path)? {
-        Some(bytes) => serde_json::from_slice(&bytes)?,
+fn manage_at(
+    source: &str,
+    action: &str,
+    path: &Path,
+    other: &Path,
+    helper: &Path,
+    marker: &Path,
+) -> anyhow::Result<&'static str> {
+    let input = read(path)?;
+    let mut root = match &input {
+        Some(bytes) => serde_json::from_slice(bytes)?,
         None => serde_json::json!({}),
     };
-    let old = read(&helper)?;
-    let marker_data = read(&marker)?;
-    let owned = old
-        .as_ref()
-        .zip(marker_data.as_ref())
-        .is_some_and(|(b, m)| hash(b).as_bytes() == m.as_slice());
-    let current = config::configure(&mut root, source, &helper, "status")?;
+    let old = read(helper)?;
+    let marker_data = read(marker)?;
+    let owned = old.as_ref().is_some_and(|b| {
+        b.as_slice() == HELPER
+            || marker_data
+                .as_ref()
+                .is_some_and(|m| hash(b).as_bytes() == m.as_slice())
+    });
+    let current = config::configure(&mut root, source, helper, "status")?;
     if action == "status" {
         return Ok(
             if current == "installed" && (!owned || old.as_deref() != Some(HELPER)) {
@@ -118,14 +127,42 @@ fn manage(source: &str, action: &str) -> anyhow::Result<&'static str> {
     if action == "install" && old.is_some() && !owned {
         anyhow::bail!("Existing helper is not managed by Token Tracker");
     }
-    let status = config::configure(&mut root, source, &helper, action)?;
+    let status = config::configure(&mut root, source, helper, action)?;
     if action == "install" {
-        write(&helper, HELPER, true)?;
-        write(&marker, hash(HELPER).as_bytes(), false)?;
+        if old.as_deref() != Some(HELPER) {
+            write(helper, HELPER, true)?;
+        }
+        if marker_data.as_deref() != Some(hash(HELPER).as_bytes()) {
+            write(marker, hash(HELPER).as_bytes(), false)?;
+        }
     }
-    write(&path, &serde_json::to_vec_pretty(&root)?, false)?;
-    // Keep the shared helper after uninstall: another harness may still use it.
+    if action == "install" || input.is_some() {
+        write(path, &serde_json::to_vec_pretty(&root)?, false)?;
+    }
+    if action == "uninstall" && status == "missing" && owned {
+        let other_source = if source == "codex" { "claude" } else { "codex" };
+        let other_clear = (|| -> anyhow::Result<bool> {
+            let mut value = match read(other)? {
+                Some(bytes) => serde_json::from_slice(&bytes)?,
+                None => serde_json::json!({}),
+            };
+            Ok(config::configure(&mut value, other_source, helper, "status")? == "missing")
+        })()
+        .unwrap_or(false);
+        if other_clear {
+            safe(helper)?;
+            std::fs::remove_file(helper)?;
+            if read(marker)?.is_some() {
+                std::fs::remove_file(marker)?;
+            }
+        }
+    }
     Ok(status)
+}
+fn manage(source: &str, action: &str) -> anyhow::Result<&'static str> {
+    let (path, helper, marker) = paths(source)?;
+    let (other, _, _) = paths(if source == "codex" { "claude" } else { "codex" })?;
+    manage_at(source, action, &path, &other, &helper, &marker)
 }
 #[tauri::command]
 pub(crate) fn activity_hooks(action: String, source: String) -> HookResult {
@@ -151,5 +188,63 @@ pub(crate) fn refresh_owned() {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+    #[test]
+    fn installs_preserves_and_removes_shared_helper() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let codex = root.join("codex/hooks.json");
+        let claude = root.join("claude/settings.json");
+        let helper = root.join("bin/hook");
+        let marker = root.join("bin/hash");
+        assert_eq!(
+            manage_at("codex", "uninstall", &codex, &claude, &helper, &marker).unwrap(),
+            "missing"
+        );
+        assert!(!codex.exists());
+        assert_eq!(
+            manage_at("codex", "install", &codex, &claude, &helper, &marker).unwrap(),
+            "installed"
+        );
+        assert_eq!(
+            manage_at("claude", "install", &claude, &codex, &helper, &marker).unwrap(),
+            "installed"
+        );
+        manage_at("codex", "uninstall", &codex, &claude, &helper, &marker).unwrap();
+        assert!(helper.exists());
+        std::fs::write(&codex, b"invalid").unwrap();
+        manage_at("claude", "uninstall", &claude, &codex, &helper, &marker).unwrap();
+        assert!(helper.exists());
+        std::fs::write(&codex, b"{}").unwrap();
+        manage_at("claude", "uninstall", &claude, &codex, &helper, &marker).unwrap();
+        assert!(!helper.exists());
+    }
+    #[test]
+    fn rejects_unowned_helper_and_recovers_marker() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let path = root.join("hooks.json");
+        let other = root.join("other.json");
+        let helper = root.join("helper");
+        let marker = root.join("marker");
+        std::fs::write(&helper, b"unowned").unwrap();
+        assert!(manage_at("codex", "install", &path, &other, &helper, &marker).is_err());
+        std::fs::write(&helper, HELPER).unwrap();
+        manage_at("codex", "install", &path, &other, &helper, &marker).unwrap();
+        assert_eq!(std::fs::read(&marker).unwrap(), hash(HELPER).as_bytes());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&root, &link).unwrap();
+        assert!(read(&link.join("file")).is_err());
     }
 }
