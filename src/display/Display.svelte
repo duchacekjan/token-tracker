@@ -15,7 +15,9 @@
     status: string;
     usage: Record<string, { tokens: number | null; cost: number | null; coverage: string }>;
   };
+  type Activity = { source: Source; project: string; title: string; state: "input" | "running" | "background"; since: string };
   type Snapshot = {
+    activities?: Activity[];
     version: number;
     rows: Row[];
     updated: string;
@@ -90,7 +92,8 @@
   const media = matchMedia("(prefers-color-scheme: dark)");
   let dark = $state(media.matches);
   let theme = $state(localStorage.theme || "System");
-  let layout = $state(["Table", "Rings"].includes(localStorage.layout) ? localStorage.layout : "Card");
+  let layout = $state(localStorage.layout === "Rings" ? "Rings" : "Card");
+  let showActivities = $state(localStorage.showActivities !== "false");
   let period = $state(localStorage.period || "Today");
   let order = $state<Source[]>(JSON.parse(localStorage.order || "[]"));
   let rows = $derived([...(data?.rows ?? [])].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
@@ -111,6 +114,7 @@
     Object.assign(localStorage, {
       theme,
       layout,
+      showActivities: String(showActivities),
       period,
       order: JSON.stringify(order),
       awake: String(awake),
@@ -173,7 +177,7 @@
     stop();
     const id = generation;
     try {
-      const response = await fetch("/snapshot", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      const response = await fetch("/snapshot" + (showActivities ? "?activities=1" : ""), { cache: "no-store", signal: AbortSignal.timeout(5000) });
       if (id !== generation) return;
       if (response.status === 401) {
         data = undefined;
@@ -198,7 +202,7 @@
       if (id !== generation) return;
       receive(value);
       if (id !== generation) return;
-      stream = new EventSource("/events");
+      stream = new EventSource("/events" + (showActivities ? "?activities=1" : ""));
       stream.onmessage = (e) => {
         if (id === generation) receive(JSON.parse(e.data));
       };
@@ -463,66 +467,46 @@
     </form>
   {:else if data}
     {#if !rows.length}<p>No visible harnesses</p>
-    {:else if layout === "Table"}
-      <div class="scroll">
-        <table>
-          <thead><tr><th>Harness</th><th>Session</th><th>Weekly</th></tr></thead>
-          <tbody>
-            {#each rows as row}
-              {@const windows = displayedWindows(row)}
-              <tr class:disabled={disabledDisplay} style:--harness={"var(--" + row.id + ")"}>
-                <td>{@render name(row)}{@render usage(row)}</td>
-                {#each ["Session", "Weekly"] as label}
-                  <td>
-                    <span class="column-label" aria-hidden="true">{label}</span>
-                    {#each windows.filter((w) => w.label === label) as w}{@render meter(w)}{:else}—{/each}
-                  </td>
-                {/each}
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
     {:else}
-      <div class="cards" class:rings={layout === "Rings"} class:single={rows.length === 1}>
+      <div class="cards" class:single={rows.length === 1}>
         {#each rows as row}
           {@const windows = displayedWindows(row)}
+          {@const activities = showActivities && !stale ? (data.activities ?? []).filter(a => a.source === row.id).sort((a, b) => Number(b.state === "input") - Number(a.state === "input")) : []}
           <article class:disabled={disabledDisplay} style:--harness={"var(--" + row.id + ")"}>
             {@render name(row)}
             {#if layout === "Rings"}
-              {#each Array.from( { length: Math.ceil(windows.length / 2) }, (_, i) => windows.slice(i * 2, i * 2 + 2) ) as pair}
-                <div class="ring">
-                  <svg viewBox="0 0 100 100" aria-hidden="true">
-                    {#each pair as w, i}
-                      {@const length = pair.length === 1 ? 100 : 48}
-                      <g transform={i ? "rotate(93 50 50)" : "rotate(-87 50 50)"}>
-                        <circle
-                          cx="50"
-                          cy="50"
-                          r="44"
-                          pathLength="100"
-                          stroke="var(--border)"
-                          stroke-dasharray={length + " 100"}
-                        />
-                        <circle
-                          cx="50"
-                          cy="50"
-                          r="44"
-                          pathLength="100"
-                          stroke={disabledDisplay ? "var(--muted)" : quotaColor(w.usedPercent, data.thresholds)}
-                          stroke-dasharray={(length * quotaAmount(w)) / 100 + " 100"}
-                        />
-                      </g>
-                    {/each}
+              {#each Array.from({ length: Math.ceil(windows.length / 2) }, (_, i) => windows.slice(i * 2, i * 2 + 2)) as pair}
+                <div class="ring-row">
+                  <svg viewBox="0 0 44 44" aria-hidden="true">
+                    {#if pair.length === 1}
+                      <circle class="ring-track" cx="22" cy="22" r="17" />
+                      <circle class="ring-fill" stroke={disabledDisplay ? "var(--muted)" : quotaColor(pair[0].usedPercent, data.thresholds)} cx="22" cy="22" r="17" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray={quotaAmount(pair[0]) + " 100"} />
+                    {:else}
+                      {#each pair as w, i}
+                        {@const path = i === 0 ? "M 6.1 16 A 17 17 0 0 1 37.9 16" : "M 37.9 28 A 17 17 0 0 1 6.1 28"}
+                        <path class="ring-track" d={path} pathLength="100" />
+                        <path class="ring-fill" d={path} pathLength="100" stroke={disabledDisplay ? "var(--muted)" : quotaColor(w.usedPercent, data.thresholds)} stroke-dasharray={quotaAmount(w) + " 100"} />
+                      {/each}
+                    {/if}
                   </svg>
-                  <span><HarnessIcon source={row.id} /></span>
+                  <div class="ring-details">{#each pair as w}{@render meter(w)}{/each}</div>
                 </div>
-                {#each pair as w}{@render meter(w)}{/each}
               {/each}
             {:else}
               {#each windows as w}{@render meter(w)}{/each}
             {/if}
             {@render usage(row)}
+            {#if activities.length}
+              <section class="activities" aria-label="Active sessions">
+                <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length}</span></div>
+                {#each activities as activity}
+                  <div class="activity">
+                    <div><strong>{activity.title}</strong><small>{activity.project}</small><small class:warning={activity.state === "input"}>{activity.state === "input" ? "Needs input" : activity.state === "background" ? "Background task" : "Running"}</small></div>
+                    <small>{Math.max(0, Math.floor((now - Date.parse(activity.since)) / 60000))} min</small>
+                  </div>
+                {/each}
+              </section>
+            {/if}
           </article>
         {/each}
       </div>
@@ -546,10 +530,11 @@
     <button aria-label="Close" onclick={() => dialog.close()}>×</button>
   </header>
   <div class="segments">
-    {#each ["Card", "Table", "Rings"] as option}
-      <button aria-pressed={layout === option} onclick={() => (layout = option)}>{option}</button>
+    {#each ["Card", "Rings"] as option}
+      <button aria-pressed={layout === option} onclick={() => (layout = option)}>{option === "Card" ? "Progress bar" : "Ring"}</button>
     {/each}
   </div>
+  <label class="awake">Show active sessions <input class="switch" type="checkbox" role="switch" bind:checked={showActivities} onchange={() => { if (!pairing) connect(); }} /></label>
   <div class="prefs">
     <div>
       <h3>Usage period</h3>
@@ -622,6 +607,14 @@
 </dialog>
 
 <style>
+  .ring-row { display: flex; align-items: center; gap: var(--space-3); }
+  .ring-row svg { width: calc(2 * var(--nav-button-size)); flex: none; fill: none; stroke-width: 4; stroke-linecap: round; }
+  .ring-track { stroke: var(--border); }
+  .ring-details { flex: 1; min-width: 0; }
+  .activities { border-top: 1px solid var(--border); padding-top: var(--space-2); }
+  .activity-heading, .activity { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .activity { border-top: 1px solid var(--border); padding: var(--space-2) 0; }
+  .activity strong, .activity small { display: block; text-align: left; overflow-wrap: anywhere; }
   .display,
   dialog {
     font: clamp(16px, 1.85vw, 30px)/1.35 system-ui;
