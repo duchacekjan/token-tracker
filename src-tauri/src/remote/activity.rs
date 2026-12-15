@@ -1,5 +1,6 @@
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::Path;
 
@@ -110,24 +111,44 @@ fn parse(bytes: &[u8], stem: &str) -> Option<Activity> {
     })
 }
 
-fn collect_from(dir: &Path) -> Vec<Activity> {
+/// Valid activities plus the file stems present in the directory.
+/// The stems are `None` when the directory could not be fully read, so callers must not prune.
+pub(super) type Scan = (Vec<Activity>, Option<BTreeSet<String>>);
+
+fn collect_from(dir: &Path) -> Scan {
     let Ok(meta) = std::fs::symlink_metadata(dir) else {
-        return vec![];
+        return (vec![], None);
     };
     if !meta.file_type().is_dir() || meta.file_type().is_symlink() {
-        return vec![];
+        return (vec![], None);
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return vec![];
+        return (vec![], None);
     };
-    entries
-        .flatten()
+    let mut complete = true;
+    let mut stems = BTreeSet::new();
+    let mut paths = Vec::new();
+    for entry in entries {
+        let Ok(entry) = entry else {
+            complete = false;
+            continue;
+        };
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+            stems.insert(stem.to_owned());
+        }
+        paths.push(path);
+    }
+    if paths.len() > 1024 {
+        complete = false;
+    }
+    let activities = paths
+        .into_iter()
         .take(1024)
-        .filter_map(|entry| {
-            let path = entry.path();
-            if path.extension()?.to_str()? != "json" {
-                return None;
-            }
+        .filter_map(|path| {
             let meta = std::fs::symlink_metadata(&path).ok()?;
             if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > 8192 {
                 return None;
@@ -151,10 +172,11 @@ fn collect_from(dir: &Path) -> Vec<Activity> {
             }
             parse(&buf, path.file_stem()?.to_str()?)
         })
-        .collect()
+        .collect();
+    (activities, complete.then_some(stems))
 }
 
-pub(super) fn collect() -> Vec<Activity> {
+pub(super) fn collect() -> Scan {
     dirs::home_dir()
         .map(|home| collect_from(&home.join(".token-tracker").join("activity")))
         .unwrap_or_default()
@@ -192,5 +214,20 @@ mod tests {
         old.as_object_mut().unwrap().remove("id");
         assert_eq!(parse(&old, &id).unwrap().id(), id);
         assert!(parse(&old, "not-hex").is_none());
+    }
+
+    #[test]
+    fn reports_file_stems_only_when_dir_read() {
+        let temp = tempfile::tempdir().unwrap();
+        let id = "a".repeat(64);
+        std::fs::write(temp.path().join(format!("{id}.json")), b"{ broken").unwrap();
+        std::fs::write(temp.path().join("note.txt"), b"x").unwrap();
+        let (activities, stems) = collect_from(temp.path());
+        assert!(activities.is_empty());
+        assert_eq!(stems.unwrap(), BTreeSet::from([id.clone()]));
+        std::fs::remove_file(temp.path().join(format!("{id}.json"))).unwrap();
+        assert_eq!(collect_from(temp.path()).1.unwrap(), BTreeSet::new());
+        let (activities, stems) = collect_from(&temp.path().join("missing"));
+        assert!(activities.is_empty() && stems.is_none());
     }
 }

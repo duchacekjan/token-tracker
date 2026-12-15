@@ -778,9 +778,10 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
         }
         if active && activity_last.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
             activity_last = Some(Instant::now());
-            if let Ok(activities) = tokio::task::spawn_blocking(activity::collect).await {
-                s.ignored
-                    .prune(&activities.iter().map(|a| a.id()).collect());
+            if let Ok((activities, stems)) = tokio::task::spawn_blocking(activity::collect).await {
+                if let Some(stems) = stems {
+                    s.ignored.prune(&stems.iter().map(String::as_str).collect());
+                }
                 let activities: Vec<_> = activities
                     .into_iter()
                     .filter(|a| !s.ignored.contains(a.id()))
@@ -1005,6 +1006,17 @@ pub async fn remote_display(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn prune_keeps_ids_with_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let ignored = Ignored::load(temp.path().join("ignored.json"));
+        let (kept, gone) = ("a".repeat(64), "b".repeat(64));
+        ignored.insert(&kept);
+        ignored.insert(&gone);
+        ignored.prune(&BTreeSet::from([kept.as_str()]));
+        assert!(ignored.contains(&kept));
+        assert!(!ignored.contains(&gone));
+    }
     #[test]
     fn activity_requires_explicit_client_opt_in() {
         let value = json!({"version":1,"activities":[{"project":"private"}]});
