@@ -1,0 +1,83 @@
+import { createHash, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, join } from "node:path";
+
+const source = process.argv[2];
+const directory = join(homedir(), ".token-tracker", "activity");
+const shells = /^(sh|bash|zsh|dash|fish|node|node\.exe|cmd\.exe|powershell\.exe|pwsh\.exe)$/i;
+
+function parent(pid) {
+  try {
+    if (process.platform === "win32") {
+      const script = `$p=Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'; if($p){Write-Output ("{0} {1}" -f $p.ParentProcessId,$p.Name)}`;
+      const output = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", timeout: 3000 }).trim();
+      const match = output.match(/^(\d+)\s+([^\r\n]+)$/);
+      return match && { ppid: Number(match[1]), name: match[2] };
+    }
+    const output = execFileSync("ps", ["-p", String(pid), "-o", "ppid=", "-o", "comm="], { encoding: "utf8", timeout: 1000 }).trim();
+    const match = output.match(/^(\d+)\s+(.+)$/);
+    return match && { ppid: Number(match[1]), name: basename(match[2]) };
+  } catch { return null; }
+}
+
+function hostPid() {
+  const override = Number(process.env.TOKEN_TRACKER_ACTIVITY_PID);
+  if (Number.isSafeInteger(override) && override > 1) return override;
+  let pid = process.ppid;
+  for (let i = 0; i < 12 && pid > 1; i++) {
+    const info = parent(pid);
+    if (!info) return null;
+    if (!shells.test(info.name)) return pid;
+    pid = info.ppid;
+  }
+  return null;
+}
+
+async function main() {
+  if (!["codex", "claude"].includes(source)) return;
+  let input = "";
+  for await (const chunk of process.stdin) {
+    input += chunk;
+    if (input.length > 1024 * 1024) return;
+  }
+  const event = JSON.parse(input);
+  if (typeof event.session_id !== "string" || !event.session_id || typeof event.cwd !== "string") return;
+  const hash = createHash("sha256").update(source + ":" + event.session_id).digest("hex");
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const path = join(directory, hash + ".json");
+  const lock = join(directory, hash + ".lock");
+  let acquired = false;
+  for (let i = 0; i < 100; i++) {
+    try { await mkdir(lock); acquired = true; break; }
+    catch {
+      try { if (Date.now() - (await stat(lock)).mtimeMs > 30000) await rm(lock, { recursive: true, force: true }); } catch {}
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  }
+  if (!acquired) return;
+  try {
+    const kind = event.hook_event_name;
+    if (["Stop", "Interrupt", "SessionEnd"].includes(kind)) {
+      await rm(path, { force: true });
+      return;
+    }
+    let state;
+    if (kind === "PermissionRequest" || (kind === "PreToolUse" && event.tool_name === "AskUserQuestion") || kind === "Elicitation") state = "input";
+    else if (["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "ElicitationResult"].includes(kind)) state = "running";
+    else return;
+    const pid = hostPid();
+    if (!pid) return;
+    let previous;
+    try { previous = JSON.parse(await readFile(path, "utf8")); } catch {}
+    const now = new Date().toISOString();
+    const clean = value => String(value).replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 100);
+    const title = clean(process.env.TOKEN_TRACKER_ACTIVITY_TITLE || "") || "Session " + hash.slice(0, 6);
+    const value = { source, project: clean(basename(event.cwd)) || "Project", title, state, since: previous?.state === state ? previous.since : now, pid, updated: now };
+    const temp = join(directory, "." + hash + "." + randomUUID());
+    await writeFile(temp, JSON.stringify(value), { mode: 0o600 });
+    await rename(temp, path);
+  } finally { await rm(lock, { recursive: true, force: true }); }
+}
+main().catch(() => {});
