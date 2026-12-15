@@ -221,10 +221,21 @@
         {/if}
       </div>
     </div>
+    <details class="trust-guide">
+      <summary aria-label={'Set hooks as trusted for ' + label}>Set hooks as trusted</summary>
+      {#if source === "codex"}
+        <p><strong>Desktop</strong> Open Codex Settings → Hooks → From Config → User config. Expand each hook and check its command ends with <code>token-tracker-hook codex</code> (or <code>token-tracker-hook.exe codex</code>). Trust and enable only matching entries. The hook number can vary.</p>
+        <p><strong>CLI</strong> Open <code>/hooks</code>, then review, trust and enable the matching Token Tracker entries.</p>
+      {:else}
+        <p>Claude Code does not require separate approval for each hook.</p>
+        <p><strong>Desktop</strong> Start a local session in the Code tab. Accept workspace trust only for folders you trust.</p>
+        <p><strong>CLI</strong> Open <code>/hooks</code> and check for commands ending in <code>token-tracker-hook claude</code> (or <code>token-tracker-hook.exe claude</code>).</p>
+      {/if}
+      <p>Start a new turn and check the paired display for activity.</p>
+    </details>
     {#if hook?.message}<p role={hook.status === "error" ? "alert" : "status"}>{hook.message}</p>{/if}
   {/each}
   <p>Installed checks the configuration and helper. It does not check hook trust or live execution.</p>
-  <p>In Codex, open /hooks to review and trust newly installed hooks. Start a new turn and check the paired display to verify live activity.</p>
 </div>
 
 <dialog class="app-dialog" bind:this={dialog} aria-labelledby="pair-title"
