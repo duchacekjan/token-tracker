@@ -71,6 +71,9 @@
     field.value = characters[index];
   }
   let now = $state(Date.now());
+  let disconnectedAt = $state<number | null>(null);
+  let browserOnline = $state(navigator.onLine);
+  let networkLost = $state(!navigator.onLine);
   let dialog: HTMLDialogElement;
   let backdropPress = false;
   function outsideDialog(event: MouseEvent | PointerEvent) {
@@ -96,6 +99,10 @@
   let wakeError = $state(false);
   let stale = $derived(data && (status !== "Connected" || now - Date.parse(data.updated) > 125000));
   const connectionLabel = $derived(status + (stale ? " · Stale" : ""));
+  const disconnectedFor = $derived(disconnectedAt === null ? 0 : now - disconnectedAt);
+  const offlineDisplay = $derived(networkLost || !browserOnline || disconnectedFor >= 60 * 60_000);
+  const disabledDisplay = $derived(offlineDisplay || disconnectedFor >= 5 * 60_000);
+  const zeroQuotas = $derived(offlineDisplay || disconnectedFor >= 15 * 60_000);
 
   $effect(() => {
     document.documentElement.dataset.theme = (
@@ -127,6 +134,11 @@
     stream?.close();
   }
   function receive(value: Snapshot | null) {
+    if (!browserOnline || !navigator.onLine) {
+      networkLost = true;
+      offline();
+      return;
+    }
     clearTimeout(watchdog);
     watchdog = window.setTimeout(offline, 130000);
     if (!value) {
@@ -139,16 +151,25 @@
       status = "Incompatible version · Reload display";
       return;
     }
+    disconnectedAt = null;
+    networkLost = false;
     status = "Connected";
     data = value;
     order = [...new Set([...order, ...value.rows.map((r) => r.id)])];
   }
   function offline() {
     stop();
+    if (disconnectedAt === null) disconnectedAt = Date.now();
+    now = Date.now();
     status = "Offline";
     retry = window.setTimeout(connect, document.hidden ? 30000 : 2000);
   }
   async function connect() {
+    if (!browserOnline || !navigator.onLine) {
+      networkLost = true;
+      offline();
+      return;
+    }
     stop();
     const id = generation;
     try {
@@ -254,12 +275,22 @@
         if (!pairing) connect();
       }
     };
+    const networkOnline = () => {
+      browserOnline = true;
+      resume();
+    };
+    const networkOffline = () => {
+      browserOnline = false;
+      networkLost = true;
+      if (!pairing) offline();
+    };
     const restorePage = (event: PageTransitionEvent) => {
       if (event.persisted) resume();
     };
     media.addEventListener("change", change);
     document.addEventListener("visibilitychange", resume);
-    window.addEventListener("online", resume);
+    window.addEventListener("online", networkOnline);
+    window.addEventListener("offline", networkOffline);
     window.addEventListener("pageshow", restorePage);
     const timer = setInterval(() => (now = Date.now()), 5000);
     lock();
@@ -271,7 +302,8 @@
       wake?.release();
       media.removeEventListener("change", change);
       document.removeEventListener("visibilitychange", resume);
-      window.removeEventListener("online", resume);
+      window.removeEventListener("online", networkOnline);
+      window.removeEventListener("offline", networkOffline);
       window.removeEventListener("pageshow", restorePage);
     };
   });
@@ -294,6 +326,20 @@
     );
   }
   const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  function displayedWindows(row: Row): WindowData[] {
+    if (!zeroQuotas) return row.windows;
+    const windows = [...row.windows];
+    for (const label of ["Session", "Weekly"]) {
+      if (!windows.some((window) => window.label === label)) {
+        windows.push({ label, usedPercent: 0, resetsAt: null });
+      }
+    }
+    return windows;
+  }
+  function quotaAmount(window: WindowData) {
+    return zeroQuotas && ["Session", "Weekly"].includes(window.label)
+      ? 0 : amount(window.usedPercent, !!data?.remaining);
+  }
   function tokens(n: number | null) {
     return n == null ? "—" : fmtCompact(n).replace(/([KMB])?$/, " $1Tok");
   }
@@ -301,8 +347,8 @@
 
 {#snippet usage(row: Row)}
   {@const u = row.usage[period]}
-  <div class="usage"><span>Usage</span><strong>{tokens(u.tokens)} · {fmtUsd(u.cost)}</strong></div>
-  {#if u.coverage === "partial"}<small>Partial pricing</small>{/if}
+  <div class="usage"><span>Usage</span><strong>{offlineDisplay ? "Offline" : `${tokens(u.tokens)} · ${fmtUsd(u.cost)}`}</strong></div>
+  {#if !offlineDisplay && u.coverage === "partial"}<small>Partial pricing</small>{/if}
 {/snippet}
 {#snippet name(row: Row)}
   <h2><HarnessIcon source={row.id} />{SOURCE_LABEL[row.id]}</h2>
@@ -318,17 +364,17 @@
   {/if}
 {/snippet}
 {#snippet meter(w: WindowData)}
-  {@const pct = amount(w.usedPercent, !!data?.remaining)}
+  {@const pct = quotaAmount(w)}
   <div class="meter">
     <div>
       {#if layout !== "Table"}{w.label}{/if} <b
-        style:color={quotaTextColor(w.usedPercent, data?.thresholds)}>{Math.round(pct)}%</b
+        style:color={disabledDisplay ? "var(--muted)" : quotaTextColor(w.usedPercent, data?.thresholds)}>{Math.round(pct)}%</b
       >
     </div>
     {#if layout !== "Rings"}<div class="track">
-        <div style:width={pct + "%"} style:background={quotaColor(w.usedPercent, data?.thresholds)}></div>
+        <div style:width={pct + "%"} style:background={disabledDisplay ? "var(--muted)" : quotaColor(w.usedPercent, data?.thresholds)}></div>
       </div>{/if}
-    <small>{reset(w.resetsAt, now)}</small>
+    {#if !offlineDisplay}<small>{reset(w.resetsAt, now)}</small>{/if}
   </div>
 {/snippet}
 <div class="display" class:standalone>
@@ -423,12 +469,13 @@
           <thead><tr><th>Harness</th><th>Session</th><th>Weekly</th></tr></thead>
           <tbody>
             {#each rows as row}
-              <tr style:--harness={"var(--" + row.id + ")"}>
+              {@const windows = displayedWindows(row)}
+              <tr class:disabled={disabledDisplay} style:--harness={"var(--" + row.id + ")"}>
                 <td>{@render name(row)}{@render usage(row)}</td>
                 {#each ["Session", "Weekly"] as label}
                   <td>
                     <span class="column-label" aria-hidden="true">{label}</span>
-                    {#each row.windows.filter((w) => w.label === label) as w}{@render meter(w)}{:else}—{/each}
+                    {#each windows.filter((w) => w.label === label) as w}{@render meter(w)}{:else}—{/each}
                   </td>
                 {/each}
               </tr>
@@ -439,10 +486,11 @@
     {:else}
       <div class="cards" class:rings={layout === "Rings"} class:single={rows.length === 1}>
         {#each rows as row}
-          <article style:--harness={"var(--" + row.id + ")"}>
+          {@const windows = displayedWindows(row)}
+          <article class:disabled={disabledDisplay} style:--harness={"var(--" + row.id + ")"}>
             {@render name(row)}
             {#if layout === "Rings"}
-              {#each Array.from( { length: Math.ceil(row.windows.length / 2) }, (_, i) => row.windows.slice(i * 2, i * 2 + 2) ) as pair}
+              {#each Array.from( { length: Math.ceil(windows.length / 2) }, (_, i) => windows.slice(i * 2, i * 2 + 2) ) as pair}
                 <div class="ring">
                   <svg viewBox="0 0 100 100" aria-hidden="true">
                     {#each pair as w, i}
@@ -461,8 +509,8 @@
                           cy="50"
                           r="44"
                           pathLength="100"
-                          stroke={quotaColor(w.usedPercent, data.thresholds)}
-                          stroke-dasharray={(length * amount(w.usedPercent, data.remaining)) / 100 + " 100"}
+                          stroke={disabledDisplay ? "var(--muted)" : quotaColor(w.usedPercent, data.thresholds)}
+                          stroke-dasharray={(length * quotaAmount(w)) / 100 + " 100"}
                         />
                       </g>
                     {/each}
@@ -472,7 +520,7 @@
                 {#each pair as w}{@render meter(w)}{/each}
               {/each}
             {:else}
-              {#each row.windows as w}{@render meter(w)}{/each}
+              {#each windows as w}{@render meter(w)}{/each}
             {/if}
             {@render usage(row)}
           </article>
@@ -642,6 +690,11 @@
   }
   .warning {
     color: var(--warn);
+  }
+  .disabled,
+  .disabled .warning,
+  .disabled strong {
+    color: var(--muted);
   }
   button.reconnect {
     color: var(--warn);
