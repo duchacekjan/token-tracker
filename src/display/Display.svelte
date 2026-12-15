@@ -597,13 +597,12 @@
   </div>
   <label class="awake">Show active sessions <input class="switch" type="checkbox" role="switch" checked={showActivities} onchange={(event) => { showActivities = event.currentTarget.checked; if (!pairing) connect(); }} /></label>
   <label class="awake">Autoscroll interval <select aria-label="Autoscroll interval" bind:value={interval} onchange={interact}>{#each [5, 10, 15, 20, 25, 30] as seconds}<option value={seconds}>{seconds}s</option>{/each}</select></label>
+  <label class="awake" for="usage-period">Usage period
+    <select id="usage-period" bind:value={period}>
+      {#each ["Today", "Week", "Month", "Billing"] as option}<option value={option}>{option}</option>{/each}
+    </select>
+  </label>
   <div class="prefs">
-    <div>
-      <label for="usage-period">Usage period</label>
-      <select id="usage-period" bind:value={period}>
-        {#each ["Today", "Week", "Month", "Billing"] as option}<option value={option}>{option}</option>{/each}
-      </select>
-    </div>
     <div>
       <h3>Harness order</h3>
       {#each rows as row, i}
@@ -897,10 +896,6 @@
     gap: 1em;
     justify-content: space-between;
   }
-  .prefs label {
-    display: block;
-    padding: 0.45em 0;
-  }
   .order {
     margin-bottom: 0.25em;
   }
@@ -914,7 +909,7 @@
     accent-color: var(--accent);
   }
   @media (pointer: coarse) {
-    button, .prefs label {
+    button {
       min-height: calc(var(--nav-button-size) + var(--space-2));
     }
     button {
