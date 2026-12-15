@@ -31,10 +31,10 @@ async function display(page: Page, count = 4, paired = true, remaining = true) {
     remaining,
     updated: new Date().toISOString(),
   };
-  await page.route("**/snapshot", (route) =>
+  await page.route("**/snapshot*", (route) =>
     paired ? route.fulfill({ json: snapshot }) : route.fulfill({ status: 401 }),
   );
-  await page.route("**/events", (route) =>
+  await page.route("**/events*", (route) =>
     route.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify(snapshot) + "\n\n" }),
   );
   await page.route("**/pair", async (route) => {
@@ -72,7 +72,7 @@ for (const count of [1, 2, 3, 4]) {
     await expect(page.locator("footer")).toContainText("Updated");
     await expect(page.locator("footer")).not.toContainText("Quota");
     await page.getByRole("button", { name: "Settings" }).click();
-    await expect(page.getByRole("button", { name: "Card", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Progress bar", exact: true })).toHaveAttribute("aria-pressed", "true");
     if (count > 1) await page.getByLabel("Move codex up").click();
     for (const [index, period] of ["Today", "Week", "Month", "Billing"].entries()) {
       await page.getByLabel(period, { exact: true }).check();
@@ -86,23 +86,10 @@ for (const count of [1, 2, 3, 4]) {
       [1180, 820],
     ]) {
       await page.setViewportSize({ width, height });
-      for (const layout of ["Table", "Rings", "Card"]) {
+      for (const layout of ["Progress bar", "Ring"]) {
         await page.getByRole("button", { name: layout, exact: true }).click();
         await expect(page.locator(".usage")).toHaveCount(count);
-        if (layout === "Table") {
-          const rowBox = (await page.locator("tbody tr").first().boundingBox())!;
-          const footerBox = (await page.locator("footer").boundingBox())!;
-          expect(rowBox.height).toBeLessThan(height / 4);
-          if (height >= 1000) expect(footerBox.y + footerBox.height).toBeLessThan(height * 0.85);
-        }
-        if (layout === "Table")
-          expect(
-            await page
-              .locator("td .usage")
-              .first()
-              .evaluate((el) => getComputedStyle(el).whiteSpace),
-          ).toBe("nowrap");
-        if (layout === "Rings") await expect(page.locator(".ring")).toHaveCount(count);
+        if (layout === "Ring") await expect(page.locator(".ring-row")).toHaveCount(count);
         expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBeTruthy();
       }
     }
@@ -145,11 +132,11 @@ test("revoked and incompatible streams clear private values", async ({ page }) =
   await display(page, 1);
   await page.goto("/src/display/index.html");
   await expect(page.locator("article")).toHaveCount(1);
-  await page.route("**/snapshot", (route) => route.fulfill({ status: 401 }));
+  await page.route("**/snapshot*", (route) => route.fulfill({ status: 401 }));
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.getByRole("status")).toContainText("revoked");
   await expect(page.locator("article")).toHaveCount(0);
-  await page.route("**/snapshot", (route) => route.fulfill({ json: { version: 2 } }));
+  await page.route("**/snapshot*", (route) => route.fulfill({ json: { version: 2 } }));
   await page.reload();
   await expect(page.getByText(/Incompatible version/)).toBeVisible();
 });
@@ -288,7 +275,7 @@ test.describe("phone display", () => {
       await expect(page.locator("article")).toHaveCount(4);
       for (const size of [{ width, height }, { width: height, height: width }]) {
         await page.setViewportSize(size);
-        for (const layout of ["Card", "Table", "Rings"]) {
+        for (const layout of ["Progress bar", "Ring"]) {
           await page.getByRole("button", { name: "Settings" }).tap();
           await fits();
           await page.getByRole("button", { name: layout, exact: true }).tap();
@@ -297,27 +284,15 @@ test.describe("phone display", () => {
           await expect(page.locator(".usage")).toHaveCount(4);
           await expect(page.locator(".usage").first()).toContainText("$123,459.78");
           await fits();
-          if (layout === "Table") {
-            await expect(page.locator(".column-label")).toHaveCount(8);
-            await expect(page.locator(".column-label").first()).toBeVisible();
-            expect(await page.locator("td .usage").first().evaluate(el => {
-              const range = document.createRange();
-              range.selectNodeContents(el.querySelector("strong")!);
-              return range.getClientRects().length;
-            })).toBe(1);
-          } else {
-            const cards = page.locator("article");
-            await expect(cards.first()).toHaveCSS("row-gap", "4px");
-            const first = await cards.nth(0).boundingBox();
-            const second = await cards.nth(1).boundingBox();
-            const meter = cards.first().locator(".meter").first();
-            const reset = meter.locator("small");
-            await expect(reset).toContainText("Resets in");
-            expect((await reset.boundingBox())!.y).toBeLessThan((await meter.locator("b").boundingBox())!.y + 10);
-            expect(first!.height).toBeLessThan(layout === "Card" ? 180 : 240);
-            expect(first!.x === second!.x).toBe(size.width <= 600);
-            if (layout === "Rings") await expect(page.locator(".ring")).toHaveCount(4);
-          }
+          const cards = page.locator("article");
+          const first = await cards.nth(0).boundingBox();
+          const second = await cards.nth(1).boundingBox();
+          const meter = cards.first().locator(".meter").first();
+          const reset = meter.locator("small");
+          await expect(reset).toContainText("Resets in");
+          expect((await reset.boundingBox())!.y).toBeLessThan((await meter.locator("b").boundingBox())!.y + 10);
+          expect(first!.x === second!.x).toBe(size.width <= 600);
+          if (layout === "Ring") await expect(page.locator(".ring-row")).toHaveCount(4);
         }
       }
     });
@@ -327,7 +302,7 @@ test.describe("phone display", () => {
 test("visible display reconnects after desktop restart and shows quota used", async ({ page }) => {
   await display(page, 1, true, false);
   let attempts = 0;
-  await page.route("**/snapshot", (route) =>
+  await page.route("**/snapshot*", (route) =>
     ++attempts <= 4 ? route.fulfill({ status: 503 }) : route.fallback(),
   );
   await page.goto("/src/display/index.html");
@@ -350,7 +325,7 @@ test("offline reconnect button retries before the automatic timer", async ({ pag
   await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
   await page.clock.pauseAt(new Date("2026-01-01T00:00:01Z"));
   await display(page, 1);
-  await page.route("**/snapshot", (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.route("**/snapshot*", (route) => route.fulfill({ status: 503 }), { times: 1 });
   await page.goto("/src/display/index.html");
   const reconnect = page.getByRole("button", { name: "Reconnect" });
   await expect(reconnect.locator("svg")).toBeVisible();
@@ -374,7 +349,7 @@ test("reconnect reloads only a changed display build and keeps preferences", asy
       body: html.replace("<head>", `<head><meta name="display-build" content="${build}">`),
     });
   });
-  await page.route("**/snapshot", (route) => {
+  await page.route("**/snapshot*", (route) => {
     snapshots++;
     return route.fulfill({
       headers: { "x-display-build": build },
@@ -386,7 +361,7 @@ test("reconnect reloads only a changed display build and keeps preferences", asy
   });
   await page.goto("/src/display/index.html");
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Rings" }).click();
+  await page.getByRole("button", { name: "Ring" }).click();
   await page.getByRole("button", { name: "Close" }).click();
   const reconnect = () => page.evaluate(() => window.dispatchEvent(new Event("online")));
   await reconnect();
@@ -396,7 +371,7 @@ test("reconnect reloads only a changed display build and keeps preferences", asy
   await reconnect();
   await expect.poll(() => loads).toBe(2);
   await expect(page.locator('meta[name="display-build"]')).toHaveAttribute("content", "updated");
-  await expect(page.locator(".cards.rings")).toBeVisible();
+  await expect(page.locator(".ring-row").first()).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("displayReload"))).toBeNull();
   expect(loads).toBe(2);
 });
@@ -406,14 +381,14 @@ test("manual reload keeps the page offline and fetches the same build when avail
   await display(page, 1);
   await page.goto("/src/display/index.html");
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Rings" }).click();
+  await page.getByRole("button", { name: "Ring" }).click();
   const reload = page.getByRole("button", { name: "Reload from desktop" });
   await page.route("**/src/display/index.html", route => route.abort(), { times: 1 });
   await reload.click();
   await expect(page.getByRole("alert")).toContainText("Cannot reach the desktop");
   await expect(reload).toBeEnabled();
   await Promise.all([page.waitForEvent("framenavigated", frame => frame === page.mainFrame()), reload.click()]);
-  await expect(page.locator(".cards.rings")).toBeVisible();
+  await expect(page.locator(".ring-row").first()).toBeVisible();
   await expect(page.getByRole("dialog")).toBeHidden();
 });
 
@@ -471,7 +446,7 @@ test("offline stages retain, mute, and clear data across layouts", async ({ page
   let available = true;
   let attempts = 0;
   await display(page, 2);
-  await page.route("**/snapshot", (route) => {
+  await page.route("**/snapshot*", (route) => {
     attempts++;
     return available ? route.fallback() : route.fulfill({ status: 503 });
   });
@@ -487,7 +462,7 @@ test("offline stages retain, mute, and clear data across layouts", async ({ page
   await page.clock.fastForward("00:05");
 
   const checkLayouts = async (stage: "muted" | "zero" | "offline") => {
-    for (const layout of ["Card", "Table", "Rings"]) {
+    for (const layout of ["Progress bar", "Ring"]) {
       await page.getByRole("button", { name: "Settings" }).click();
       await page.getByRole("button", { name: layout, exact: true }).click();
       await page.getByRole("button", { name: "Close" }).click();
@@ -503,7 +478,7 @@ test("offline stages retain, mute, and clear data across layouts", async ({ page
         return color;
       });
       await expect(meter.first()).toHaveCSS("color", muted);
-      await expect(page.locator(layout === "Table" ? "tbody tr h2" : "article h2").first()).toHaveCSS("color", muted);
+      await expect(page.locator("article h2").first()).toHaveCSS("color", muted);
       await expect(page.locator(".usage strong").first()).toHaveCSS("color", muted);
       if (stage === "offline") {
         await expect(page.locator(".usage strong").first()).toHaveText("Offline");
@@ -512,8 +487,8 @@ test("offline stages retain, mute, and clear data across layouts", async ({ page
         await expect(page.locator(".usage strong").first()).toContainText("1 MTok");
         await expect(page.locator(".meter small").first()).toContainText("Resets in");
       }
-      const fill = layout === "Rings" ? page.locator(".ring svg circle:nth-child(2)").first() : page.locator(".track div").first();
-      const color = await fill.evaluate((el, rings) => rings ? getComputedStyle(el).stroke : getComputedStyle(el).backgroundColor, layout === "Rings");
+      const fill = layout === "Ring" ? page.locator(".ring-fill").first() : page.locator(".track div").first();
+      const color = await fill.evaluate((el, rings) => rings ? getComputedStyle(el).stroke : getComputedStyle(el).backgroundColor, layout === "Ring");
       expect(color).toBe(muted);
     }
   };
@@ -537,7 +512,7 @@ test("browser network loss immediately shows the final offline state", async ({ 
   await display(page, 1);
   let available = true;
   let attempts = 0;
-  await page.route("**/snapshot", (route) => {
+  await page.route("**/snapshot*", (route) => {
     attempts++;
     return available ? route.fallback() : route.fulfill({ status: 503 });
   });
@@ -556,4 +531,43 @@ test("browser network loss immediately shows the final offline state", async ({ 
   available = true;
   await page.getByRole("button", { name: "Reconnect" }).click();
   await expect(page.locator(".meter b").first()).toHaveText("58%");
+});
+
+test("active sessions show input first, respect settings and hide offline", async ({ page }) => {
+  const snapshot = {
+    version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(),
+    activities: [
+      { source: "codex", project: "Demo", title: "Work", state: "running", since: new Date().toISOString() },
+      { source: "codex", project: "Demo", title: "Review", state: "input", since: new Date().toISOString() },
+      { source: "codex", project: "Demo", title: "Job", state: "background", since: new Date().toISOString() },
+    ],
+  };
+  const queries: string[] = [];
+  await page.addInitScript(() => { (window as any).EventSource = class { constructor() { (window as any).stream = this; } close() {} }; });
+  await page.route("**/snapshot*", route => {
+    queries.push(new URL(route.request().url()).search);
+    return route.fulfill({ json: snapshot });
+  });
+  await page.goto("/src/display/index.html");
+  const section = page.getByRole("region", { name: "Active sessions" });
+  await expect(section).toContainText("Review");
+  await expect(section.locator(".activity").first()).toContainText("Needs input");
+  await expect(section).toContainText("Background task");
+  await expect(section).toContainText("Demo");
+  expect(queries[0]).toContain("activities=1");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const toggle = page.getByRole("switch", { name: "Show active sessions" });
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await expect(section).toHaveCount(0);
+  await expect.poll(() => queries.at(-1)).toBe("");
+  await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect.poll(() => queries.at(-1)).toContain("activities=1");
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(section).toBeVisible();
+  await page.evaluate(() => (window as any).stream.onerror());
+  await expect(section).toHaveCount(0);
 });
