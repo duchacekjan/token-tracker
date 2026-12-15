@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -25,7 +25,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -35,7 +35,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -45,7 +45,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -55,7 +55,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -65,7 +65,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -75,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -85,7 +85,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -95,7 +95,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -105,7 +105,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -115,7 +115,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -125,7 +125,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }
@@ -135,7 +135,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+            "command": "\"/ABSOLUTE/PATH/TO/token-tracker-hook\" claude"
           }
         ]
       }

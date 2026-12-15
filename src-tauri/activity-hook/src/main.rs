@@ -5,9 +5,11 @@ use std::{
     fs,
     io::{Read, Write},
     path::Path,
-    process::Command,
     time::Duration,
 };
+
+#[cfg(unix)]
+use std::process::Command;
 
 fn hash(s: &str) -> String {
     format!("{:x}", Sha256::digest(s.as_bytes()))
