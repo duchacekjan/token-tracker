@@ -129,6 +129,16 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"/ABSOLUTE/PATH/TO/activity-hook.mjs\" claude"
+          }
+        ]
+      }
     ]
   }
 }

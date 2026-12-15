@@ -63,6 +63,18 @@ async function main() {
     let metadata = { foreground: null, agents: [] };
     try { metadata = JSON.parse(await readFile(metadataPath, "utf8")); } catch {}
     if (!Array.isArray(metadata.agents)) metadata.agents = [];
+    if (!Array.isArray(metadata.pending)) metadata.pending = [];
+    const pid = hostPid();
+    if (!pid) return;
+    if (metadata.pid && metadata.pid !== pid) metadata = { foreground: null, agents: [], pending: [] };
+    metadata.pid = pid;
+    if (kind === "SessionStart") {
+      if (event.source !== "compact") {
+        await rm(path, { force: true });
+        await rm(metadataPath, { force: true });
+      }
+      return;
+    }
     if (kind === "SessionEnd" || kind === "Interrupt" || kind === "StopFailure") {
       await rm(path, { force: true });
       await rm(metadataPath, { force: true });
@@ -70,6 +82,8 @@ async function main() {
     }
     const agent = typeof event.agent_id === "string" && event.agent_id
       ? createHash("sha256").update(event.agent_id).digest("hex") : null;
+    const callId = typeof event.tool_use_id === "string" && event.tool_use_id
+      ? createHash("sha256").update(event.tool_use_id).digest("hex") : null;
     if (kind === "SubagentStart" && agent) {
       metadata.agents = [...new Set([...metadata.agents, agent])];
     } else if (kind === "SubagentStop" && agent) {
@@ -78,11 +92,16 @@ async function main() {
       return;
     } else if (kind === "Stop") {
       metadata.foreground = null;
+      metadata.pending = [];
     } else if (kind === "PermissionRequest" || (kind === "PreToolUse" &&
       (event.tool_name === "AskUserQuestion" || (source === "codex" && event.tool_name === "request_user_input"))) || kind === "Elicitation") {
+      metadata.pending = [...new Set([...metadata.pending, callId || "unknown"])];
       metadata.foreground = "input";
     } else if (["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "ElicitationResult"].includes(kind)) {
-      metadata.foreground = "running";
+      if (kind === "UserPromptSubmit") metadata.pending = [];
+      else if (["PostToolUse", "PostToolUseFailure", "ElicitationResult"].includes(kind) && callId)
+        metadata.pending = metadata.pending.filter(id => id !== callId);
+      metadata.foreground = metadata.pending.length ? "input" : "running";
     } else return;
     const state = metadata.foreground || (metadata.agents.length ? "background" : null);
     if (!state) {
@@ -91,8 +110,6 @@ async function main() {
       return;
     }
     await writeFile(metadataPath, JSON.stringify(metadata), { mode: 0o600 });
-    const pid = hostPid();
-    if (!pid) return;
     let previous;
     try { previous = JSON.parse(await readFile(path, "utf8")); } catch {}
     const now = new Date().toISOString();

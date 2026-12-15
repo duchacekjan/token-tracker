@@ -21,9 +21,11 @@ test("hook records only approved fields and clears on stop", async () => {
     assert.equal(initial.project, "example");
     assert.equal(initial.state, "running");
     assert.ok(!JSON.stringify(initial).includes("private"));
-    run("PreToolUse", { tool_name: "AskUserQuestion" });
+    run("PreToolUse", { tool_name: "AskUserQuestion", tool_use_id: "question" });
     assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "input");
-    run("PostToolUse", { tool_name: "AskUserQuestion" });
+    run("PostToolUse", { tool_name: "Bash", tool_use_id: "other" });
+    assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "input");
+    run("PostToolUse", { tool_name: "AskUserQuestion", tool_use_id: "question" });
     assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "running");
     run("SubagentStart", { agent_id: "agent-secret" });
     run("Stop");
@@ -34,6 +36,12 @@ test("hook records only approved fields and clears on stop", async () => {
     assert.deepEqual(await readdir(dir), []);
     run("UserPromptSubmit");
     run("StopFailure");
+    assert.deepEqual(await readdir(dir), []);
+    run("UserPromptSubmit");
+    run("Interrupt");
+    assert.deepEqual(await readdir(dir), []);
+    run("UserPromptSubmit");
+    run("SessionStart", { source: "resume" });
     assert.deepEqual(await readdir(dir), []);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
@@ -56,9 +64,16 @@ test("Codex paired subagents and blocking input remain ordered", async () => {
     assert.equal(await state(), "input");
     run("SubagentStop", { agent_id: "a" });
     assert.equal(await state(), "input");
+    run("SessionStart", { source: "compact" });
     run("Stop");
     assert.equal(await state(), "background");
     run("SubagentStop", { agent_id: "b" });
+    assert.deepEqual(await readdir(dir), []);
+    run("UserPromptSubmit");
+    run("Interrupt");
+    assert.deepEqual(await readdir(dir), []);
+    run("UserPromptSubmit");
+    run("SessionStart", { source: "resume" });
     assert.deepEqual(await readdir(dir), []);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
