@@ -505,6 +505,16 @@ test("activity hooks can be managed while sharing is disabled", async ({ page })
   const claude = page.locator(".preference").filter({ hasText: "Claude Code ·" });
   await expect(codex).toContainText("Not installed");
   await expect(claude).toContainText("Update available");
+  await page.getByRole("link", { name: "Active session tracking" }).click();
+  await expect(page).toHaveURL(/#settings-activity$/);
+  await expect(page.locator("#settings-activity")).toBeInViewport();
+  await page.evaluate(() => { (window as any).__hookCalls = []; });
+  await page.getByRole("button", { name: "Check hooks" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__hookCalls.length)).toBe(2);
+  expect(await page.evaluate(() => (window as any).__hookCalls)).toEqual(expect.arrayContaining([
+    { source: "codex", action: "status" },
+    { source: "claude", action: "status" },
+  ]));
   await codex.getByRole("button", { name: "Install" }).click();
   await expect(page.getByRole("alert")).toContainText("Install failed");
   await codex.getByRole("button", { name: "Retry" }).click();
