@@ -224,12 +224,12 @@
     <details class="trust-guide">
       <summary aria-label={'Set hooks as trusted for ' + label}>Set hooks as trusted</summary>
       {#if source === "codex"}
-        <p><strong>Desktop</strong> Open Codex Settings → Hooks → From Config → User config. Expand each hook and check its command ends with <code>token-tracker-hook codex</code> (or <code>token-tracker-hook.exe codex</code>). Trust and enable only matching entries. The hook number can vary.</p>
+        <p><strong>Desktop</strong> Open Codex Settings → Hooks → From Config → User config. Expand each hook and check its executable is <code>token-tracker-hook</code> (or <code>token-tracker-hook.exe</code>) with the argument <code>codex</code>. The executable path may be quoted. Trust and enable only matching entries. The hook number can vary.</p>
         <p><strong>CLI</strong> Open <code>/hooks</code>, then review, trust and enable the matching Token Tracker entries.</p>
       {:else}
         <p>Claude Code does not require separate approval for each hook.</p>
         <p><strong>Desktop</strong> Start a local session in the Code tab. Accept workspace trust only for folders you trust.</p>
-        <p><strong>CLI</strong> Open <code>/hooks</code> and check for commands ending in <code>token-tracker-hook claude</code> (or <code>token-tracker-hook.exe claude</code>).</p>
+        <p><strong>CLI</strong> Open <code>/hooks</code> and check for the executable <code>token-tracker-hook</code> (or <code>token-tracker-hook.exe</code>) with the argument <code>claude</code>. The executable path may be quoted.</p>
       {/if}
       <p>Start a new turn and check the paired display for activity.</p>
     </details>
@@ -301,6 +301,8 @@
   select { max-width: 100%; }
   summary { cursor: pointer; color: var(--muted); }
   details { padding-block: var(--space-2); }
+  .trust-guide { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+  .trust-guide p { margin-block: var(--space-2) 0; }
   code, strong { overflow-wrap: anywhere; }
   .warning { color: var(--warn); background: var(--warn-bg); padding: var(--space-2); border-radius: var(--radius-md); }
   .inline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
