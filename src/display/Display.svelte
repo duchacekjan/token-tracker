@@ -99,6 +99,8 @@
   let page = $state(0);
   let lastInteraction = Date.now();
   let touchStart = 0;
+  let interacting = false;
+  let wheelAt = 0;
   let settingsOpen = $state(false);
   function navigate(delta: number) {
     page = (Math.min(page, rows.length - 2) + delta + rows.length - 1) % (rows.length - 1);
@@ -109,6 +111,7 @@
   let order = $state<Source[]>(JSON.parse(localStorage.order || "[]"));
   let rows = $derived([...(data?.rows ?? [])].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
   let visibleRows = $derived(rows.length > 2 ? rows.slice(Math.min(page, rows.length - 2), Math.min(page, rows.length - 2) + 2) : rows);
+  $effect(() => { if (page > Math.max(0, rows.length - 2)) page = Math.max(0, rows.length - 2); });
   let awake = $state(localStorage.awake === "true");
   let wake: WakeLockSentinel | undefined;
   let wakeError = $state(false);
@@ -304,6 +307,9 @@
     const restorePage = (event: PageTransitionEvent) => {
       if (event.persisted) resume();
     };
+    const releaseInteraction = () => { interacting = false; interact(); };
+    window.addEventListener("pointerup", releaseInteraction);
+    window.addEventListener("pointercancel", releaseInteraction);
     media.addEventListener("change", change);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", networkOnline);
@@ -311,7 +317,7 @@
     window.addEventListener("pageshow", restorePage);
     const timer = setInterval(() => {
       now = Date.now();
-      if (rows.length > 2 && !document.hidden && !settingsOpen && now - lastInteraction >= interval * 1000) navigate(1);
+      if (rows.length > 2 && !document.hidden && !settingsOpen && !interacting && now - lastInteraction >= interval * 1000) navigate(1);
     }, 1000);
     lock();
     if (challenge) pair(challenge);
@@ -320,6 +326,8 @@
       stop();
       clearInterval(timer);
       wake?.release();
+      window.removeEventListener("pointerup", releaseInteraction);
+      window.removeEventListener("pointercancel", releaseInteraction);
       media.removeEventListener("change", change);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", networkOnline);
@@ -486,10 +494,10 @@
     {:else}
       <div class="carousel" class:multiple={rows.length > 2}>
       <div role="region" aria-label="Harness cards" class="cards" class:single={rows.length === 1} class:vertical={rows.length > 2}
-        onpointerdown={interact} onwheel={(event) => {
+        onpointerdown={() => { interacting = true; interact(); }} onscroll={interact} onwheel={(event) => {
           interact();
           if (rows.length <= 2 || (event.target as Element).closest(".activities")) return;
-          if (Math.abs(event.deltaY) > 5) { event.preventDefault(); navigate(event.deltaY > 0 ? 1 : -1); }
+          if (Math.abs(event.deltaY) > 5) { event.preventDefault(); const time = Date.now(); if (time - wheelAt > 600) navigate(event.deltaY > 0 ? 1 : -1); wheelAt = time; }
         }}
         ontouchstart={(event) => { interact(); touchStart = event.touches[0].clientY; }}
         ontouchend={(event) => {
@@ -497,7 +505,7 @@
           const distance = touchStart - event.changedTouches[0].clientY;
           if (Math.abs(distance) > 40) navigate(distance > 0 ? 1 : -1);
         }}>
-        {#each visibleRows as row}
+        {#each visibleRows as row (row.id)}
           {@const windows = displayedWindows(row)}
           {@const activities = showActivities && !stale ? (data.activities ?? []).filter(a => a.source === row.id).sort((a, b) => Number(b.state === "input") - Number(a.state === "input")) : []}
           <article class:disabled={disabledDisplay} style:--harness={"var(--" + row.id + ")"}>
@@ -649,7 +657,7 @@
   .ring-row svg { width: calc(2 * var(--nav-button-size)); flex: none; fill: none; stroke-width: 4; stroke-linecap: round; }
   .ring-track { stroke: var(--border); }
   .ring-details { flex: 1; min-width: 0; }
-  .activities { min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); padding-top: var(--space-2); }
+  .activities { min-height: var(--space-4); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); padding-top: var(--space-2); }
   .activity-heading, .activity { display: flex; justify-content: space-between; gap: var(--space-2); }
   .activity-heading { padding-bottom: var(--space-2); }
   .activity-heading strong { margin-left: 0; text-align: left; }
@@ -747,7 +755,7 @@
     border: 1px solid var(--border);
     border-radius: 0.7em;
   }
-  .carousel { display: flex; gap: var(--space-2); min-height: 0; }
+  .carousel { display: flex; flex: 1; gap: var(--space-2); min-height: 0; }
   .carousel.multiple { flex: 1; }
   .carousel-dots { display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); }
   .carousel-dots button { padding: var(--space-1); min-width: 0; min-height: 0; border: 0; background: transparent; }
@@ -756,7 +764,7 @@
   .cards.vertical { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .cards.vertical article { width: 100%; max-height: calc((100% - var(--space-2)) / 2); min-height: 0; overflow: auto; }
   .cards {
-    flex: 1; min-height: 0;
+    flex: 1; min-height: 0; height: 100%;
     display: grid;
     align-items: start;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -765,7 +773,7 @@
   .cards.single {
     grid-template-columns: 1fr;
   }
-  .cards article { max-height: 100%; min-height: 0; overflow: auto; }
+  .cards article { max-height: calc((100% - var(--space-2)) / 2); min-height: 0; overflow: auto; }
   article {
     display: flex;
     flex-direction: column;
