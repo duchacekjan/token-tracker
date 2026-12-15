@@ -15,7 +15,7 @@ test("hook records only approved fields and clears on stop", async () => {
   try {
     assert.equal(run("UserPromptSubmit").status, 0);
     const dir = join(home, ".token-tracker", "activity");
-    const [file] = await readdir(dir);
+    const file = (await readdir(dir)).find(name => name.endsWith(".json"));
     const initial = JSON.parse(await readFile(join(dir, file), "utf8"));
     assert.deepEqual(Object.keys(initial).sort(), ["pid", "project", "since", "source", "state", "title", "updated"]);
     assert.equal(initial.project, "example");
@@ -25,7 +25,40 @@ test("hook records only approved fields and clears on stop", async () => {
     assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "input");
     run("PostToolUse", { tool_name: "AskUserQuestion" });
     assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "running");
+    run("SubagentStart", { agent_id: "agent-secret" });
     run("Stop");
+    assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "background");
+    run("PreToolUse", { agent_id: "agent-secret", tool_name: "Bash" });
+    assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "background");
+    run("SubagentStop", { agent_id: "agent-secret" });
+    assert.deepEqual(await readdir(dir), []);
+    run("UserPromptSubmit");
+    run("StopFailure");
+    assert.deepEqual(await readdir(dir), []);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("Codex paired subagents and blocking input remain ordered", async () => {
+  const home = await mkdtemp(join(tmpdir(), "activity-codex-"));
+  const run = (event, extra = {}) => spawnSync(process.execPath, ["scripts/activity-hook.mjs", "codex"], {
+    input: JSON.stringify({ session_id: "codex-id", cwd: "/tmp/example", hook_event_name: event, ...extra }),
+    env: { ...process.env, HOME: home, USERPROFILE: home, TOKEN_TRACKER_ACTIVITY_PID: String(process.pid) },
+    encoding: "utf8",
+  });
+  const dir = join(home, ".token-tracker", "activity");
+  try {
+    assert.equal(run("UserPromptSubmit").stdout, "{}");
+    const file = (await readdir(dir)).find(name => name.endsWith(".json"));
+    const state = async () => JSON.parse(await readFile(join(dir, file), "utf8")).state;
+    run("SubagentStart", { agent_id: "a" });
+    run("SubagentStart", { agent_id: "b" });
+    run("PreToolUse", { tool_name: "request_user_input" });
+    assert.equal(await state(), "input");
+    run("SubagentStop", { agent_id: "a" });
+    assert.equal(await state(), "input");
+    run("Stop");
+    assert.equal(await state(), "background");
+    run("SubagentStop", { agent_id: "b" });
     assert.deepEqual(await readdir(dir), []);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

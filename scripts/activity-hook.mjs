@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 
 const source = process.argv[2];
 const directory = join(homedir(), ".token-tracker", "activity");
-const shells = /^(sh|bash|zsh|dash|fish|node|node\.exe|cmd\.exe|powershell\.exe|pwsh\.exe)$/i;
+const shells = /^(sh|bash|zsh|dash|fish|cmd\.exe|powershell\.exe|pwsh\.exe)$/i;
 
 function parent(pid) {
   try {
@@ -59,14 +59,38 @@ async function main() {
   if (!acquired) return;
   try {
     const kind = event.hook_event_name;
-    if (["Stop", "Interrupt", "SessionEnd"].includes(kind)) {
+    const metadataPath = join(directory, "." + hash + ".state");
+    let metadata = { foreground: null, agents: [] };
+    try { metadata = JSON.parse(await readFile(metadataPath, "utf8")); } catch {}
+    if (!Array.isArray(metadata.agents)) metadata.agents = [];
+    if (kind === "SessionEnd" || kind === "Interrupt" || kind === "StopFailure") {
       await rm(path, { force: true });
+      await rm(metadataPath, { force: true });
       return;
     }
-    let state;
-    if (kind === "PermissionRequest" || (kind === "PreToolUse" && event.tool_name === "AskUserQuestion") || kind === "Elicitation") state = "input";
-    else if (["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "ElicitationResult"].includes(kind)) state = "running";
-    else return;
+    const agent = typeof event.agent_id === "string" && event.agent_id
+      ? createHash("sha256").update(event.agent_id).digest("hex") : null;
+    if (kind === "SubagentStart" && agent) {
+      metadata.agents = [...new Set([...metadata.agents, agent])];
+    } else if (kind === "SubagentStop" && agent) {
+      metadata.agents = metadata.agents.filter(id => id !== agent);
+    } else if (agent) {
+      return;
+    } else if (kind === "Stop") {
+      metadata.foreground = null;
+    } else if (kind === "PermissionRequest" || (kind === "PreToolUse" &&
+      (event.tool_name === "AskUserQuestion" || (source === "codex" && event.tool_name === "request_user_input"))) || kind === "Elicitation") {
+      metadata.foreground = "input";
+    } else if (["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "ElicitationResult"].includes(kind)) {
+      metadata.foreground = "running";
+    } else return;
+    const state = metadata.foreground || (metadata.agents.length ? "background" : null);
+    if (!state) {
+      await rm(path, { force: true });
+      await rm(metadataPath, { force: true });
+      return;
+    }
+    await writeFile(metadataPath, JSON.stringify(metadata), { mode: 0o600 });
     const pid = hostPid();
     if (!pid) return;
     let previous;
@@ -80,4 +104,4 @@ async function main() {
     await rename(temp, path);
   } finally { await rm(lock, { recursive: true, force: true }); }
 }
-main().catch(() => {});
+main().catch(() => {}).finally(() => { if (source === "codex") process.stdout.write("{}"); });
