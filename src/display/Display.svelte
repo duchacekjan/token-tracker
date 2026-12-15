@@ -103,41 +103,36 @@
   let interacting = false;
   let openId = $state<string | null>(null);
   let ignoredIds = $state<string[]>([]);
-  const SWIPE_OPEN = 48;
-  let rowDrag: { pointerId: number; x: number; y: number; width: number; base: number; active: boolean } | null = null;
-  let dragId = $state<string | null>(null);
-  let dragX = $state(0);
+  const HOLD_MS = 500;
+  const HOLD_SLOP = 10;
+  let hold: { pointerId: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  let suppressClick = false;
+  function cancelHold() {
+    if (hold) clearTimeout(hold.timer);
+    hold = null;
+  }
   function rowDown(event: PointerEvent, id: string | undefined) {
+    suppressClick = false;
     if (!id || (event.pointerType === "mouse" && event.button !== 0)) return;
-    const row = event.currentTarget as HTMLElement;
-    const width = row.querySelector<HTMLElement>(".ignore-button")?.offsetWidth ?? 0;
-    rowDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, width, base: openId === id ? -width : 0, active: false };
+    if ((event.target as Element).closest(".ignore-button")) return;
+    cancelHold();
+    hold = {
+      pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      timer: setTimeout(() => {
+        hold = null;
+        openId = id;
+        suppressClick = true;
+        interact();
+      }, HOLD_MS),
+    };
   }
-  function rowMove(event: PointerEvent, id: string | undefined) {
-    if (!rowDrag || !id || event.pointerId !== rowDrag.pointerId) return;
-    const dx = event.clientX - rowDrag.x;
-    const dy = event.clientY - rowDrag.y;
-    if (!rowDrag.active) {
-      if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
-      rowDrag.active = true;
-      dragId = id;
-      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    }
-    dragX = Math.max(-rowDrag.width, Math.min(0, rowDrag.base + dx));
-    interact();
+  function rowMove(event: PointerEvent) {
+    if (hold && event.pointerId === hold.pointerId && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > HOLD_SLOP) cancelHold();
   }
-  function rowUp(event: PointerEvent, id: string | undefined) {
-    if (!rowDrag || event.pointerId !== rowDrag.pointerId) return;
-    const state = rowDrag;
-    rowDrag = null;
-    dragId = null;
-    if (!state.active || !id) return;
-    const dx = event.clientX - state.x;
-    if (state.base === 0) openId = dx <= -SWIPE_OPEN ? id : openId === id ? null : openId;
-    else openId = dx >= SWIPE_OPEN ? null : id;
-    interact();
+  function rowClick(event: MouseEvent, id: string | undefined) {
+    if (suppressClick) { suppressClick = false; return; }
+    if (id && openId === id && !(event.target as Element).closest(".ignore-button")) openId = null;
   }
-  function rowCancel() { rowDrag = null; dragId = null; }
   async function ignoreActivity(id: string) {
     openId = null;
     if (!ignoredIds.includes(id)) ignoredIds = [...ignoredIds, id];
@@ -568,7 +563,7 @@
     {:else}
       <div class="carousel" class:multiple={rows.length > 2}>
       <div role="region" aria-label="Harness cards" class="cards" class:single={rows.length === 1} class:vertical={rows.length > 2}
-        onpointerdown={() => { interacting = true; interact(); }} onscroll={interact} onwheel={(event) => {
+        onpointerdown={() => { interacting = true; interact(); }} onscroll={() => { cancelHold(); interact(); }} onwheel={(event) => {
           interact();
           if (rows.length <= 2) return;
           const horizontal = matchMedia("(orientation: landscape)").matches;
@@ -616,23 +611,25 @@
             {@render usage(row)}
             </div>
             {#if showActivities && !stale}
-              <section class="activities" aria-label="Active sessions">
+              <section class="activities" aria-label="Active sessions" onscroll={cancelHold}>
                 <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length || "None"}</span></div>
                 {#each activities as activity}
                   {@const state = activityState(activity, row)}
                   {@const shortId = activity.id?.slice(0, 6)}
                   {@const revealed = !!activity.id && openId === activity.id}
-                  <!-- svelte-ignore a11y_no_static_element_interactions -->
-                  <!-- Pointer swipe gesture (touch, pen, mouse); the keyboard path is the always-tabbable Ignore button. -->
+                  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+                  <!-- Long-press gesture (touch, pen, mouse); the keyboard path is the always-tabbable Ignore button. -->
                   <div class="activity-row" class:revealed
-                    class:dragging={dragId === activity.id}
                     onpointerdown={(event) => rowDown(event, activity.id)}
-                    onpointermove={(event) => rowMove(event, activity.id)}
-                    onpointerup={(event) => rowUp(event, activity.id)}
-                    onpointercancel={rowCancel}
+                    onpointermove={rowMove}
+                    onpointerup={cancelHold}
+                    onpointercancel={cancelHold}
+                    onpointerleave={cancelHold}
+                    onclick={(event) => rowClick(event, activity.id)}
+                    oncontextmenu={(event) => event.preventDefault()}
                     ontouchend={(event) => event.stopPropagation()}>
                     {#if activity.id}<button type="button" class="ignore-button" aria-label={"Ignore session " + activity.title} onclick={() => ignoreActivity(activity.id!)}>Ignore</button>{/if}
-                    <div class="activity" style:transform={dragId && dragId === activity.id ? "translateX(" + dragX + "px)" : undefined}>
+                    <div class="activity">
                       <svg class="activity-icon" class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
                       <div class="activity-copy"><strong class="activity-project">{activity.project}</strong><span class="activity-sub"><small class="activity-label">{activity.title === "Session " + shortId ? "Session" : activity.title}</small>{#if shortId}<small class="activity-id">{shortId}</small>{/if}</span><small class="activity-state" class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
                       <small class="activity-elapsed">{elapsed(activity.since, now)}</small>
@@ -752,6 +749,8 @@
 </dialog>
 
 <style>
+  :global(body) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  :global(input, textarea) { user-select: text; -webkit-user-select: text; }
   dialog select { height: var(--control-height); width: calc(3 * var(--nav-button-size)); }
   .actions button { height: var(--control-height); display: inline-flex; align-items: center; gap: var(--space-2); }
   .actions svg { width: var(--space-4); height: var(--space-4); flex: none; }
@@ -771,11 +770,11 @@
   .activity-heading { padding-bottom: var(--space-2); }
   .activity-heading strong { margin-left: 0; text-align: left; }
   .activity-row { --ignore-width: calc(2 * var(--nav-button-size)); position: relative; overflow: hidden; border-top: 1px solid var(--border); touch-action: pan-y; }
-  .activity-row.dragging { user-select: none; cursor: grabbing; }
+  .activity-row { -webkit-touch-callout: none; }
   .activity-row .activity { position: relative; background: var(--surface); }
   .activity-row.revealed .activity, .activity-row:focus-within .activity { transform: translateX(calc(-1 * var(--ignore-width))); }
   .ignore-button { position: absolute; top: 0; right: 0; bottom: 0; width: var(--ignore-width); border: 0; border-radius: 0; background: var(--danger); color: var(--accent-text); opacity: 0; pointer-events: none; }
-  .activity-row.revealed .ignore-button, .activity-row.dragging .ignore-button, .activity-row:focus-within .ignore-button { opacity: 1; pointer-events: auto; }
+  .activity-row.revealed .ignore-button, .activity-row:focus-within .ignore-button { opacity: 1; pointer-events: auto; }
   .activity-sub { display: contents; }
   .activity-id { color: var(--muted); font-variant-numeric: tabular-nums; }
   .activity { padding: var(--space-2) 0; }

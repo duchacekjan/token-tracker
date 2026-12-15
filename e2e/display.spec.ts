@@ -892,20 +892,40 @@ test("default session title hides duplicate hash and ids right-align with elapse
   expect(await right(".activity-id")).toBeCloseTo(await right(".activity-elapsed"), 0);
 });
 
-test("swipe left reveals Ignore, tap posts id and hides row", async ({ browser }) => {
+const holdSetup = async (page: Page, routeIgnore?: (body: any, header: string | undefined) => void) => {
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
+  await page.route("**/activities/ignore", route => { routeIgnore?.(route.request().postDataJSON(), route.request().headers()["x-display"]); return route.fulfill({ status: 204 }); });
+  await page.goto("/src/display/index.html");
+};
+
+test("mouse hold reveals Ignore, button posts id and hides row", async ({ page }) => {
+  let body: any;
+  let header: string | undefined;
+  await holdSetup(page, (b, h) => { body = b; header = h; });
+  const box = (await page.locator(".activity-row").boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.up();
+  await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
+  await page.getByRole("button", { name: "Ignore session Label" }).click();
+  await expect(page.locator(".activity")).toHaveCount(0);
+  expect(body).toEqual({ id: hashId });
+  expect(header).toBe("1");
+});
+
+test("touch hold reveals Ignore, button posts id and hides row", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   let body: any;
   let header: string | undefined;
-  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
-  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
-  await page.route("**/activities/ignore", route => { body = route.request().postDataJSON(); header = route.request().headers()["x-display"]; return route.fulfill({ status: 204 }); });
-  await page.goto("/src/display/index.html");
+  await holdSetup(page, (b, h) => { body = b; header = h; });
   const cdp = await context.newCDPSession(page);
   const box = (await page.locator(".activity-row").boundingBox())!;
   const y = box.y + box.height / 2;
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + box.width - 20, y }] });
-  for (let i = 1; i <= 5; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: box.x + box.width - 20 - 20 * i, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + 40, y }] });
+  await page.waitForTimeout(700);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
   await page.getByRole("button", { name: "Ignore session Label" }).tap();
@@ -915,52 +935,40 @@ test("swipe left reveals Ignore, tap posts id and hides row", async ({ browser }
   await context.close();
 });
 
-test("mouse drag reveals Ignore, short drag and right drag do not leave it open", async ({ page }) => {
-  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
-  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
-  await page.goto("/src/display/index.html");
+test("quick tap and hold-then-move do not reveal; tapping revealed row closes it", async ({ page }) => {
+  await holdSetup(page);
   const box = (await page.locator(".activity-row").boundingBox())!;
-  const y = box.y + box.height / 2;
-  const drag = async (from: number, to: number) => {
-    await page.mouse.move(from, y);
-    await page.mouse.down();
-    await page.mouse.move((from + to) / 2, y + 2, { steps: 4 });
-    await page.mouse.move(to, y + 3, { steps: 4 });
-    await page.mouse.up();
-  };
-  await drag(box.x + box.width - 20, box.x + box.width - 50);
+  const x = box.x + 40, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(100);
+  await page.mouse.up();
+  await page.waitForTimeout(600);
   await expect(page.locator(".activity-row.revealed")).toHaveCount(0);
-  await drag(box.x + box.width - 20, box.x + box.width - 120);
+  await page.mouse.down();
+  await page.mouse.move(x + 30, y, { steps: 3 });
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  await expect(page.locator(".activity-row.revealed")).toHaveCount(0);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.up();
   await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
-  await drag(box.x + 40, box.x + 140);
+  await page.mouse.click(box.x + 20, y);
   await expect(page.locator(".activity-row.revealed")).toHaveCount(0);
 });
 
-test("touch swipe with vertical drift reveals Ignore, follows finger and right swipe closes", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  const page = await context.newPage();
-  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
-  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
-  await page.goto("/src/display/index.html");
-  const cdp = await context.newCDPSession(page);
-  const box = (await page.locator(".activity-row").boundingBox())!;
-  const y = box.y + box.height / 2;
-  const touch = (type: string, x?: number, dy = 0) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: y + dy }] } as any);
-  await touch("touchStart", box.x + box.width - 20);
-  await touch("touchMove", box.x + box.width - 40, 3);
-  await touch("touchMove", box.x + box.width - 70, 6);
-  const moved = await page.locator(".activity-row .activity").evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41);
-  expect(moved).toBeLessThan(0);
-  await touch("touchMove", box.x + box.width - 90, 8);
-  await touch("touchEnd");
-  await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
-  await touch("touchStart", box.x + 40);
-  await touch("touchMove", box.x + 80, 2);
-  await touch("touchMove", box.x + 120, 4);
-  await touch("touchMove", box.x + 160, 4);
-  await touch("touchEnd");
-  await expect(page.locator(".activity-row.revealed")).toHaveCount(0);
-  await context.close();
+test("web display text is not selectable but inputs are", async ({ page }) => {
+  await holdSetup(page);
+  await expect(page.locator(".activity-project")).toHaveCSS("user-select", "none");
+  await expect(page.locator("body")).toHaveCSS("user-select", "none");
+  const pairing = await page.evaluate(() => {
+    const input = document.createElement("input");
+    document.body.append(input);
+    return getComputedStyle(input).userSelect;
+  });
+  expect(pairing).toBe("text");
 });
 
 test("keyboard Tab reaches Ignore, reveals row and Enter posts", async ({ page }) => {
@@ -988,7 +996,7 @@ test("failed ignore restores the row", async ({ page }) => {
   await expect(page.locator(".activity")).toHaveCount(1);
 });
 
-test("row swipe in landscape does not change cards", async ({ browser }) => {
+test("row hold in landscape does not change cards", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
@@ -999,8 +1007,8 @@ test("row swipe in landscape does not change cards", async ({ browser }) => {
   const cdp = await context.newCDPSession(page);
   const box = (await page.locator(".activity-row").first().boundingBox())!;
   const y = box.y + box.height / 2;
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + box.width - 10, y }] });
-  for (let i = 1; i <= 5; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: box.x + box.width - 10 - 12 * i, y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + 30, y }] });
+  await page.waitForTimeout(700);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
   expect(await names()).toEqual(before);
