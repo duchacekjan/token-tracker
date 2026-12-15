@@ -5,6 +5,7 @@ use std::path::Path;
 
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct Activity {
+    id: String,
     source: String,
     project: String,
     title: String,
@@ -14,6 +15,8 @@ pub(super) struct Activity {
 
 #[derive(Deserialize)]
 struct Record {
+    #[serde(default)]
+    id: Option<String>,
     source: String,
     project: String,
     title: String,
@@ -60,10 +63,28 @@ fn alive(_: u32) -> bool {
     false
 }
 
-fn parse(bytes: &[u8]) -> Option<Activity> {
+pub(super) fn valid_id(id: &str) -> bool {
+    id.len() == 64 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+impl Activity {
+    pub(super) fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+// Files from older hooks have no id. Their name is the same hash.
+fn parse(bytes: &[u8], stem: &str) -> Option<Activity> {
     let r: Record = serde_json::from_slice(bytes).ok()?;
+    let id = r.id.clone().unwrap_or_else(|| stem.to_owned());
+    if !valid_id(&id) {
+        return None;
+    }
     if !matches!(r.source.as_str(), "codex" | "claude")
-        || !matches!(r.state.as_str(), "running" | "input" | "background" | "out_of_usage")
+        || !matches!(
+            r.state.as_str(),
+            "running" | "input" | "background" | "out_of_usage"
+        )
         || r.project.is_empty()
         || r.project.len() > 255
         || r.title.is_empty()
@@ -80,6 +101,7 @@ fn parse(bytes: &[u8]) -> Option<Activity> {
         return None;
     }
     Some(Activity {
+        id,
         source: r.source,
         project: r.project,
         title: r.title,
@@ -119,7 +141,7 @@ fn collect_from(dir: &Path) -> Vec<Activity> {
             }
             let mut buf = Vec::new();
             options
-                .open(path)
+                .open(&path)
                 .ok()?
                 .take(8193)
                 .read_to_end(&mut buf)
@@ -127,7 +149,7 @@ fn collect_from(dir: &Path) -> Vec<Activity> {
             if buf.len() > 8192 {
                 return None;
             }
-            parse(&buf)
+            parse(&buf, path.file_stem()?.to_str()?)
         })
         .collect()
 }
@@ -143,21 +165,32 @@ mod tests {
     use super::*;
     #[test]
     fn validates_and_limits_output() {
-        let value = serde_json::json!({"source":"codex","project":"app","title":"Session","state":"input","since":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:00:00Z","pid":std::process::id(),"secret":"hidden"});
-        let activity = parse(&serde_json::to_vec(&value).unwrap()).unwrap();
+        let id = "a".repeat(64);
+        let value = serde_json::json!({"id":id,"source":"codex","project":"app","title":"Session","state":"input","since":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:00:00Z","pid":std::process::id(),"secret":"hidden"});
+        let parse =
+            |v: &serde_json::Value, stem: &str| parse(&serde_json::to_vec(v).unwrap(), stem);
+        let activity = parse(&value, "x").unwrap();
+        assert_eq!(activity.id(), id);
         assert_eq!(
             serde_json::to_value(activity)
                 .unwrap()
                 .as_object()
                 .unwrap()
                 .len(),
-            5
+            6
         );
         let mut limited = value.clone();
         limited["state"] = "out_of_usage".into();
-        assert!(parse(&serde_json::to_vec(&limited).unwrap()).is_some());
-        let mut invalid = value;
+        assert!(parse(&limited, "x").is_some());
+        let mut invalid = value.clone();
         invalid["project"] = "../secret".into();
-        assert!(parse(&serde_json::to_vec(&invalid).unwrap()).is_none());
+        assert!(parse(&invalid, "x").is_none());
+        let mut bad_id = value.clone();
+        bad_id["id"] = "A".repeat(64).into();
+        assert!(parse(&bad_id, &id).is_none());
+        let mut old = value;
+        old.as_object_mut().unwrap().remove("id");
+        assert_eq!(parse(&old, &id).unwrap().id(), id);
+        assert!(parse(&old, "not-hex").is_none());
     }
 }

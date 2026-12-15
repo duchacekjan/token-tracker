@@ -391,6 +391,7 @@ pub fn run() {
             commands::get_version_label,
             quota::get_quota_windows,
             remote::remote_display,
+            remote::ignored_activities,
             activity_hooks::activity_hooks,
             quota::refresh_antigravity_quota,
             quota::refresh_quota_auth,

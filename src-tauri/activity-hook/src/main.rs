@@ -284,7 +284,7 @@ fn run(source: &str, event: Value, root: &Path) -> Result<(), Box<dyn std::error
         } else {
             &now
         };
-        let value = json!({"source":source,"project":project,"title":title,"state":state,"since":since,"pid":pid,"updated":now});
+        let value = json!({"id":id,"source":source,"project":project,"title":title,"state":state,"since":since,"pid":pid,"updated":now});
         for (target, value) in [
             (
                 &meta,
@@ -331,6 +331,7 @@ mod tests {
         let path = dir.path().join(format!("{key}.json"));
         let read = || serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(read()["state"], "running");
+        assert_eq!(read()["id"], key);
         assert!(!read().to_string().contains("private"));
         let mut q = event("PreToolUse");
         q["tool_name"] = "AskUserQuestion".into();

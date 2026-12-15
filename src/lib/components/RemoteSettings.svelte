@@ -46,6 +46,20 @@
     }
   }
 
+  let ignored = $state(0);
+  let ignoredBusy = $state(false);
+  async function ignoredSessions(restore: boolean) {
+    if (ignoredBusy) return;
+    ignoredBusy = true;
+    try {
+      ignored = await invoke<number>("ignored_activities", { restore });
+    } catch (e) {
+      error = String(e);
+    } finally {
+      ignoredBusy = false;
+    }
+  }
+
   async function run(action: string, value = "", name?: string) {
     if (busy || (active && action === "status")) return false;
     const current = ++request;
@@ -87,7 +101,8 @@
     run("status");
     manageHook("codex", "status");
     manageHook("claude", "status");
-    const timer = setInterval(() => run("status"), 1000);
+    ignoredSessions(false);
+    const timer = setInterval(() => { run("status"); ignoredSessions(false); }, 1000);
     return () => clearInterval(timer);
   });
 </script>
@@ -235,6 +250,10 @@
     </details>
     {#if hook?.message}<p role={hook.status === "error" ? "alert" : "status"}>{hook.message}</p>{/if}
   {/each}
+  <div class="preference">
+    <span>Ignored sessions ({ignored})</span>
+    <button disabled={ignoredBusy || ignored === 0} onclick={() => ignoredSessions(true)}>Restore ignored sessions</button>
+  </div>
   <p>Installed checks the configuration and helper. It does not check hook trust or live execution.</p>
 </div>
 

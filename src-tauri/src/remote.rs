@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     convert::Infallible,
     fs,
     net::{Ipv4Addr, SocketAddr, TcpListener},
@@ -179,7 +179,70 @@ impl Access {
         Ok(())
     }
 }
+// Hidden session ids, persisted so a hidden session stays hidden across restarts.
+struct Ignored {
+    path: PathBuf,
+    ids: Mutex<BTreeSet<String>>,
+}
+impl Ignored {
+    fn load(path: PathBuf) -> Self {
+        let ids = fs::read(&path)
+            .ok()
+            .and_then(|d| serde_json::from_slice::<BTreeSet<String>>(&d).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|id| activity::valid_id(id))
+            .collect();
+        Self {
+            path,
+            ids: Mutex::new(ids),
+        }
+    }
+    fn save(&self, ids: &BTreeSet<String>) {
+        let write = || -> std::io::Result<()> {
+            let dir = self.path.parent().unwrap_or(Path::new("."));
+            fs::create_dir_all(dir)?;
+            let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+            serde_json::to_writer(&mut tmp, ids)?;
+            tmp.persist(&self.path)?;
+            Ok(())
+        };
+        let _ = write();
+    }
+    fn contains(&self, id: &str) -> bool {
+        self.ids.lock().unwrap().contains(id)
+    }
+    fn count(&self) -> usize {
+        self.ids.lock().unwrap().len()
+    }
+    fn insert(&self, id: &str) {
+        let mut ids = self.ids.lock().unwrap();
+        if ids.insert(id.to_owned()) {
+            self.save(&ids);
+        }
+    }
+    fn clear(&self) {
+        let mut ids = self.ids.lock().unwrap();
+        if !ids.is_empty() {
+            ids.clear();
+            self.save(&ids);
+        }
+    }
+    // Keep only ids that still have a hook file, so the list cannot grow forever.
+    fn prune(&self, present: &BTreeSet<&str>) {
+        let mut ids = self.ids.lock().unwrap();
+        let before = ids.len();
+        ids.retain(|id| present.contains(id.as_str()));
+        if ids.len() != before {
+            self.save(&ids);
+        }
+    }
+}
+fn ignored_path(app: &tauri::AppHandle) -> anyhow::Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join("ignored-activities.json"))
+}
 struct Server {
+    ignored: Ignored,
     interface: (String, Ipv4Addr, Ipv4Addr),
     dir: PathBuf,
     host: String,
@@ -437,6 +500,30 @@ async fn snapshot(
     let value = client_data(s.data.borrow().clone(), &uri);
     Ok(([("x-display-build", DISPLAY_BUILD.as_str())], Json(value)).into_response())
 }
+async fn ignore_activity(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Code, Code> {
+    if !s.authorized(&key(&s, &h)?) {
+        return Err(Code::UNAUTHORIZED);
+    }
+    let id = body
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| activity::valid_id(id))
+        .ok_or(Code::BAD_REQUEST)?;
+    s.ignored.insert(id);
+    s.data.send_if_modified(|value| {
+        let Some(items) = value.get_mut("activities").and_then(Value::as_array_mut) else {
+            return false;
+        };
+        let before = items.len();
+        items.retain(|item| item["id"] != id);
+        items.len() != before
+    });
+    Ok(Code::NO_CONTENT)
+}
 async fn events(
     State(s): State<Shared>,
     h: HeaderMap,
@@ -676,6 +763,7 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
             if let Some(activities) = previous.get("activities").and_then(Value::as_array) {
                 let visible: Vec<Value> = activities
                     .iter()
+                    .filter(|item| !item["id"].as_str().is_some_and(|id| s.ignored.contains(id)))
                     .filter(|item| {
                         value["rows"]
                             .as_array()
@@ -691,6 +779,12 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
         if active && activity_last.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
             activity_last = Some(Instant::now());
             if let Ok(activities) = tokio::task::spawn_blocking(activity::collect).await {
+                s.ignored
+                    .prune(&activities.iter().map(|a| a.id()).collect());
+                let activities: Vec<_> = activities
+                    .into_iter()
+                    .filter(|a| !s.ignored.contains(a.id()))
+                    .collect();
                 let mut value = s.data.borrow().clone();
                 if let Some(rows) = value.get("rows").and_then(Value::as_array) {
                     let activities = serde_json::to_value(activities).unwrap_or_default();
@@ -735,6 +829,7 @@ async fn start(app: tauri::AppHandle, lan: &Lan) -> anyhow::Result<Shared> {
         .and_then(|d| serde_json::from_slice(&d).ok())
         .unwrap_or_default();
     let s = Arc::new(Server {
+        ignored: Ignored::load(ignored_path(&app)?),
         interface,
         dir,
         host: format!("{name}:{PORT}"),
@@ -765,10 +860,33 @@ fn routes(s: &Shared) -> Router {
         .route("/disconnect", post(disconnect))
         .route("/snapshot", get(snapshot))
         .route("/events", get(events))
+        .route("/activities/ignore", post(ignore_activity))
         .fallback(get(asset))
         .layer(axum::extract::DefaultBodyLimit::max(256))
         .layer(middleware::from_fn_with_state(s.clone(), guard))
         .with_state(s.clone())
+}
+
+// Count of hidden sessions, and a way to show them again. Works with sharing off.
+#[tauri::command]
+pub async fn ignored_activities(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Remote>,
+    restore: bool,
+) -> Result<usize, String> {
+    let session = state.0.lock().await;
+    let fallback;
+    let ignored = match &session.running {
+        Some(active) => &active.server.ignored,
+        None => {
+            fallback = Ignored::load(ignored_path(&app).map_err(|e| e.to_string())?);
+            &fallback
+        }
+    };
+    if restore {
+        ignored.clear();
+    }
+    Ok(ignored.count())
 }
 
 #[tauri::command]
@@ -1001,6 +1119,7 @@ mod tests {
         let code = invite.code.clone();
         let qr = invite.token.clone();
         let s = Arc::new(Server {
+            ignored: Ignored::load(temp.path().join("ignored-activities.json")),
             interface: (
                 "wifi".into(),
                 "192.168.10.5".parse().unwrap(),
@@ -1158,7 +1277,8 @@ mod tests {
                 crate::commands::version_label()
             )));
         }
-        let activity = json!({"source":"codex","project":"example","title":"Working","state":"running","since":"2026-12-15T00:00:00Z"});
+        let id = "b".repeat(64);
+        let activity = json!({"id":id,"source":"codex","project":"example","title":"Working","state":"running","since":"2026-12-15T00:00:00Z"});
         s.data
             .send_replace(json!({"version":1,"activities":[activity.clone()]}));
         let auth = cookie.split(';').next().unwrap();
@@ -1196,6 +1316,48 @@ mod tests {
         let default_chunk = stream.chunk().await.unwrap().unwrap();
         assert!(String::from_utf8_lossy(&default_chunk).contains("version"));
         assert!(!String::from_utf8_lossy(&default_chunk).contains("activities"));
+        let ignore = |auth: Option<&str>, body: Value| {
+            let mut request = client
+                .post(format!("{url}/activities/ignore"))
+                .header("origin", &url)
+                .header("x-display", "1")
+                .json(&body);
+            if let Some(auth) = auth {
+                request = request.header("cookie", auth);
+            }
+            request.send()
+        };
+        assert_eq!(ignore(None, json!({"id":id})).await.unwrap().status(), 401);
+        assert_eq!(s.ignored.count(), 0);
+        for bad in [
+            json!({"id":"short"}),
+            json!({"id":"B".repeat(64)}),
+            json!({"id":7}),
+            json!({}),
+        ] {
+            assert_eq!(ignore(Some(auth), bad).await.unwrap().status(), 400);
+        }
+        assert_eq!(
+            ignore(Some(auth), json!({"id":id})).await.unwrap().status(),
+            204
+        );
+        assert!(s.ignored.contains(&id));
+        let pushed =
+            String::from_utf8_lossy(&opted_stream.chunk().await.unwrap().unwrap()).into_owned();
+        assert!(pushed.contains("\"activities\":[]"), "{pushed}");
+        let after: Value = client
+            .get(format!("{url}/snapshot?activities=1"))
+            .header("cookie", auth)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(after["activities"], json!([]));
+        assert!(stream.chunk().await.unwrap().is_some());
+        s.ignored.prune(&BTreeSet::new());
+        assert_eq!(s.ignored.count(), 0);
         s.access.lock().unwrap().devices.remove(&hash);
         assert!(stream.chunk().await.unwrap().is_none());
         assert!(opted_stream.chunk().await.unwrap().is_none());
