@@ -1134,12 +1134,58 @@ mod tests {
         #[cfg(display_assets)]
         {
             let html = client.get(&url).send().await.unwrap().text().await.unwrap();
+            let script = html
+                .split("src=\"/")
+                .nth(1)
+                .unwrap()
+                .split('"')
+                .next()
+                .unwrap();
+            let response = client.get(format!("{url}/{script}")).send().await.unwrap();
+            assert_eq!(response.status(), 200);
+            assert_eq!(
+                response.bytes().await.unwrap().as_ref(),
+                fs::read(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../dist/remote")
+                        .join(script)
+                )
+                .unwrap()
+            );
             assert!(html.contains(&format!(r#"<meta name="display-build" content="{build}">"#)));
             assert!(html.contains(&format!(
                 r#"<meta name="display-version" content="{}">"#,
                 crate::commands::version_label()
             )));
         }
+        let activity = json!({"source":"codex","project":"example","title":"Working","state":"running","since":"2026-12-15T00:00:00Z"});
+        s.data
+            .send_replace(json!({"version":1,"activities":[activity.clone()]}));
+        let auth = cookie.split(';').next().unwrap();
+        for path in ["snapshot", "snapshot?activities=1"] {
+            let value: Value = client
+                .get(format!("{url}/{path}"))
+                .header("cookie", auth)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if path.contains('?') {
+                assert_eq!(value["activities"], json!([activity]));
+            } else {
+                assert!(value.get("activities").is_none());
+            }
+        }
+        let mut opted_stream = client
+            .get(format!("{url}/events?activities=1"))
+            .header("cookie", auth)
+            .send()
+            .await
+            .unwrap();
+        let opted = opted_stream.chunk().await.unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&opted).contains("\"activities\""));
         let mut stream = client
             .get(format!("{url}/events"))
             .header("cookie", cookie.split(';').next().unwrap())
@@ -1147,11 +1193,12 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(stream.headers()["cache-control"], "no-store");
-        assert!(
-            String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("version")
-        );
+        let default_chunk = stream.chunk().await.unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&default_chunk).contains("version"));
+        assert!(!String::from_utf8_lossy(&default_chunk).contains("activities"));
         s.access.lock().unwrap().devices.remove(&hash);
         assert!(stream.chunk().await.unwrap().is_none());
+        assert!(opted_stream.chunk().await.unwrap().is_none());
         s.stop();
         task.await.unwrap().unwrap();
     }
