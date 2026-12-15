@@ -424,6 +424,51 @@ test("footer falls back to the bundled version without the meta tag", async ({ p
   await expect(page.locator("footer .version")).toHaveText("v" + version);
 });
 
+test("Keep awake explains unavailable support", async ({ page }) => {
+  await page.addInitScript(() => { Object.defineProperty(navigator, "wakeLock", { value: undefined, configurable: true }); });
+  await display(page, 1);
+  await page.goto("/src/display/index.html");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("switch", { name: "Keep awake" })).toBeDisabled();
+  await expect(page.getByText("Keep awake is not supported by this browser.")).toBeVisible();
+});
+
+test("Keep awake explains the secure context requirement", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "isSecureContext", { value: false, configurable: true });
+    Object.defineProperty(navigator, "wakeLock", { value: undefined, configurable: true });
+  });
+  await display(page, 1);
+  await page.goto("/src/display/index.html");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("switch", { name: "Keep awake" })).toBeDisabled();
+  await expect(page.getByText("Keep awake requires HTTPS or localhost.")).toBeVisible();
+});
+
+test("Keep awake requests and releases a lock and saves the preference", async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as any).wakeRequests = 0;
+    (window as any).wakeReleases = 0;
+    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: {
+      request: async () => { (window as any).wakeRequests++; return { release: async () => { (window as any).wakeReleases++; } }; },
+    } });
+  });
+  await display(page, 1);
+  await page.goto("/src/display/index.html");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const toggle = page.getByRole("switch", { name: "Keep awake" });
+  await toggle.check();
+  await expect.poll(() => page.evaluate(() => (window as any).wakeRequests)).toBe(1);
+  await expect.poll(() => page.evaluate(() => localStorage.awake)).toBe("true");
+  await page.reload();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(toggle).toBeChecked();
+  await expect.poll(() => page.evaluate(() => (window as any).wakeRequests)).toBe(1);
+  await toggle.uncheck();
+  await expect.poll(() => page.evaluate(() => (window as any).wakeReleases)).toBe(1);
+  await expect.poll(() => page.evaluate(() => localStorage.awake)).toBe("false");
+});
+
 for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone", { width: 390, height: 844 }]] as const) {
   test("footer shows version left and update time right on " + name, async ({ page }) => {
     await page.addInitScript(() => {
