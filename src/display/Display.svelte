@@ -15,7 +15,7 @@
     status: string;
     usage: Record<string, { tokens: number | null; cost: number | null; coverage: string }>;
   };
-  type Activity = { source: Source; project: string; title: string; state: "input" | "running" | "background"; since: string };
+  type Activity = { source: Source; project: string; title: string; state: "input" | "running" | "background" | "out_of_usage"; since: string };
   type Snapshot = {
     activities?: Activity[];
     version: number;
@@ -351,6 +351,13 @@
     order = order.map((id) => (active.has(id) ? visible.shift()! : id));
   }
   let drag = -1;
+  function elapsed(since: string, time: number) {
+    const minutes = Math.max(0, Math.floor((time - Date.parse(since)) / 60000)) || 0;
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor((minutes % 1440) / 60);
+    const remainder = minutes % 60;
+    return [days && `${days}d`, hours && `${hours}h`, (remainder || (!days && !hours)) && `${remainder}m`].filter(Boolean).join(" ");
+  }
   function reset(value: string | null, time: number) {
     if (!value) return "";
     const m = Math.ceil((Date.parse(value) - time) / 60000);
@@ -554,9 +561,9 @@
                 <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length || "None"}</span></div>
                 {#each activities as activity}
                   <div class="activity">
-                    <svg class="activity-icon" class:warning={activity.state === "input"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={activity.state === "input" ? "M12 7v6m0 3v1" : activity.state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
-                    <div class="activity-copy"><strong>{activity.title}</strong><small>{activity.project}</small><small class:warning={activity.state === "input"}>{activity.state === "input" ? "Needs input" : activity.state === "background" ? "Background task" : "Running"}</small></div>
-                    <small>{Math.max(0, Math.floor((now - Date.parse(activity.since)) / 60000))} min</small>
+                    <svg class="activity-icon" class:warning={activity.state === "input" || activity.state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={activity.state === "input" || activity.state === "out_of_usage" ? "M12 7v6m0 3v1" : activity.state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
+                    <div class="activity-copy"><strong>{activity.title}</strong><small>{activity.project}</small><small class:warning={activity.state === "input" || activity.state === "out_of_usage"}>{activity.state === "input" ? "Needs input" : activity.state === "out_of_usage" ? "Out of usage" : activity.state === "background" ? "Background task" : "Running"}</small></div>
+                    <small>{elapsed(activity.since, now)}</small>
                   </div>
                 {/each}
               </section>
