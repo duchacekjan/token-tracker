@@ -75,7 +75,7 @@ for (const count of [1, 2, 3, 4]) {
     await expect(page.getByRole("button", { name: "Progress bar", exact: true })).toHaveAttribute("aria-pressed", "true");
     if (count > 1) await page.getByLabel("Move codex up").click();
     for (const [index, period] of ["Today", "Week", "Month", "Billing"].entries()) {
-      await page.getByLabel(period, { exact: true }).check();
+      await page.getByLabel("Usage period").selectOption(period);
       await expect(page.locator(".usage").first()).toContainText(index + 1 + " MTok");
       await expect(page.locator(".usage").first()).toContainText("$123,45" + (6 + index) + ".78");
     }
@@ -279,7 +279,7 @@ test.describe("phone display", () => {
           await page.getByRole("button", { name: "Settings" }).tap();
           await fits();
           await page.getByRole("button", { name: layout, exact: true }).tap();
-          await page.getByLabel("Billing").tap();
+          await page.getByLabel("Usage period").selectOption("Billing");
           await page.getByRole("button", { name: "Close" }).tap();
           await expect(page.locator(".usage")).toHaveCount(2);
           await expect(page.locator(".usage").first()).toContainText("$123,459.78");
@@ -551,7 +551,7 @@ test("active sessions show input first, respect settings and hide offline", asyn
     return route.fulfill({ json: snapshot });
   });
   await page.goto("/src/display/index.html");
-  const section = page.getByRole("region", { name: "Active sessions" });
+  const section = page.locator("article").filter({ hasText: "Codex" }).getByRole("region", { name: "Active sessions" });
   await expect(section).toContainText("Review");
   await expect(section.locator(".activity").first()).toContainText("Needs input");
   await expect(section).toContainText("Background task");
@@ -560,6 +560,7 @@ test("active sessions show input first, respect settings and hide offline", asyn
   await page.getByRole("button", { name: "Settings" }).click();
   const toggle = page.getByRole("switch", { name: "Show active sessions" });
   await expect(toggle).toBeChecked();
+  await expect(toggle).toHaveCSS("appearance", "none");
   await toggle.uncheck();
   await expect(section).toHaveCount(0);
   await expect.poll(() => queries.at(-1)).toBe("");
@@ -584,8 +585,9 @@ test("session updates stream through running, input and idle", async ({ page }) 
   await page.goto("/src/display/index.html");
   await expect(page.locator("article")).toHaveCount(2);
   expect(await page.evaluate(() => (window as any).streamUrl)).toBe("/events?activities=1");
-  const section = page.getByRole("region", { name: "Active sessions" });
-  await expect(section).toHaveCount(0);
+  const section = page.locator("article").filter({ hasText: "Codex" }).getByRole("region", { name: "Active sessions" });
+  await expect(section).toContainText("Active session");
+  await expect(section).toContainText("None");
   const send = async (state: string | null) => {
     snapshot.activities = state ? [{ source: "codex", project: "Demo", title: "Work", state, since: new Date().toISOString() }] : [];
     await page.evaluate(value => (window as any).stream.onmessage({ data: JSON.stringify(value) }), snapshot);
@@ -595,7 +597,7 @@ test("session updates stream through running, input and idle", async ({ page }) 
   await send("input");
   await expect(section).toContainText("Needs input");
   await send(null);
-  await expect(section).toHaveCount(0);
+  await expect(section).toContainText("None");
 });
 
 test('carousel advances one harness, pauses for settings and saves interval', async ({ page }) => {
