@@ -107,6 +107,12 @@
     lastInteraction = Date.now();
   }
   function interact() { lastInteraction = Date.now(); }
+  function isScrollableContent(target: EventTarget | null) {
+    const element = target instanceof Element ? target : null;
+    if (element?.closest(".activities")) return true;
+    const quota = element?.closest(".quota-content");
+    return !!quota && quota.scrollHeight > quota.clientHeight;
+  }
 
   let order = $state<Source[]>(JSON.parse(localStorage.order || "[]"));
   let rows = $derived([...(data?.rows ?? [])].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
@@ -496,12 +502,12 @@
       <div role="region" aria-label="Harness cards" class="cards" class:single={rows.length === 1} class:vertical={rows.length > 2}
         onpointerdown={() => { interacting = true; interact(); }} onscroll={interact} onwheel={(event) => {
           interact();
-          if (rows.length <= 2 || (event.target as Element).closest(".activities")) return;
+          if (rows.length <= 2 || isScrollableContent(event.target)) return;
           if (Math.abs(event.deltaY) > 5) { event.preventDefault(); const time = Date.now(); if (time - wheelAt > 600) navigate(event.deltaY > 0 ? 1 : -1); wheelAt = time; }
         }}
         ontouchstart={(event) => { interact(); touchStart = event.touches[0].clientY; }}
         ontouchend={(event) => {
-          if (rows.length <= 2 || (event.target as Element).closest(".activities")) return;
+          if (rows.length <= 2 || isScrollableContent(event.target)) return;
           const distance = touchStart - event.changedTouches[0].clientY;
           if (Math.abs(distance) > 40) navigate(distance > 0 ? 1 : -1);
         }}>
@@ -962,6 +968,7 @@
       padding: var(--space-2) var(--space-3);
       gap: var(--space-1);
     }
+    .quota-content { gap: var(--space-1); }
     .cards h2, .cards .meter b {
       font-size: var(--stat-value-size);
     }
@@ -1000,7 +1007,7 @@
   @media (max-height: 480px) and (min-width: 601px) {
     .cards { display: flex; flex-direction: column; }
     .cards article { width: 100%; flex-direction: row; align-items: stretch; }
-    .quota-content { flex: 1; }
+    .quota-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; gap: 0; }
     .activities { flex: 1; border-top: 0; border-left: 1px solid var(--border); padding-top: 0; padding-left: var(--space-2); }
     .activity { padding-block: 0; }
   }
