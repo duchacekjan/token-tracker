@@ -6,7 +6,7 @@ Departures from the design system in `design-system/`. Add an entry to "Approved
 
 | Date | What | Where | Why | Approved by |
 | --- | --- | --- | --- | --- |
-| _None_ | | | | |
+| 2026-12-15 | New `--info` blue token (light `#0369a1`, dark `#38bdf8`) for the Background task state | `src/app.css`, `design-system/tokens.json`, `design-system/README.md`, `src/display/Display.svelte` | Background task needs a distinct blue; no info token existed | Jan Ducháček, in chat |
 
 The 2026-12-14 label-colour deviation was replaced by the `quota-warning-text`, `quota-critical-text` and `quota-blocked-text` tokens (system change approved by Jan Ducháček, 2026-12-14).
 

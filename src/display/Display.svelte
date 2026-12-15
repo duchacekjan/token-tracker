@@ -630,8 +630,8 @@
                     ontouchend={(event) => event.stopPropagation()}>
                     {#if activity.id}<button type="button" class="ignore-button" aria-label={"Ignore session " + activity.title} onclick={() => ignoreActivity(activity.id!)}>Ignore</button>{/if}
                     <div class="activity">
-                      <svg class="activity-icon" class:running={state === "running"} class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
-                      <div class="activity-copy"><strong class="activity-project">{activity.project}</strong><span class="activity-sub"><small class="activity-label">{activity.title === "Session " + shortId ? "Session" : activity.title}</small>{#if shortId}<small class="activity-id">{shortId}</small>{/if}</span><small class="activity-state" class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
+                      <svg class="activity-icon" class:running={state === "running"} class:background={state === "background"} class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
+                      <div class="activity-copy"><strong class="activity-project">{activity.project}</strong><span class="activity-sub"><small class="activity-label">{activity.title === "Session " + shortId ? "Session" : activity.title}</small>{#if shortId}<small class="activity-id">{shortId}</small>{/if}</span><small class="activity-state" class:background={state === "background"} class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
                       <small class="activity-elapsed">{elapsed(activity.since, now)}</small>
                     </div>
                   </div>
@@ -780,6 +780,7 @@
   .activity { padding: var(--space-2) 0; }
   .activity-icon { grid-row: 1 / 4; grid-column: 1; width: var(--space-4); height: var(--space-4); color: var(--muted); }
   .activity-icon.running { color: var(--codex); }
+  .activity-icon.background, .activity-state.background { color: var(--info); }
   .activity-icon.warning { color: var(--warn); }
   .activity-copy { display: contents; }
   .activity-project { grid-column: 2; grid-row: 1; margin-left: 0; justify-self: start; max-width: 100%; }

@@ -896,15 +896,17 @@ test("default session title hides duplicate hash and ids right-align with elapse
   expect(await left(".activity-state")).toBeCloseTo(await left(".activity-label"), 0);
 });
 
-test("activity icon is green when running and amber when out of usage", async ({ page }) => {
+test("activity icon is green when running, blue in background and amber when out of usage", async ({ page }) => {
   await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
-  const activities = [idActivity, { ...idActivity, id: "c".repeat(64), state: "out_of_usage" }];
+  const activities = [idActivity, { ...idActivity, id: "c".repeat(64), state: "out_of_usage" }, { ...idActivity, id: "d".repeat(64), state: "background" }];
   await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities } }));
   await page.goto("/src/display/index.html");
   const color = (n: number) => page.locator(".activity-row").nth(n).locator(".activity-icon").evaluate(el => getComputedStyle(el).color);
   const token = (name: string) => page.evaluate(n => { const e = document.createElement("i"); e.style.color = `var(${n})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, name);
   expect(await color(0)).toBe(await token("--codex"));
   expect(await color(1)).toBe(await token("--warn"));
+  expect(await color(2)).toBe(await token("--info"));
+  expect(await page.locator(".activity-row").nth(2).locator(".activity-state").evaluate(el => getComputedStyle(el).color)).toBe(await token("--info"));
 });
 
 const holdSetup = async (page: Page, routeIgnore?: (body: any, header: string | undefined) => void) => {
