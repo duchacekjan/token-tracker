@@ -670,3 +670,30 @@ test('carousel dots and wheel navigate while session scrolling stays local', asy
   await page.mouse.wheel(0, 250);
   await expect.poll(names).toEqual(['Gemini', 'Antigravity']);
 });
+
+test('touch swipe scrolls sessions locally and swipes cards between harnesses', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const activities = Array.from({ length: 20 }, (_, i) => ({ source: 'codex', project: 'Demo', title: `Task ${i}`, state: 'running', since: new Date().toISOString() }));
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route('**/snapshot*', route => route.fulfill({ json: { version: 1, remaining: true, rows, updated: new Date().toISOString(), activities } }));
+  await page.goto('/src/display/index.html');
+  await page.getByRole('button', { name: 'Show harnesses 2 and 3' }).tap();
+  const names = () => page.locator('article h2').allTextContents();
+  await expect.poll(names).toEqual(['Codex', 'Gemini']);
+  const cdp = await context.newCDPSession(page);
+  const swipe = async (x: number, y: number) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 20 * i }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const list = page.locator('.activities').first();
+  const bounds = (await list.boundingBox())!;
+  await swipe(bounds.x + bounds.width / 2, bounds.y + bounds.height - 10);
+  await expect.poll(async () => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(names).toEqual(['Codex', 'Gemini']);
+  const heading = (await page.locator('article h2').first().boundingBox())!;
+  await swipe(heading.x + heading.width / 2, heading.y + 10);
+  await expect.poll(names).toEqual(['Gemini', 'Antigravity']);
+  await context.close();
+});
