@@ -147,10 +147,10 @@ test("quota cards leave extra viewport height below the content", async ({ page 
   await page.goto("/src/display/index.html");
   const card = page.locator("article");
   await expect(card).toHaveCSS("row-gap", "8px");
-  const height = (await card.boundingBox())!.height;
+  const area = page.locator(".cards");
+  expect((await card.boundingBox())!.height).toBeGreaterThan((await area.boundingBox())!.height * 0.9);
   await page.setViewportSize({ width: 820, height: 1180 });
-  await expect.poll(async () => (await card.boundingBox())!.height).toBe(height);
-  expect((await page.locator(".cards").boundingBox())!.height).toBeGreaterThanOrEqual(height);
+  await expect.poll(async () => (await card.boundingBox())!.height <= (await area.boundingBox())!.height / 2 + 1).toBe(true);
 });
 
 test.describe("phone display", () => {
