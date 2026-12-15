@@ -291,7 +291,8 @@ test.describe("phone display", () => {
           const reset = meter.locator("small");
           await expect(reset).toContainText("Resets in");
           expect((await reset.boundingBox())!.y).toBeLessThan((await meter.locator("b").boundingBox())!.y + 10);
-          expect(first!.x).toBeCloseTo(second!.x, 0);
+          if (size.width > size.height) expect(second!.x).toBeGreaterThan(first!.x);
+          else expect(first!.x).toBeCloseTo(second!.x, 0);
           if (layout === "Ring") await expect(page.locator(".ring-row")).toHaveCount(2);
         }
       }
@@ -695,5 +696,44 @@ test('touch swipe scrolls sessions locally and swipes cards between harnesses', 
   const heading = (await page.locator('article h2').first().boundingBox())!;
   await swipe(heading.x + heading.width / 2, heading.y + 10);
   await expect.poll(names).toEqual(['Gemini', 'Antigravity']);
+  await context.close();
+});
+
+test('landscape carousel fills height and swipes horizontally', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const activities = Array.from({ length: 20 }, (_, i) => ({ source: 'codex', project: 'Demo', title: `Task ${i}`, state: 'running', since: new Date().toISOString() }));
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route('**/snapshot*', route => route.fulfill({ json: { version: 1, remaining: true, rows, updated: new Date().toISOString(), activities } }));
+  await page.goto('/src/display/index.html');
+  const cards = page.locator('article');
+  const names = () => cards.locator('h2').allTextContents();
+  await expect.poll(names).toEqual(['Claude', 'Codex']);
+  const checkGeometry = async () => {
+    const first = (await cards.nth(0).boundingBox())!;
+    const second = (await cards.nth(1).boundingBox())!;
+    const area = (await page.locator('.cards').boundingBox())!;
+    expect(second.x).toBeGreaterThan(first.x);
+    expect(first.y).toBeCloseTo(second.y, 0);
+    expect(first.height).toBeGreaterThan(area.height * 0.9);
+  };
+  await checkGeometry();
+  await page.getByRole('button', { name: 'Show harnesses 2 and 3' }).tap();
+  await expect.poll(names).toEqual(['Codex', 'Gemini']);
+  const list = page.locator('.activities').first();
+  await expect.poll(() => list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  const cdp = await context.newCDPSession(page);
+  const box = (await cards.first().locator('h2').boundingBox())!;
+  const x = box.x + box.width - 10, y = box.y + box.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 5; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - i * 20, y }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(names).toEqual(['Gemini', 'Antigravity']);
+  await page.getByRole('button', { name: 'Show harnesses 1 and 2' }).tap();
+  await expect.poll(names).toEqual(['Claude', 'Codex']);
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await checkGeometry();
   await context.close();
 });
