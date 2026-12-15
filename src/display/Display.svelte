@@ -78,8 +78,8 @@
   let networkLost = $state(!navigator.onLine);
   let dialog: HTMLDialogElement;
   let backdropPress = false;
-  function outsideDialog(event: MouseEvent | PointerEvent) {
-    const bounds = dialog.getBoundingClientRect();
+  function outsideDialog(event: MouseEvent | PointerEvent, target: HTMLDialogElement = dialog) {
+    const bounds = target.getBoundingClientRect();
     return event.clientX < bounds.left || event.clientX > bounds.right ||
       event.clientY < bounds.top || event.clientY > bounds.bottom;
   }
@@ -101,7 +101,12 @@
   let touchStart = 0;
   let touchStartX = 0;
   let interacting = false;
-  let openId = $state<string | null>(null);
+  let ignoreDialog: HTMLDialogElement;
+  let ignoreBackdropPress = false;
+  let ignoreTarget = $state<{ id: string; project: string; shortId: string } | null>(null);
+  let ignoreOpen = $state(false);
+  let ignoreRow: HTMLElement | null = null;
+  let ignoreOpenedAt = 0;
   let ignoredIds = $state<string[]>([]);
   const HOLD_MS = 500;
   const HOLD_SLOP = 10;
@@ -111,30 +116,43 @@
     if (hold) clearTimeout(hold.timer);
     hold = null;
   }
-  function rowDown(event: PointerEvent, id: string | undefined) {
+  function askIgnore(row: HTMLElement, activity: { id?: string; project: string }, held = false) {
+    if (!activity.id) return;
+    ignoreRow = row;
+    ignoreTarget = { id: activity.id, project: activity.project, shortId: activity.id.slice(0, 6) };
+    ignoreOpen = true;
+    ignoreOpenedAt = held ? Date.now() : 0;
+    ignoreDialog.showModal();
+    interact();
+  }
+  function rowKey(event: KeyboardEvent, activity: { id?: string; project: string }) {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " " || event.key === "ContextMenu") {
+      event.preventDefault();
+      askIgnore(event.currentTarget as HTMLElement, activity);
+    }
+  }
+  function rowDown(event: PointerEvent, activity: { id?: string; project: string }) {
     suppressClick = false;
-    if (!id || (event.pointerType === "mouse" && event.button !== 0)) return;
-    if ((event.target as Element).closest(".ignore-button")) return;
+    if (!activity.id || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const row = event.currentTarget as HTMLElement;
     cancelHold();
     hold = {
       pointerId: event.pointerId, x: event.clientX, y: event.clientY,
       timer: setTimeout(() => {
         hold = null;
-        openId = id;
         suppressClick = true;
-        interact();
+        askIgnore(row, activity, true);
       }, HOLD_MS),
     };
   }
   function rowMove(event: PointerEvent) {
     if (hold && event.pointerId === hold.pointerId && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > HOLD_SLOP) cancelHold();
   }
-  function rowClick(event: MouseEvent, id: string | undefined) {
-    if (suppressClick) { suppressClick = false; return; }
-    if (id && openId === id && !(event.target as Element).closest(".ignore-button")) openId = null;
+  function rowClick() {
+    suppressClick = false;
   }
   async function ignoreActivity(id: string) {
-    openId = null;
     if (!ignoredIds.includes(id)) ignoredIds = [...ignoredIds, id];
     try {
       const response = await post("/activities/ignore", { id });
@@ -369,7 +387,7 @@
     window.addEventListener("pageshow", restorePage);
     const timer = setInterval(() => {
       now = Date.now();
-      if (rows.length > 2 && !document.hidden && !settingsOpen && !interacting && now - lastInteraction >= interval * 1000) navigate(1);
+      if (rows.length > 2 && !document.hidden && !settingsOpen && !ignoreOpen && !interacting && now - lastInteraction >= interval * 1000) navigate(1);
     }, 1000);
     lock();
     if (challenge) pair(challenge);
@@ -472,7 +490,6 @@
     {#if !offlineDisplay}<small>{reset(w.resetsAt, now)}</small>{/if}
   </div>
 {/snippet}
-<svelte:window onpointerdown={(event) => { if (openId && !(event.target as Element | null)?.closest?.(".activity-row.revealed")) openId = null; }} />
 
 <div class="display" class:standalone>
   <header>
@@ -616,19 +633,18 @@
                 {#each activities as activity}
                   {@const state = activityState(activity, row)}
                   {@const shortId = activity.id?.slice(0, 6)}
-                  {@const revealed = !!activity.id && openId === activity.id}
-                  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-                  <!-- Long-press gesture (touch, pen, mouse); the keyboard path is the always-tabbable Ignore button. -->
-                  <div class="activity-row" class:revealed
-                    onpointerdown={(event) => rowDown(event, activity.id)}
+                  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+                  <!-- Long press (touch, pen, mouse) or Enter, Space or ContextMenu on the focused row opens the ignore dialog. -->
+                  <div class="activity-row" role="group" tabindex={activity.id ? 0 : undefined} aria-label={activity.project + " " + (shortId ?? "") + ", press and hold or Enter to ignore"}
+                    onkeydown={(event) => rowKey(event, activity)}
+                    onpointerdown={(event) => rowDown(event, activity)}
                     onpointermove={rowMove}
                     onpointerup={cancelHold}
                     onpointercancel={cancelHold}
                     onpointerleave={cancelHold}
-                    onclick={(event) => rowClick(event, activity.id)}
+                    onclick={rowClick}
                     oncontextmenu={(event) => event.preventDefault()}
                     ontouchend={(event) => event.stopPropagation()}>
-                    {#if activity.id}<button type="button" class="ignore-button" aria-label={"Ignore session " + activity.title} onclick={() => ignoreActivity(activity.id!)}>Ignore</button>{/if}
                     <div class="activity">
                       <svg class="activity-icon" class:running={state === "running"} class:background={state === "background"} class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
                       <div class="activity-copy"><strong class="activity-project">{activity.project}</strong><span class="activity-sub"><small class="activity-label">{activity.title === "Session " + shortId ? "Session" : activity.title}</small>{#if shortId}<small class="activity-id">{shortId}</small>{/if}</span><small class="activity-state" class:background={state === "background"} class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
@@ -748,6 +764,28 @@
   {/if}
 </dialog>
 
+<dialog bind:this={ignoreDialog} class="confirm" aria-labelledby="ignore-title" aria-describedby="ignore-body"
+  onclose={() => { ignoreOpen = false; interact(); if (ignoreRow?.isConnected) ignoreRow.focus(); ignoreRow = null; }}
+  onpointerdown={(event) => { ignoreBackdropPress = outsideDialog(event, ignoreDialog); }}
+  onpointercancel={() => { ignoreBackdropPress = false; }}
+  onclickcapture={(event) => {
+    // The click synthesized when the opening long press is released lands on the new dialog; drop it.
+    if (ignoreOpenedAt && Date.now() - ignoreOpenedAt < 400) { event.stopPropagation(); event.preventDefault(); ignoreBackdropPress = false; }
+  }}
+  onclick={(event) => {
+    if (ignoreBackdropPress && outsideDialog(event, ignoreDialog)) ignoreDialog.close();
+    ignoreBackdropPress = false;
+  }}>
+  <h2 id="ignore-title">Ignore this session?</h2>
+  {#if ignoreTarget}
+    <p id="ignore-body"><strong>{ignoreTarget.project} · {ignoreTarget.shortId}</strong><br />It is hidden on all paired displays until restored in desktop Settings.</p>
+  {/if}
+  <div class="actions confirm-actions">
+    <button type="button" onclick={() => ignoreDialog.close()}>Cancel</button>
+    <button type="button" class="primary" onclick={() => { const target = ignoreTarget; ignoreDialog.close(); if (target) ignoreActivity(target.id); }}>Ignore</button>
+  </div>
+</dialog>
+
 <style>
   :global(body) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   :global(input, textarea) { user-select: text; -webkit-user-select: text; }
@@ -769,12 +807,11 @@
   .activity { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: start; }
   .activity-heading { padding-bottom: var(--space-2); }
   .activity-heading strong { margin-left: 0; text-align: left; }
-  .activity-row { --ignore-width: calc(2 * var(--nav-button-size)); position: relative; overflow: hidden; border-top: 1px solid var(--border); touch-action: pan-y; }
-  .activity-row { -webkit-touch-callout: none; }
-  .activity-row .activity { position: relative; background: var(--surface); }
-  .activity-row.revealed .activity, .activity-row:focus-within .activity { transform: translateX(calc(-1 * var(--ignore-width))); }
-  .ignore-button { position: absolute; top: 0; right: 0; bottom: 0; width: var(--ignore-width); border: 0; border-radius: 0; background: var(--danger); color: var(--accent-text); opacity: 0; pointer-events: none; }
-  .activity-row.revealed .ignore-button, .activity-row:focus-within .ignore-button { opacity: 1; pointer-events: auto; }
+  .activity-row { border-top: 1px solid var(--border); touch-action: pan-y; -webkit-touch-callout: none; }
+  .activity-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .confirm p { margin-top: var(--space-2); line-height: 1.5; }
+  .confirm-actions { justify-content: flex-end; margin-top: var(--space-4); }
+  .confirm-actions button { height: var(--control-height); }
   .activity-sub { display: contents; }
   .activity-id { color: var(--muted); font-variant-numeric: tabular-nums; }
   .activity { padding: var(--space-2) 0; }

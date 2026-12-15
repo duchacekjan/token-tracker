@@ -922,23 +922,31 @@ const holdSetup = async (page: Page, routeIgnore?: (body: any, header: string | 
   await page.goto("/src/display/index.html");
 };
 
-test("mouse hold reveals Ignore, button posts id and hides row", async ({ page }) => {
-  let body: any;
-  let header: string | undefined;
-  await holdSetup(page, (b, h) => { body = b; header = h; });
+const holdMouse = async (page: Page, ms = 600) => {
   const box = (await page.locator(".activity-row").boundingBox())!;
   await page.mouse.move(box.x + 40, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(ms);
   await page.mouse.up();
-  await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
-  await page.getByRole("button", { name: "Ignore session Label" }).click();
+  await page.waitForTimeout(450);
+};
+const confirm = (page: Page) => page.getByRole("dialog", { name: "Ignore this session?" });
+
+test("mouse hold opens ignore dialog, Ignore posts id and hides row", async ({ page }) => {
+  let body: any;
+  let header: string | undefined;
+  await holdSetup(page, (b, h) => { body = b; header = h; });
+  await holdMouse(page);
+  await expect(confirm(page)).toBeVisible();
+  await expect(confirm(page)).toContainText("Proj · abcdef");
+  await confirm(page).getByRole("button", { name: "Ignore", exact: true }).click();
+  await expect(confirm(page)).toBeHidden();
   await expect(page.locator(".activity")).toHaveCount(0);
   expect(body).toEqual({ id: hashId });
   expect(header).toBe("1");
 });
 
-test("touch hold reveals Ignore, button posts id and hides row", async ({ browser }) => {
+test("touch hold opens ignore dialog, Ignore posts id and hides row", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   let body: any;
@@ -950,15 +958,35 @@ test("touch hold reveals Ignore, button posts id and hides row", async ({ browse
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + 40, y }] });
   await page.waitForTimeout(700);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
-  await page.getByRole("button", { name: "Ignore session Label" }).tap();
+  await expect(confirm(page)).toBeVisible();
+  await page.waitForTimeout(450);
+  await confirm(page).getByRole("button", { name: "Ignore", exact: true }).tap();
   await expect(page.locator(".activity")).toHaveCount(0);
   expect(body).toEqual({ id: hashId });
   expect(header).toBe("1");
   await context.close();
 });
 
-test("quick tap and hold-then-move do not reveal; tapping revealed row closes it", async ({ page }) => {
+test("Cancel and Escape close the ignore dialog without posting and refocus the row", async ({ page }) => {
+  let posts = 0;
+  await holdSetup(page, () => { posts++; });
+  await holdMouse(page);
+  await confirm(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm(page)).toBeHidden();
+  await expect(page.locator(".activity-row")).toBeFocused();
+  await holdMouse(page);
+  await expect(confirm(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(confirm(page)).toBeHidden();
+  await expect(page.locator(".activity-row")).toBeFocused();
+  await holdMouse(page);
+  await page.mouse.click(2, 2);
+  await expect(confirm(page)).toBeHidden();
+  await expect(page.locator(".activity")).toHaveCount(1);
+  expect(posts).toBe(0);
+});
+
+test("quick tap and hold-then-move do not open the ignore dialog", async ({ page }) => {
   await holdSetup(page);
   const box = (await page.locator(".activity-row").boundingBox())!;
   const x = box.x + 40, y = box.y + box.height / 2;
@@ -967,19 +995,12 @@ test("quick tap and hold-then-move do not reveal; tapping revealed row closes it
   await page.waitForTimeout(100);
   await page.mouse.up();
   await page.waitForTimeout(600);
-  await expect(page.locator(".activity-row.revealed")).toHaveCount(0);
+  await expect(confirm(page)).toBeHidden();
   await page.mouse.down();
   await page.mouse.move(x + 30, y, { steps: 3 });
   await page.waitForTimeout(700);
   await page.mouse.up();
-  await expect(page.locator(".activity-row.revealed")).toHaveCount(0);
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.waitForTimeout(600);
-  await page.mouse.up();
-  await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
-  await page.mouse.click(box.x + 20, y);
-  await expect(page.locator(".activity-row.revealed")).toHaveCount(0);
+  await expect(confirm(page)).toBeHidden();
 });
 
 test("web display text is not selectable but inputs are", async ({ page }) => {
@@ -994,28 +1015,29 @@ test("web display text is not selectable but inputs are", async ({ page }) => {
   expect(pairing).toBe("text");
 });
 
-test("keyboard Tab reaches Ignore, reveals row and Enter posts", async ({ page }) => {
-  let body: any;
-  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
-  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
-  await page.route("**/activities/ignore", route => { body = route.request().postDataJSON(); return route.fulfill({ status: 204 }); });
-  await page.goto("/src/display/index.html");
-  const button = page.getByRole("button", { name: "Ignore session Label" });
-  for (let i = 0; i < 30 && !(await button.evaluate(el => el === document.activeElement)); i++) await page.keyboard.press("Tab");
-  await expect(button).toBeFocused();
-  await expect(button).toHaveCSS("opacity", "1");
-  await page.keyboard.press("Enter");
-  await expect(page.locator(".activity")).toHaveCount(0);
-  expect(body).toEqual({ id: hashId });
-});
+for (const key of ["Enter", "Space", "ContextMenu"]) {
+  test(`keyboard ${key} on focused row opens ignore dialog and Ignore posts`, async ({ page }) => {
+    let body: any;
+    await holdSetup(page, b => { body = b; });
+    const row = page.locator(".activity-row");
+    for (let i = 0; i < 30 && !(await row.evaluate(el => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await expect(row).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(confirm(page)).toBeVisible();
+    await confirm(page).getByRole("button", { name: "Ignore", exact: true }).click();
+    await expect(page.locator(".activity")).toHaveCount(0);
+    expect(body).toEqual({ id: hashId });
+  });
+}
 
 test("failed ignore restores the row", async ({ page }) => {
   await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
   await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
   await page.route("**/activities/ignore", route => route.fulfill({ status: 500 }));
   await page.goto("/src/display/index.html");
-  await page.getByRole("button", { name: "Ignore session Label" }).focus();
+  await page.locator(".activity-row").focus();
   await page.keyboard.press("Enter");
+  await confirm(page).getByRole("button", { name: "Ignore", exact: true }).click();
   await expect(page.locator(".activity")).toHaveCount(1);
 });
 
@@ -1033,7 +1055,7 @@ test("row hold in landscape does not change cards", async ({ browser }) => {
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x + 30, y }] });
   await page.waitForTimeout(700);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
+  await expect(confirm(page)).toBeVisible();
   expect(await names()).toEqual(before);
   await context.close();
 });
