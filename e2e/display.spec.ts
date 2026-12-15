@@ -488,6 +488,7 @@ test("offline stages retain, mute, and clear data across layouts", async ({ page
         await expect(page.locator(".meter small").first()).toContainText("Resets in");
       }
       const fill = layout === "Ring" ? page.locator(".ring-fill").first() : page.locator(".track div").first();
+      if (layout === "Ring" && stage !== "muted") { await expect(fill).toHaveCount(0); continue; }
       const color = await fill.evaluate((el, rings) => rings ? getComputedStyle(el).stroke : getComputedStyle(el).backgroundColor, layout === "Ring");
       expect(color).toBe(muted);
     }
@@ -569,5 +570,29 @@ test("active sessions show input first, respect settings and hide offline", asyn
   await page.getByRole("button", { name: "Close" }).click();
   await expect(section).toBeVisible();
   await page.evaluate(() => (window as any).stream.onerror());
+  await expect(section).toHaveCount(0);
+});
+
+test("session updates stream through running, input and idle", async ({ page }) => {
+  const snapshot = { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [] as any[] };
+  await page.addInitScript(() => { (window as any).EventSource = class {
+    constructor(url: string) { (window as any).stream = this; (window as any).streamUrl = url; }
+    close() {}
+  }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: snapshot }));
+  await page.goto("/src/display/index.html");
+  await expect(page.locator("article")).toHaveCount(2);
+  expect(await page.evaluate(() => (window as any).streamUrl)).toBe("/events?activities=1");
+  const section = page.getByRole("region", { name: "Active sessions" });
+  await expect(section).toHaveCount(0);
+  const send = async (state: string | null) => {
+    snapshot.activities = state ? [{ source: "codex", project: "Demo", title: "Work", state, since: new Date().toISOString() }] : [];
+    await page.evaluate(value => (window as any).stream.onmessage({ data: JSON.stringify(value) }), snapshot);
+  };
+  await send("running");
+  await expect(section).toContainText("Running");
+  await send("input");
+  await expect(section).toContainText("Needs input");
+  await send(null);
   await expect(section).toHaveCount(0);
 });
