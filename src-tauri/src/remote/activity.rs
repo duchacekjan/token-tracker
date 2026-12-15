@@ -63,7 +63,7 @@ fn alive(_: u32) -> bool {
 fn parse(bytes: &[u8]) -> Option<Activity> {
     let r: Record = serde_json::from_slice(bytes).ok()?;
     if !matches!(r.source.as_str(), "codex" | "claude")
-        || !matches!(r.state.as_str(), "running" | "input" | "background")
+        || !matches!(r.state.as_str(), "running" | "input" | "background" | "out_of_usage")
         || r.project.is_empty()
         || r.project.len() > 255
         || r.title.is_empty()
@@ -153,6 +153,9 @@ mod tests {
                 .len(),
             5
         );
+        let mut limited = value.clone();
+        limited["state"] = "out_of_usage".into();
+        assert!(parse(&serde_json::to_vec(&limited).unwrap()).is_some());
         let mut invalid = value;
         invalid["project"] = "../secret".into();
         assert!(parse(&serde_json::to_vec(&invalid).unwrap()).is_none());

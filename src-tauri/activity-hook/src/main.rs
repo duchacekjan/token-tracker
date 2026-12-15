@@ -140,7 +140,10 @@ fn run(source: &str, event: Value, root: &Path) -> Result<(), Box<dyn std::error
     }
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let kind = strv(&event, "hook_event_name");
-        if ["SessionEnd", "Interrupt", "StopFailure"].contains(&kind)
+        let limit =
+            source == "claude" && kind == "StopFailure" && strv(&event, "error") == "rate_limit";
+        if ["SessionEnd", "Interrupt"].contains(&kind)
+            || (kind == "StopFailure" && !limit)
             || (kind == "SessionStart" && strv(&event, "source") != "compact")
         {
             let _ = fs::remove_file(&path);
@@ -180,6 +183,11 @@ fn run(source: &str, event: Value, root: &Path) -> Result<(), Box<dyn std::error
             )
         });
         match (kind, agent) {
+            ("StopFailure", _) if limit => {
+                agents.clear();
+                pending.clear();
+                foreground = Some("out_of_usage".into());
+            }
             ("SubagentStart", Some(a)) => {
                 if !agents.contains(&a) {
                     agents.push(a)

@@ -45,6 +45,12 @@ test("hook records only approved fields and clears on stop", async () => {
     run("SubagentStop", { agent_id: "agent-secret" });
     assert.deepEqual(await readdir(dir), []);
     run("UserPromptSubmit");
+    run("StopFailure", { error: "rate_limit", error_details: "sensitive" });
+    const limited = JSON.parse(await readFile(join(dir, file), "utf8"));
+    assert.equal(limited.state, "out_of_usage");
+    assert.ok(!JSON.stringify(limited).includes("sensitive"));
+    run("UserPromptSubmit");
+    assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "running");
     run("StopFailure");
     assert.deepEqual(await readdir(dir), []);
     run("UserPromptSubmit");
