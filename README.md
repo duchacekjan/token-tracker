@@ -52,11 +52,15 @@ A connected stream keeps a shared desktop refresh running about once per minute.
 
 ### Active session hooks
 
-Remote Display shows active sessions under their harness card when supported hooks report them. Needs input appears first. Running turns and reported subagents appear as Running or Background task. Background task remains after the foreground turn ends while a reported subagent is still active. Idle and completed sessions are hidden, and the list disappears when the display becomes stale. Only Codex and Claude Code hooks are supported. Sessions without hooks do not appear.
+Remote Display shows active sessions under their harness card when supported hooks report them. Needs input appears first. Elapsed time uses compact days, hours and minutes such as `1d 2h 5m`. Claude's explicit rate-limit failure appears as **Out of usage**. Transient rate limiting without a matching hook event may go unreported. Running turns and reported subagents appear as Running or Background task. Background task remains after the foreground turn ends while a reported subagent is still active. Idle and completed sessions are hidden, and the list disappears when the display becomes stale. Only Codex and Claude Code hooks are supported. Sessions without hooks do not appear.
 
 Open desktop **Settings → Active session tracking** using the Settings navigation link, or scroll to the section in Remote Display. Select **Check hooks** to recheck the configuration and helper, then select **Install** for each harness you want to track. **Update** refreshes an outdated installation. **Uninstall** removes Token Tracker's hook entries and keeps other hooks and settings. The shared helper is removed when neither harness uses it and both configurations can be checked. Token Tracker refreshes its owned helper on launch after an app update.
 
-Codex requires you to review and trust new hooks. Open `/hooks` in Codex and approve the Token Tracker entries. The Installed status checks the configuration and helper only. It cannot verify Codex trust or live execution. Start a new turn after installing and verify activity on the paired display. If a configuration is malformed, fix it before retrying. Symbolic links in configuration paths are rejected.
+Expand **Set hooks as trusted** for each harness. In Codex Desktop, open **Settings → Hooks → From Config → User config**. Expand each entry, verify the executable is `token-tracker-hook` (or `token-tracker-hook.exe`) with argument `codex`, then trust and enable matching entries. Hook numbers can vary. In Codex CLI, use `/hooks` to review and trust the matching entries.
+
+Claude Code does not require separate approval for each hook. In Desktop, start a local session in the Code tab and accept workspace trust only for folders you trust. In the CLI, use `/hooks` to inspect the executable with argument `claude`. Quoted executable paths are normal.
+
+Installed checks the configuration and helper only. It cannot verify trust or live execution. Start a new turn and check the paired display for activity. If a configuration is malformed, fix it before retrying. Symbolic links in configuration paths are rejected.
 
 For manual setup, merge the relevant example into your existing configuration.
 
