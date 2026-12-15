@@ -630,7 +630,7 @@
                     ontouchend={(event) => event.stopPropagation()}>
                     {#if activity.id}<button type="button" class="ignore-button" aria-label={"Ignore session " + activity.title} onclick={() => ignoreActivity(activity.id!)}>Ignore</button>{/if}
                     <div class="activity">
-                      <svg class="activity-icon" class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
+                      <svg class="activity-icon" class:running={state === "running"} class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
                       <div class="activity-copy"><strong class="activity-project">{activity.project}</strong><span class="activity-sub"><small class="activity-label">{activity.title === "Session " + shortId ? "Session" : activity.title}</small>{#if shortId}<small class="activity-id">{shortId}</small>{/if}</span><small class="activity-state" class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
                       <small class="activity-elapsed">{elapsed(activity.since, now)}</small>
                     </div>
@@ -779,9 +779,10 @@
   .activity-id { color: var(--muted); font-variant-numeric: tabular-nums; }
   .activity { padding: var(--space-2) 0; }
   .activity-icon { grid-row: 1 / 4; grid-column: 1; width: var(--space-4); height: var(--space-4); color: var(--muted); }
+  .activity-icon.running { color: var(--codex); }
   .activity-icon.warning { color: var(--warn); }
   .activity-copy { display: contents; }
-  .activity-project { grid-column: 2; grid-row: 1; }
+  .activity-project { grid-column: 2; grid-row: 1; margin-left: 0; justify-self: start; max-width: 100%; }
   .activity-label { grid-column: 2; grid-row: 2; }
   .activity-state { grid-column: 2; grid-row: 3; }
   .activity-elapsed { grid-column: 3; grid-row: 1; }
