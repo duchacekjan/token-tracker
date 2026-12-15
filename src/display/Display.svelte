@@ -120,6 +120,7 @@
   let visibleRows = $derived(rows.length > 2 ? rows.slice(Math.min(page, rows.length - 2), Math.min(page, rows.length - 2) + 2) : rows);
   $effect(() => { if (page > Math.max(0, rows.length - 2)) page = Math.max(0, rows.length - 2); });
   let awake = $state(localStorage.awake === "true");
+  const wakeSupported = !!navigator.wakeLock;
   let wake: WakeLockSentinel | undefined;
   let wakeError = $state(false);
   let stale = $derived(data && (status !== "Connected" || now - Date.parse(data.updated) > 125000));
@@ -650,11 +651,13 @@
       <button aria-pressed={theme === option} onclick={() => (theme = option)}>{option}</button>
     {/each}
   </div>
-  {#if "wakeLock" in navigator}
-    <label class="awake">
-      Keep awake <input type="checkbox" bind:checked={awake} onchange={() => setTimeout(lock)} />
-    </label>
-    {#if wakeError}<p class="warning" role="alert">Wake lock unavailable</p>{/if}
+  <label class="awake">
+    Keep awake <input class="switch" type="checkbox" role="switch" bind:checked={awake} disabled={!wakeSupported} onchange={() => setTimeout(lock)} />
+  </label>
+  {#if !wakeSupported}
+    <small>{!window.isSecureContext ? "Keep awake requires HTTPS or localhost." : "Keep awake is not supported by this browser."}</small>
+  {:else if wakeError}
+    <p class="warning" role="alert">Wake lock unavailable</p>
   {/if}
   <div class="actions">
     <button onclick={reloadFromDesktop} disabled={reloading}>
