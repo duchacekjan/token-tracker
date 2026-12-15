@@ -67,7 +67,7 @@ for (const count of [1, 2, 3, 4]) {
     if (count === 1) await page.addInitScript(() => { localStorage.layout = "Grid"; });
     await display(page, count);
     await page.goto("/src/display/index.html");
-    await expect(page.locator("article")).toHaveCount(count);
+    await expect(page.locator("article")).toHaveCount(Math.min(count, 2));
     await expect(page.locator(".meter b").first()).toHaveText("58%");
     await expect(page.locator("footer")).toContainText("Updated");
     await expect(page.locator("footer")).not.toContainText("Quota");
@@ -88,8 +88,8 @@ for (const count of [1, 2, 3, 4]) {
       await page.setViewportSize({ width, height });
       for (const layout of ["Progress bar", "Ring"]) {
         await page.getByRole("button", { name: layout, exact: true }).click();
-        await expect(page.locator(".usage")).toHaveCount(count);
-        if (layout === "Ring") await expect(page.locator(".ring-row")).toHaveCount(count);
+        await expect(page.locator(".usage")).toHaveCount(Math.min(count, 2));
+        if (layout === "Ring") await expect(page.locator(".ring-row")).toHaveCount(Math.min(count, 2));
         expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBeTruthy();
       }
     }
@@ -272,7 +272,7 @@ test.describe("phone display", () => {
       expect(await fields.evaluateAll(nodes => nodes.map(n => (n as HTMLInputElement).value).join(""))).toBe("00AZ12B3");
       await fits();
       await page.getByRole("button", { name: "Pair display" }).tap();
-      await expect(page.locator("article")).toHaveCount(4);
+      await expect(page.locator("article")).toHaveCount(2);
       for (const size of [{ width, height }, { width: height, height: width }]) {
         await page.setViewportSize(size);
         for (const layout of ["Progress bar", "Ring"]) {
@@ -281,7 +281,7 @@ test.describe("phone display", () => {
           await page.getByRole("button", { name: layout, exact: true }).tap();
           await page.getByLabel("Billing").tap();
           await page.getByRole("button", { name: "Close" }).tap();
-          await expect(page.locator(".usage")).toHaveCount(4);
+          await expect(page.locator(".usage")).toHaveCount(2);
           await expect(page.locator(".usage").first()).toContainText("$123,459.78");
           await fits();
           const cards = page.locator("article");
@@ -291,8 +291,8 @@ test.describe("phone display", () => {
           const reset = meter.locator("small");
           await expect(reset).toContainText("Resets in");
           expect((await reset.boundingBox())!.y).toBeLessThan((await meter.locator("b").boundingBox())!.y + 10);
-          expect(first!.x === second!.x).toBe(size.width <= 600);
-          if (layout === "Ring") await expect(page.locator(".ring-row")).toHaveCount(4);
+          expect(first!.x).toBeCloseTo(second!.x, 0);
+          if (layout === "Ring") await expect(page.locator(".ring-row")).toHaveCount(2);
         }
       }
     });
@@ -595,4 +595,29 @@ test("session updates stream through running, input and idle", async ({ page }) 
   await expect(section).toContainText("Needs input");
   await send(null);
   await expect(section).toHaveCount(0);
+});
+
+test('carousel advances one harness, pauses for settings and saves interval', async ({ page }) => {
+  await page.clock.install();
+  await display(page, 4);
+  await page.goto("/src/display/index.html");
+  const cards = page.getByRole('region', { name: 'Harness cards' });
+  const names = () => cards.locator('article h2').allTextContents();
+  await expect.poll(names).toEqual(['Claude', 'Codex']);
+  await page.clock.fastForward('00:10');
+  await expect.poll(names).toEqual(['Codex', 'Gemini']);
+  await page.clock.fastForward('00:10');
+  await expect.poll(names).toEqual(['Gemini', 'Antigravity']);
+  await page.clock.fastForward('00:10');
+  await expect.poll(names).toEqual(['Claude', 'Codex']);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const interval = page.getByLabel('Autoscroll interval');
+  await expect(interval).toHaveValue('10');
+  await interval.selectOption('15');
+  await page.clock.fastForward('00:30');
+  await expect.poll(names).toEqual(['Claude', 'Codex']);
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(interval).toHaveValue('15');
 });
