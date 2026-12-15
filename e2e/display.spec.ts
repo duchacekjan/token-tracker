@@ -594,6 +594,32 @@ test("browser network loss immediately shows the final offline state", async ({ 
   await expect(page.locator(".meter b").first()).toHaveText("58%");
 });
 
+test("limited sessions show their state and compact elapsed time", async ({ page }) => {
+  const now = new Date("2026-12-15T12:00:00Z");
+  await page.clock.install({ time: now });
+  const snapshot = {
+    version: 1, remaining: true, rows: rows.slice(0, 1), updated: now.toISOString(),
+    activities: [196, 2201, 0].map((minutes, index) => ({
+      source: "claude", project: "Demo", title: `Task ${index}`,
+      state: "out_of_usage", since: new Date(now.getTime() - minutes * 60_000).toISOString(),
+    })),
+  };
+  await page.addInitScript(() => { (window as any).EventSource = class { constructor() { (window as any).stream = this; } close() {} }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: snapshot }));
+  await page.goto("/src/display/index.html");
+  const activities = page.locator(".activity");
+  await expect(activities).toHaveCount(3);
+  for (const [index, duration] of ["3h 16m", "1d 12h 41m", "0m"].entries()) {
+    await expect(activities.nth(index)).toContainText("Out of usage");
+    await expect(activities.nth(index)).not.toContainText("Running");
+    await expect(activities.nth(index)).toContainText(duration);
+  }
+  snapshot.activities[0].state = "running";
+  await page.evaluate(value => (window as any).stream.onmessage({ data: JSON.stringify(value) }), snapshot);
+  await expect(activities.first()).toContainText("Running");
+  await expect(activities.first()).not.toContainText("Out of usage");
+});
+
 test("active sessions show input first, respect settings and hide offline", async ({ page }) => {
   const snapshot = {
     version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(),
