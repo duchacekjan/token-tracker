@@ -103,8 +103,41 @@
   let interacting = false;
   let openId = $state<string | null>(null);
   let ignoredIds = $state<string[]>([]);
-  let rowX = 0;
-  let rowY = 0;
+  const SWIPE_OPEN = 48;
+  let rowDrag: { pointerId: number; x: number; y: number; width: number; base: number; active: boolean } | null = null;
+  let dragId = $state<string | null>(null);
+  let dragX = $state(0);
+  function rowDown(event: PointerEvent, id: string | undefined) {
+    if (!id || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const row = event.currentTarget as HTMLElement;
+    const width = row.querySelector<HTMLElement>(".ignore-button")?.offsetWidth ?? 0;
+    rowDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, width, base: openId === id ? -width : 0, active: false };
+  }
+  function rowMove(event: PointerEvent, id: string | undefined) {
+    if (!rowDrag || !id || event.pointerId !== rowDrag.pointerId) return;
+    const dx = event.clientX - rowDrag.x;
+    const dy = event.clientY - rowDrag.y;
+    if (!rowDrag.active) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return;
+      rowDrag.active = true;
+      dragId = id;
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    }
+    dragX = Math.max(-rowDrag.width, Math.min(0, rowDrag.base + dx));
+    interact();
+  }
+  function rowUp(event: PointerEvent, id: string | undefined) {
+    if (!rowDrag || event.pointerId !== rowDrag.pointerId) return;
+    const state = rowDrag;
+    rowDrag = null;
+    dragId = null;
+    if (!state.active || !id) return;
+    const dx = event.clientX - state.x;
+    if (state.base === 0) openId = dx <= -SWIPE_OPEN ? id : openId === id ? null : openId;
+    else openId = dx >= SWIPE_OPEN ? null : id;
+    interact();
+  }
+  function rowCancel() { rowDrag = null; dragId = null; }
   async function ignoreActivity(id: string) {
     openId = null;
     if (!ignoredIds.includes(id)) ignoredIds = [...ignoredIds, id];
@@ -590,22 +623,19 @@
                   {@const shortId = activity.id?.slice(0, 6)}
                   {@const revealed = !!activity.id && openId === activity.id}
                   <!-- svelte-ignore a11y_no_static_element_interactions -->
-                  <!-- Touch-only swipe gesture; the keyboard path is the always-tabbable Ignore button. -->
+                  <!-- Pointer swipe gesture (touch, pen, mouse); the keyboard path is the always-tabbable Ignore button. -->
                   <div class="activity-row" class:revealed
-                    ontouchstart={(event) => { rowX = event.touches[0].clientX; rowY = event.touches[0].clientY; }}
-                    ontouchend={(event) => {
-                      const dx = rowX - event.changedTouches[0].clientX;
-                      const dy = rowY - event.changedTouches[0].clientY;
-                      if (Math.abs(dx) <= 40 || Math.abs(dx) <= Math.abs(dy)) return;
-                      event.stopPropagation();
-                      interact();
-                      if (activity.id) openId = dx > 0 ? activity.id : null;
-                    }}>
+                    class:dragging={dragId === activity.id}
+                    onpointerdown={(event) => rowDown(event, activity.id)}
+                    onpointermove={(event) => rowMove(event, activity.id)}
+                    onpointerup={(event) => rowUp(event, activity.id)}
+                    onpointercancel={rowCancel}
+                    ontouchend={(event) => event.stopPropagation()}>
                     {#if activity.id}<button type="button" class="ignore-button" aria-label={"Ignore session " + activity.title} onclick={() => ignoreActivity(activity.id!)}>Ignore</button>{/if}
-                    <div class="activity">
+                    <div class="activity" style:transform={dragId && dragId === activity.id ? "translateX(" + dragX + "px)" : undefined}>
                       <svg class="activity-icon" class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
-                      <div class="activity-copy"><strong>{activity.project}</strong><span class="activity-sub"><small>{activity.title}</small>{#if shortId}<small class="activity-id">{shortId}</small>{/if}</span><small class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
-                      <small>{elapsed(activity.since, now)}</small>
+                      <div class="activity-copy"><strong class="activity-project">{activity.project}</strong><span class="activity-sub"><small class="activity-label">{activity.title === "Session " + shortId ? "Session" : activity.title}</small>{#if shortId}<small class="activity-id">{shortId}</small>{/if}</span><small class="activity-state" class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
+                      <small class="activity-elapsed">{elapsed(activity.since, now)}</small>
                     </div>
                   </div>
                 {/each}
@@ -736,21 +766,28 @@
   .ring-details { flex: 1; min-width: 0; }
   .quota-content { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
   .activities { min-height: var(--space-4); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); padding-top: var(--space-2); }
-  .activity-heading, .activity { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .activity-heading { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .activity { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: start; }
   .activity-heading { padding-bottom: var(--space-2); }
   .activity-heading strong { margin-left: 0; text-align: left; }
   .activity-row { --ignore-width: calc(2 * var(--nav-button-size)); position: relative; overflow: hidden; border-top: 1px solid var(--border); touch-action: pan-y; }
+  .activity-row.dragging { user-select: none; cursor: grabbing; }
   .activity-row .activity { position: relative; background: var(--surface); }
   .activity-row.revealed .activity, .activity-row:focus-within .activity { transform: translateX(calc(-1 * var(--ignore-width))); }
   .ignore-button { position: absolute; top: 0; right: 0; bottom: 0; width: var(--ignore-width); border: 0; border-radius: 0; background: var(--danger); color: var(--accent-text); opacity: 0; pointer-events: none; }
-  .activity-row.revealed .ignore-button, .activity-row:focus-within .ignore-button { opacity: 1; pointer-events: auto; }
-  .activity-sub { display: flex; justify-content: space-between; gap: var(--space-2); }
-  .activity-id { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .activity-row.revealed .ignore-button, .activity-row.dragging .ignore-button, .activity-row:focus-within .ignore-button { opacity: 1; pointer-events: auto; }
+  .activity-sub { display: contents; }
+  .activity-id { color: var(--muted); font-variant-numeric: tabular-nums; }
   .activity { padding: var(--space-2) 0; }
-  .activity-icon { width: var(--space-4); height: var(--space-4); flex: none; color: var(--muted); }
+  .activity-icon { grid-row: 1 / 4; grid-column: 1; width: var(--space-4); height: var(--space-4); color: var(--muted); }
   .activity-icon.warning { color: var(--warn); }
-  .activity-copy { flex: 1; min-width: 0; }
-  .activity > small { white-space: nowrap; }
+  .activity-copy { display: contents; }
+  .activity-project { grid-column: 2; grid-row: 1; }
+  .activity-label { grid-column: 2; grid-row: 2; }
+  .activity-state { grid-column: 2; grid-row: 3; }
+  .activity-elapsed { grid-column: 3; grid-row: 1; }
+  .activity-id { grid-column: 3; grid-row: 2; }
+  .activity-elapsed, .activity-id { justify-self: end; white-space: nowrap; }
   .activity strong, .activity small { display: block; text-align: left; overflow-wrap: anywhere; }
   .display,
   dialog {

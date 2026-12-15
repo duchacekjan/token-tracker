@@ -273,7 +273,7 @@ fn run(source: &str, event: Value, root: &Path) -> Result<(), Box<dyn std::error
             .ok()
             .map(|s| clean(&s))
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| format!("Session {}", &id[..6]));
+            .unwrap_or_else(|| "Session".to_owned());
         let project = Path::new(cwd)
             .file_name()
             .map(|s| clean(&s.to_string_lossy()))
@@ -332,6 +332,7 @@ mod tests {
         let read = || serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(read()["state"], "running");
         assert_eq!(read()["id"], key);
+        assert_eq!(read()["title"], "Session");
         assert!(!read().to_string().contains("private"));
         let mut q = event("PreToolUse");
         q["tool_name"] = "AskUserQuestion".into();

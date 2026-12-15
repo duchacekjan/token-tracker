@@ -879,6 +879,19 @@ test("activity row shows project, title and short id without copy button", async
   await expect(page.getByRole("button", { name: /copy/i })).toHaveCount(0);
 });
 
+test("default session title hides duplicate hash and ids right-align with elapsed time", async ({ page }) => {
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  const activities = [{ ...idActivity, title: "Session " + hashId.slice(0, 6) }, { ...idActivity, id: "b".repeat(64), title: "Custom" }];
+  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities } }));
+  await page.goto("/src/display/index.html");
+  const first = page.locator(".activity-row").first();
+  await expect(first.locator(".activity-label")).toHaveText("Session");
+  await expect(first.locator(".activity-id")).toHaveText(hashId.slice(0, 6));
+  await expect(page.locator(".activity-row").nth(1).locator(".activity-label")).toHaveText("Custom");
+  const right = async (selector: string) => first.locator(selector).evaluate(el => el.getBoundingClientRect().right);
+  expect(await right(".activity-id")).toBeCloseTo(await right(".activity-elapsed"), 0);
+});
+
 test("swipe left reveals Ignore, tap posts id and hides row", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
@@ -899,6 +912,54 @@ test("swipe left reveals Ignore, tap posts id and hides row", async ({ browser }
   await expect(page.locator(".activity")).toHaveCount(0);
   expect(body).toEqual({ id: hashId });
   expect(header).toBe("1");
+  await context.close();
+});
+
+test("mouse drag reveals Ignore, short drag and right drag do not leave it open", async ({ page }) => {
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
+  await page.goto("/src/display/index.html");
+  const box = (await page.locator(".activity-row").boundingBox())!;
+  const y = box.y + box.height / 2;
+  const drag = async (from: number, to: number) => {
+    await page.mouse.move(from, y);
+    await page.mouse.down();
+    await page.mouse.move((from + to) / 2, y + 2, { steps: 4 });
+    await page.mouse.move(to, y + 3, { steps: 4 });
+    await page.mouse.up();
+  };
+  await drag(box.x + box.width - 20, box.x + box.width - 50);
+  await expect(page.locator(".activity-row.revealed")).toHaveCount(0);
+  await drag(box.x + box.width - 20, box.x + box.width - 120);
+  await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
+  await drag(box.x + 40, box.x + 140);
+  await expect(page.locator(".activity-row.revealed")).toHaveCount(0);
+});
+
+test("touch swipe with vertical drift reveals Ignore, follows finger and right swipe closes", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
+  await page.goto("/src/display/index.html");
+  const cdp = await context.newCDPSession(page);
+  const box = (await page.locator(".activity-row").boundingBox())!;
+  const y = box.y + box.height / 2;
+  const touch = (type: string, x?: number, dy = 0) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: y + dy }] } as any);
+  await touch("touchStart", box.x + box.width - 20);
+  await touch("touchMove", box.x + box.width - 40, 3);
+  await touch("touchMove", box.x + box.width - 70, 6);
+  const moved = await page.locator(".activity-row .activity").evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m41);
+  expect(moved).toBeLessThan(0);
+  await touch("touchMove", box.x + box.width - 90, 8);
+  await touch("touchEnd");
+  await expect(page.locator(".activity-row.revealed")).toHaveCount(1);
+  await touch("touchStart", box.x + 40);
+  await touch("touchMove", box.x + 80, 2);
+  await touch("touchMove", box.x + 120, 4);
+  await touch("touchMove", box.x + 160, 4);
+  await touch("touchEnd");
+  await expect(page.locator(".activity-row.revealed")).toHaveCount(0);
   await context.close();
 });
 
