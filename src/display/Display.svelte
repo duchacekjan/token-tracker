@@ -614,6 +614,8 @@
   .ring-details { flex: 1; min-width: 0; }
   .activities { border-top: 1px solid var(--border); padding-top: var(--space-2); }
   .activity-heading, .activity { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .activity-heading { padding-bottom: var(--space-2); }
+  .activity-heading strong { margin-left: 0; text-align: left; }
   .activity { border-top: 1px solid var(--border); padding: var(--space-2) 0; }
   .activity-icon { width: var(--space-4); height: var(--space-4); flex: none; color: var(--muted); }
   .activity-icon.warning { color: var(--warn); }
