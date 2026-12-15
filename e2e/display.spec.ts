@@ -383,7 +383,21 @@ test("manual reload keeps the page offline and fetches the same build when avail
   await page.goto("/src/display/index.html");
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Ring" }).click();
-  const reload = page.getByRole("button", { name: "Reload from desktop" });
+  const interval = page.getByLabel("Autoscroll interval");
+  const period = page.getByLabel("Usage period");
+  await interval.selectOption("30");
+  await period.selectOption("Billing");
+  const disconnect = page.getByRole("button", { name: "Disconnect" });
+  const reload = page.getByRole("button", { name: "Refresh" });
+  await expect(reload.locator("svg")).toHaveCount(1);
+  await expect(disconnect.locator("svg")).toHaveCount(1);
+  const bounds = await Promise.all([interval, period, reload, disconnect].map(el => el.boundingBox()));
+  expect(bounds[0]!.width).toBeCloseTo(bounds[1]!.width, 1);
+  for (const box of bounds) {
+    expect(box!.height).toBeCloseTo(bounds[0]!.height, 1);
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  }
   await page.route("**/src/display/index.html", route => route.abort(), { times: 1 });
   await reload.click();
   await expect(page.getByRole("alert")).toContainText("Cannot reach the desktop");
@@ -586,13 +600,14 @@ test("session updates stream through running, input and idle", async ({ page }) 
   await expect(page.locator("article")).toHaveCount(2);
   expect(await page.evaluate(() => (window as any).streamUrl)).toBe("/events?activities=1");
   const section = page.locator("article").filter({ hasText: "Codex" }).getByRole("region", { name: "Active sessions" });
-  await expect(section).toContainText("Active session");
+  await expect(section).toContainText("Active sessions");
   await expect(section).toContainText("None");
   const send = async (state: string | null) => {
     snapshot.activities = state ? [{ source: "codex", project: "Demo", title: "Work", state, since: new Date().toISOString() }] : [];
     await page.evaluate(value => (window as any).stream.onmessage({ data: JSON.stringify(value) }), snapshot);
   };
   await send("running");
+  await expect(section.locator(".activity-heading strong")).toHaveText("Active sessions");
   await expect(section).toContainText("Running");
   await send("input");
   await expect(section).toContainText("Needs input");
