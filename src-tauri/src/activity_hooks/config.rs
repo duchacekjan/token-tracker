@@ -1,0 +1,137 @@
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Map, Value};
+use std::path::Path;
+
+pub(super) fn configure(
+    root: &mut Value,
+    source: &str,
+    executable: &Path,
+    action: &str,
+) -> Result<&'static str> {
+    let example = match source {
+        "codex" => include_str!("../../../scripts/activity-hook-examples/codex.json"),
+        "claude" => include_str!("../../../scripts/activity-hook-examples/claude.json"),
+        _ => bail!("Unknown hook source"),
+    };
+    if !matches!(action, "status" | "install" | "uninstall") {
+        bail!("Unknown hook action");
+    }
+    let path = executable
+        .to_str()
+        .context("Hook path is not valid Unicode")?;
+    if path.chars().any(|c| c.is_control()) {
+        bail!("Invalid hook path");
+    }
+    #[cfg(windows)]
+    let command = {
+        if path.contains(['"', '%', '!', '&', '|', '<', '>', '^']) {
+            bail!("Unsupported hook path characters");
+        }
+        format!("\"{path}\" {source}")
+    };
+    #[cfg(not(windows))]
+    let command = format!("'{}' {source}", path.replace('\'', "'\\''"));
+    let group = json!({"hooks": [{"type": "command", "command": command}]});
+    let examples: Value = serde_json::from_str(example)?;
+    let events = examples["hooks"]
+        .as_object()
+        .context("Invalid hook examples")?;
+    let object = root
+        .as_object_mut()
+        .context("Configuration must be an object")?;
+    if let Some(hooks) = object.get("hooks") {
+        let hooks = hooks.as_object().context("Hooks must be an object")?;
+        for (key, value) in hooks {
+            if !value.is_array() {
+                bail!("Hook event {key} must be an array");
+            }
+        }
+    }
+    let count = |hooks: Option<&Map<String, Value>>| -> usize {
+        events
+            .keys()
+            .map(|event| {
+                hooks
+                    .and_then(|h| h.get(event))
+                    .and_then(Value::as_array)
+                    .map_or(0, |groups| groups.iter().filter(|v| *v == &group).count())
+            })
+            .sum()
+    };
+    let found = count(object.get("hooks").and_then(Value::as_object));
+    if action == "status" {
+        return Ok(if found == 0 {
+            "missing"
+        } else if found == events.len()
+            && events.keys().all(|e| {
+                object["hooks"][e]
+                    .as_array()
+                    .is_some_and(|a| a.iter().filter(|v| *v == &group).count() == 1)
+            })
+        {
+            "installed"
+        } else {
+            "outdated"
+        });
+    }
+    if action == "uninstall" && found == 0 {
+        return Ok("missing");
+    }
+    let hooks = object
+        .entry("hooks")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .unwrap();
+    for event in events.keys() {
+        if action == "install" {
+            let groups = hooks
+                .entry(event.clone())
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .unwrap();
+            groups.retain(|v| v != &group);
+            groups.push(group.clone());
+        } else if let Some(groups) = hooks.get_mut(event).and_then(Value::as_array_mut) {
+            groups.retain(|v| v != &group);
+        }
+    }
+    Ok(if action == "install" {
+        "installed"
+    } else {
+        "missing"
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn preserves_other_hooks_and_handles_partial() {
+        let mut v = json!({"other": true, "hooks": {"Stop": [{"hooks": [{"type":"command","command":"other"}]}]}});
+        let path = Path::new("/tmp/token tracker/hook");
+        assert_eq!(
+            configure(&mut v, "codex", path, "status").unwrap(),
+            "missing"
+        );
+        configure(&mut v, "codex", path, "install").unwrap();
+        assert_eq!(
+            configure(&mut v, "codex", path, "status").unwrap(),
+            "installed"
+        );
+        v["hooks"]["Stop"].as_array_mut().unwrap().pop();
+        assert_eq!(
+            configure(&mut v, "codex", path, "status").unwrap(),
+            "outdated"
+        );
+        configure(&mut v, "codex", path, "uninstall").unwrap();
+        assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["command"], "other");
+        assert_eq!(v["other"], true);
+    }
+    #[test]
+    fn rejects_malformed_without_changes() {
+        let mut v = json!({"hooks": {"Stop": false}});
+        let before = v.clone();
+        assert!(configure(&mut v, "claude", Path::new("/tmp/hook"), "install").is_err());
+        assert_eq!(v, before);
+    }
+}
