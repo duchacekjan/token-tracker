@@ -99,6 +99,7 @@
   let page = $state(0);
   let lastInteraction = Date.now();
   let touchStart = 0;
+  let touchStartX = 0;
   let interacting = false;
   let wheelAt = 0;
   let settingsOpen = $state(false);
@@ -502,13 +503,20 @@
       <div role="region" aria-label="Harness cards" class="cards" class:single={rows.length === 1} class:vertical={rows.length > 2}
         onpointerdown={() => { interacting = true; interact(); }} onscroll={interact} onwheel={(event) => {
           interact();
-          if (rows.length <= 2 || isScrollableContent(event.target)) return;
-          if (Math.abs(event.deltaY) > 5) { event.preventDefault(); const time = Date.now(); if (time - wheelAt > 600) navigate(event.deltaY > 0 ? 1 : -1); wheelAt = time; }
+          if (rows.length <= 2) return;
+          const horizontal = matchMedia("(orientation: landscape)").matches;
+          const delta = horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+          if (isScrollableContent(event.target) && !(horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY))) return;
+          if (Math.abs(delta) > 5) { event.preventDefault(); const time = Date.now(); if (time - wheelAt > 600) navigate(delta > 0 ? 1 : -1); wheelAt = time; }
         }}
-        ontouchstart={(event) => { interact(); touchStart = event.touches[0].clientY; }}
+        ontouchstart={(event) => { interact(); touchStart = event.touches[0].clientY; touchStartX = event.touches[0].clientX; }}
         ontouchend={(event) => {
-          if (rows.length <= 2 || isScrollableContent(event.target)) return;
-          const distance = touchStart - event.changedTouches[0].clientY;
+          if (rows.length <= 2) return;
+          const horizontal = matchMedia("(orientation: landscape)").matches;
+          const dx = touchStartX - event.changedTouches[0].clientX;
+          const dy = touchStart - event.changedTouches[0].clientY;
+          if (horizontal ? Math.abs(dx) <= Math.abs(dy) : isScrollableContent(event.target)) return;
+          const distance = horizontal ? dx : dy;
           if (Math.abs(distance) > 40) navigate(distance > 0 ? 1 : -1);
         }}>
         {#each visibleRows as row (row.id)}
@@ -1019,5 +1027,12 @@
     .prefs > div {
       width: 100%;
     }
+  }
+  @media (orientation: landscape) {
+    .cards, .cards.vertical { display: flex; flex-direction: row; align-items: stretch; }
+    .cards article, .cards.vertical article { flex: 1 1 0; width: auto; min-width: 0; height: 100%; max-height: 100%; flex-direction: column; }
+    .quota-content { flex: none; overflow-y: visible; gap: var(--space-1); }
+    .activities { flex: 1; border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: var(--space-2); }
+    .activity { padding-block: var(--space-2); }
   }
 </style>
