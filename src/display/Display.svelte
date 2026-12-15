@@ -550,7 +550,7 @@
             </div>
             {#if showActivities && !stale}
               <section class="activities" aria-label="Active sessions">
-                <div class="activity-heading"><strong>{activities.length > 1 ? "Active sessions" : "Active session"}</strong><span>{activities.length || "None"}</span></div>
+                <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length || "None"}</span></div>
                 {#each activities as activity}
                   <div class="activity">
                     <svg class="activity-icon" class:warning={activity.state === "input"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={activity.state === "input" ? "M12 7v6m0 3v1" : activity.state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
@@ -658,9 +658,10 @@
   {/if}
   <div class="actions">
     <button onclick={reloadFromDesktop} disabled={reloading}>
-      {reloading ? "Reloading…" : "Reload from desktop"}
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 7l2 5M4 12l2 5a7 7 0 0 0 12.5-2"/></svg>
+      {reloading ? "Refreshing…" : "Refresh"}
     </button>
-    <button onclick={disconnect} disabled={reloading}>Disconnect</button>
+    <button onclick={disconnect} disabled={reloading}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg>Disconnect</button>
   </div>
   {#if reloadFailed}
     <p class="warning" role="alert">Cannot reach the desktop. Check sharing and try again.</p>
@@ -668,7 +669,9 @@
 </dialog>
 
 <style>
-  dialog select { height: var(--control-height); }
+  dialog select { height: var(--control-height); width: calc(3 * var(--nav-button-size)); }
+  .actions button { height: var(--control-height); display: inline-flex; align-items: center; gap: var(--space-2); }
+  .actions svg { width: var(--space-4); height: var(--space-4); flex: none; }
   dialog .switch { appearance: none; flex: none; width: var(--nav-button-size); height: calc(var(--space-4) + var(--space-1)); margin: 0; border: 1px solid var(--muted); border-radius: var(--nav-button-size); background: var(--muted); cursor: pointer; }
   dialog .switch::before { content: ""; display: block; width: calc(var(--space-4) - var(--space-1) / 2); height: calc(var(--space-4) - var(--space-1) / 2); margin: calc(var(--space-1) / 2); border-radius: 50%; background: var(--surface); }
   dialog .switch:checked { background: var(--accent); border-color: var(--accent); }
