@@ -64,6 +64,11 @@ async function main() {
     try { metadata = JSON.parse(await readFile(metadataPath, "utf8")); } catch {}
     if (!Array.isArray(metadata.agents)) metadata.agents = [];
     if (!Array.isArray(metadata.pending)) metadata.pending = [];
+    if (kind === "SessionEnd" || kind === "Interrupt" || kind === "StopFailure") {
+      await rm(path, { force: true });
+      await rm(metadataPath, { force: true });
+      return;
+    }
     const pid = hostPid();
     if (!pid) return;
     if (metadata.pid && metadata.pid !== pid) metadata = { foreground: null, agents: [], pending: [] };
@@ -75,15 +80,15 @@ async function main() {
       }
       return;
     }
-    if (kind === "SessionEnd" || kind === "Interrupt" || kind === "StopFailure") {
-      await rm(path, { force: true });
-      await rm(metadataPath, { force: true });
-      return;
-    }
     const agent = typeof event.agent_id === "string" && event.agent_id
       ? createHash("sha256").update(event.agent_id).digest("hex") : null;
     const callId = typeof event.tool_use_id === "string" && event.tool_use_id
       ? createHash("sha256").update(event.tool_use_id).digest("hex") : null;
+    const elicitationId = typeof event.mcp_server_name === "string" && event.mcp_server_name
+      ? "elicitation:" + createHash("sha256").update(event.mcp_server_name).digest("hex") + ":" +
+        (typeof event.elicitation_id === "string" && event.elicitation_id
+          ? createHash("sha256").update(event.elicitation_id).digest("hex") : "form")
+      : null;
     if (kind === "SubagentStart" && agent) {
       metadata.agents = [...new Set([...metadata.agents, agent])];
     } else if (kind === "SubagentStop" && agent) {
@@ -95,11 +100,13 @@ async function main() {
       metadata.pending = [];
     } else if (kind === "PermissionRequest" || (kind === "PreToolUse" &&
       (event.tool_name === "AskUserQuestion" || (source === "codex" && event.tool_name === "request_user_input"))) || kind === "Elicitation") {
-      metadata.pending = [...new Set([...metadata.pending, callId || "unknown"])];
+      metadata.pending = [...new Set([...metadata.pending, (kind === "Elicitation" ? elicitationId : callId) || "unknown"])];
       metadata.foreground = "input";
     } else if (["UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "ElicitationResult"].includes(kind)) {
       if (kind === "UserPromptSubmit") metadata.pending = [];
-      else if (["PostToolUse", "PostToolUseFailure", "ElicitationResult"].includes(kind) && callId)
+      else if (kind === "ElicitationResult" && elicitationId)
+        metadata.pending = metadata.pending.filter(id => id !== elicitationId);
+      else if (["PostToolUse", "PostToolUseFailure"].includes(kind) && callId)
         metadata.pending = metadata.pending.filter(id => id !== callId);
       metadata.foreground = metadata.pending.length ? "input" : "running";
     } else return;

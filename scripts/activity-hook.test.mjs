@@ -27,6 +27,13 @@ test("hook records only approved fields and clears on stop", async () => {
     assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "input");
     run("PostToolUse", { tool_name: "AskUserQuestion", tool_use_id: "question" });
     assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "running");
+    run("Elicitation", { mcp_server_name: "server" });
+    run("PostToolUse", { tool_use_id: "other" });
+    assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "input");
+    run("ElicitationResult", { mcp_server_name: "other" });
+    assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "input");
+    run("ElicitationResult", { mcp_server_name: "server" });
+    assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "running");
     run("SubagentStart", { agent_id: "agent-secret" });
     run("Stop");
     assert.equal(JSON.parse(await readFile(join(dir, file), "utf8")).state, "background");
