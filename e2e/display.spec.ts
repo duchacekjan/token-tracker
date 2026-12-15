@@ -658,7 +658,7 @@ test("live exhausted quotas mark running sessions and recover", async ({ page })
   await expect(activity("running")).toContainText("Running");
 });
 
-test("active sessions show input first, respect settings and hide offline", async ({ page }) => {
+test("active sessions show input first, respect settings and show None offline", async ({ page }) => {
   const snapshot = {
     version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(),
     activities: [
@@ -695,7 +695,13 @@ test("active sessions show input first, respect settings and hide offline", asyn
   await page.getByRole("button", { name: "Close" }).click();
   await expect(section).toBeVisible();
   await page.evaluate(() => (window as any).stream.onerror());
-  await expect(section).toHaveCount(0);
+  await expect(section).toBeVisible();
+  await expect(section).toContainText("None");
+  await expect(section.locator(".activity")).toHaveCount(0);
+  await page.context().setOffline(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await expect(section).toContainText("None");
+  await expect(section.locator(".activity")).toHaveCount(0);
 });
 
 test("session updates stream through running, input and idle", async ({ page }) => {

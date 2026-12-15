@@ -610,7 +610,7 @@
             {/if}
             {@render usage(row)}
             </div>
-            {#if showActivities && !stale}
+            {#if showActivities}
               <section class="activities" aria-label="Active sessions" onscroll={cancelHold}>
                 <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length || "None"}</span></div>
                 {#each activities as activity}
