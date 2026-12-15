@@ -51,6 +51,7 @@ fn secret() -> String {
 fn digest(data: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(data))
 }
+mod activity;
 mod network;
 use network::{Lan, Preferences};
 
@@ -414,14 +415,33 @@ static DISPLAY_BUILD: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| 
     digest([env!("CARGO_PKG_VERSION").as_bytes(), index].concat())
 });
 
-async fn snapshot(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code> {
+fn client_data(mut value: Value, uri: &axum::http::Uri) -> Value {
+    if !uri
+        .query()
+        .is_some_and(|q| q.split('&').any(|part| part == "activities=1"))
+    {
+        if let Some(object) = value.as_object_mut() {
+            object.remove("activities");
+        }
+    }
+    value
+}
+async fn snapshot(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    uri: axum::http::Uri,
+) -> Result<Response, Code> {
     if !s.authorized(&key(&s, &h)?) {
         return Err(Code::UNAUTHORIZED);
     }
-    let value = s.data.borrow().clone();
+    let value = client_data(s.data.borrow().clone(), &uri);
     Ok(([("x-display-build", DISPLAY_BUILD.as_str())], Json(value)).into_response())
 }
-async fn events(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code> {
+async fn events(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    uri: axum::http::Uri,
+) -> Result<Response, Code> {
     let key = key(&s, &h)?;
     if !s.authorized(&key) {
         return Err(Code::UNAUTHORIZED);
@@ -430,7 +450,7 @@ async fn events(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code>
     let stream = async_stream::stream! {
     loop{
     if !s.authorized(&key){break}
-    let data=rx.borrow_and_update().to_string();
+    let data=client_data(rx.borrow_and_update().clone(), &uri).to_string();
     yield Ok::<_,Infallible>(Event::default().data(data));
     loop{
     tokio::select!{
@@ -612,6 +632,7 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
         return stream_fixture(s).await;
     }
     let mut last = None;
+    let mut activity_last: Option<Instant> = None;
     let mut day = chrono::Local::now().date_naive();
     let changes = app.state::<Remote>();
     let cache = app.state::<crate::quota::Refresh>();
@@ -631,6 +652,7 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
             .store(active, std::sync::atomic::Ordering::Relaxed);
         if !active {
             last = None;
+            activity_last = None;
             s.data.send_replace(Value::Null);
         } else if last.is_none_or(|t: Instant| t.elapsed().as_secs() >= 60) {
             last = Some(Instant::now());
@@ -642,15 +664,49 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
                 break;
             };
             let settings = crate::discovery::load_settings(&dir);
-            let value = crate::snapshot::build(
+            let previous = s.data.borrow().clone();
+            let mut value = crate::snapshot::build(
                 &settings,
                 &q,
                 observed,
                 sessions.as_deref().ok(),
-                &s.data.borrow(),
+                &previous,
                 chrono::Utc::now(),
             );
+            if let Some(activities) = previous.get("activities").and_then(Value::as_array) {
+                let visible: Vec<Value> = activities
+                    .iter()
+                    .filter(|item| {
+                        value["rows"]
+                            .as_array()
+                            .is_some_and(|rows| rows.iter().any(|row| row["id"] == item["source"]))
+                    })
+                    .cloned()
+                    .collect();
+                value["activities"] = json!(visible);
+            }
             s.data.send_replace(value);
+            activity_last = None;
+        }
+        if active && activity_last.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
+            activity_last = Some(Instant::now());
+            if let Ok(activities) = tokio::task::spawn_blocking(activity::collect).await {
+                let mut value = s.data.borrow().clone();
+                if let Some(rows) = value.get("rows").and_then(Value::as_array) {
+                    let activities = serde_json::to_value(activities).unwrap_or_default();
+                    let visible: Vec<Value> = activities
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|item| rows.iter().any(|row| row["id"] == item["source"]))
+                        .cloned()
+                        .collect();
+                    if value["activities"] != json!(visible) {
+                        value["activities"] = json!(visible);
+                        s.data.send_replace(value);
+                    }
+                }
+            }
         }
         tokio::select! {
             _=stop.changed()=>break,
@@ -831,6 +887,21 @@ pub async fn remote_display(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn activity_requires_explicit_client_opt_in() {
+        let value = json!({"version":1,"activities":[{"project":"private"}]});
+        for path in ["/snapshot", "/events", "/events?activities=0"] {
+            assert!(client_data(value.clone(), &path.parse().unwrap())
+                .get("activities")
+                .is_none());
+        }
+        for path in ["/snapshot?activities=1", "/events?activities=1"] {
+            assert_eq!(
+                client_data(value.clone(), &path.parse().unwrap())["activities"],
+                value["activities"]
+            );
+        }
+    }
     #[test]
     fn device_names_preserve_existing_pairings() {
         let temp = tempfile::tempdir().unwrap();
