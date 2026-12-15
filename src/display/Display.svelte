@@ -509,6 +509,7 @@
           {@const windows = displayedWindows(row)}
           {@const activities = showActivities && !stale ? (data.activities ?? []).filter(a => a.source === row.id).sort((a, b) => Number(b.state === "input") - Number(a.state === "input")) : []}
           <article class:disabled={disabledDisplay} style:--harness={"var(--" + row.id + ")"}>
+            <div class="quota-content">
             {@render name(row)}
             {#if layout === "Rings"}
               {#each Array.from({ length: Math.ceil(windows.length / 2) }, (_, i) => windows.slice(i * 2, i * 2 + 2)) as pair}
@@ -532,6 +533,7 @@
               {#each windows as w}{@render meter(w)}{/each}
             {/if}
             {@render usage(row)}
+            </div>
             {#if activities.length}
               <section class="activities" aria-label="Active sessions">
                 <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length}</span></div>
@@ -657,6 +659,7 @@
   .ring-row svg { width: calc(2 * var(--nav-button-size)); flex: none; fill: none; stroke-width: 4; stroke-linecap: round; }
   .ring-track { stroke: var(--border); }
   .ring-details { flex: 1; min-width: 0; }
+  .quota-content { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
   .activities { min-height: var(--space-4); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); padding-top: var(--space-2); }
   .activity-heading, .activity { display: flex; justify-content: space-between; gap: var(--space-2); }
   .activity-heading { padding-bottom: var(--space-2); }
@@ -994,10 +997,17 @@
     }
 
   }
+  @media (max-height: 480px) and (min-width: 601px) {
+    .cards { display: flex; flex-direction: column; }
+    .cards article { width: 100%; flex-direction: row; align-items: stretch; }
+    .quota-content { flex: 1; }
+    .activities { flex: 1; border-top: 0; border-left: 1px solid var(--border); padding-top: 0; padding-left: var(--space-2); }
+    .activity { padding-block: 0; }
+  }
   @media (max-width: 600px) {
-    .cards {
-      grid-template-columns: minmax(0, 1fr);
-    }
+    .cards { display: flex; flex-direction: column; }
+    .cards article { width: 100%; }
+
 
     .prefs > div {
       width: 100%;
