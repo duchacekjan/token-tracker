@@ -620,6 +620,44 @@ test("limited sessions show their state and compact elapsed time", async ({ page
   await expect(activities.first()).not.toContainText("Out of usage");
 });
 
+test("live exhausted quotas mark running sessions and recover", async ({ page }) => {
+  const now = new Date("2026-12-15T12:00:00Z");
+  await page.clock.install({ time: now });
+  const future = new Date(now.getTime() + 3600000).toISOString();
+  const snapshot = {
+    version: 1, remaining: true, updated: now.toISOString(),
+    rows: [{ ...rows[0], status: "live", windows: [
+      { label: "Session", usedPercent: 100, resetsAt: future },
+      { label: "Weekly", usedPercent: 25, resetsAt: future },
+    ] }],
+    activities: ["running", "input", "background"].map(state => ({ source: "claude", project: "Demo", title: state, state, since: now.toISOString() })),
+  };
+  await page.addInitScript(() => { (window as any).EventSource = class { constructor() { (window as any).stream = this; } close() {} }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: snapshot }));
+  await page.goto("/src/display/index.html");
+  const activity = (title: string) => page.locator(".activity").filter({ has: page.getByText(title, { exact: true }) });
+  const send = async () => page.evaluate(value => (window as any).stream.onmessage({ data: JSON.stringify(value) }), snapshot);
+  await expect(activity("running")).toContainText("Out of usage");
+  await expect(activity("input")).toContainText("Needs input");
+  await expect(activity("background")).toContainText("Background task");
+  snapshot.remaining = false;
+  snapshot.rows[0].windows[0].usedPercent = 99;
+  snapshot.rows[0].windows[1].usedPercent = 100;
+  await send();
+  await expect(activity("running")).toContainText("Out of usage");
+  snapshot.rows[0].windows[1].resetsAt = new Date(now.getTime() - 60000).toISOString();
+  await send();
+  await expect(activity("running")).toContainText("Running");
+  snapshot.rows[0].windows[1].resetsAt = future;
+  snapshot.rows[0].status = "stale";
+  await send();
+  await expect(activity("running")).toContainText("Running");
+  snapshot.rows[0].status = "live";
+  snapshot.rows[0].windows[1].usedPercent = 99;
+  await send();
+  await expect(activity("running")).toContainText("Running");
+});
+
 test("active sessions show input first, respect settings and hide offline", async ({ page }) => {
   const snapshot = {
     version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(),
