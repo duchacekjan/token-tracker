@@ -458,3 +458,102 @@ for (const [name, size] of [["desktop", { width: 1280, height: 800 }], ["phone",
     await expect(page.getByRole("dialog").getByLabel("Keep awake")).toBeVisible();
   });
 }
+
+test("offline stages retain, mute, and clear data across layouts", async ({ page }) => {
+  await page.clock.install({ time: new Date() });
+  await page.addInitScript(() => {
+    (window as any).EventSource = class {
+      onerror?: () => void;
+      constructor() { (window as any).displayStream = this; }
+      close() {}
+    };
+  });
+  let available = true;
+  let attempts = 0;
+  await display(page, 2);
+  await page.route("**/snapshot", (route) => {
+    attempts++;
+    return available ? route.fallback() : route.fulfill({ status: 503 });
+  });
+  await page.goto("/src/display/index.html");
+  await expect(page.locator(".meter b").first()).toHaveText("58%");
+  available = false;
+  await page.evaluate(() => (window as any).displayStream.onerror());
+  await expect(page.locator(".connection")).toContainText("Offline");
+  await page.clock.fastForward("04:55");
+  await expect(page.locator(".meter b").first()).toHaveText("58%");
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await expect.poll(() => attempts).toBeGreaterThan(1);
+  await page.clock.fastForward("00:05");
+
+  const checkLayouts = async (stage: "muted" | "zero" | "offline") => {
+    for (const layout of ["Card", "Table", "Rings"]) {
+      await page.getByRole("button", { name: "Settings" }).click();
+      await page.getByRole("button", { name: layout, exact: true }).click();
+      await page.getByRole("button", { name: "Close" }).click();
+      const meter = page.locator(".meter b");
+      await expect(meter.first()).toHaveText(stage === "muted" ? "58%" : "0%");
+      await expect(meter.nth(1)).toHaveText(stage === "muted" ? "58%" : "0%");
+      const muted = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--muted)";
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      await expect(meter.first()).toHaveCSS("color", muted);
+      await expect(page.locator(layout === "Table" ? "tbody tr h2" : "article h2").first()).toHaveCSS("color", muted);
+      await expect(page.locator(".usage strong").first()).toHaveCSS("color", muted);
+      if (stage === "offline") {
+        await expect(page.locator(".usage strong").first()).toHaveText("Offline");
+        await expect(page.locator(".meter small")).toHaveCount(0);
+      } else {
+        await expect(page.locator(".usage strong").first()).toContainText("1 MTok");
+        await expect(page.locator(".meter small").first()).toContainText("Resets in");
+      }
+      const fill = layout === "Rings" ? page.locator(".ring svg circle:nth-child(2)").first() : page.locator(".track div").first();
+      const color = await fill.evaluate((el, rings) => rings ? getComputedStyle(el).stroke : getComputedStyle(el).backgroundColor, layout === "Rings");
+      expect(color).toBe(muted);
+    }
+  };
+
+  await checkLayouts("muted");
+  await page.clock.fastForward("10:00");
+  await checkLayouts("zero");
+  await page.clock.fastForward("45:00");
+  await checkLayouts("offline");
+  available = true;
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await expect(page.locator(".connection")).toContainText("Connected");
+  await expect(page.locator(".meter b").first()).toHaveText("58%");
+  await expect(page.locator(".usage strong").first()).toContainText("1 MTok");
+});
+
+test("browser network loss immediately shows the final offline state", async ({ page, context }) => {
+  await page.addInitScript(() => {
+    (window as any).EventSource = class { close() {} };
+  });
+  await display(page, 1);
+  let available = true;
+  let attempts = 0;
+  await page.route("**/snapshot", (route) => {
+    attempts++;
+    return available ? route.fallback() : route.fulfill({ status: 503 });
+  });
+  await page.goto("/src/display/index.html");
+  await expect(page.locator(".meter b").first()).toHaveText("58%");
+  await context.setOffline(true);
+  await expect(page.locator(".meter b").first()).toHaveText("0%");
+  await expect(page.locator(".usage strong").first()).toHaveText("Offline");
+  await expect(page.locator(".meter small")).toHaveCount(0);
+  available = false;
+  const before = attempts;
+  await context.setOffline(false);
+  await expect.poll(() => attempts).toBeGreaterThan(before);
+  await expect(page.locator(".meter b").first()).toHaveText("0%");
+  await expect(page.locator(".usage strong").first()).toHaveText("Offline");
+  available = true;
+  await page.getByRole("button", { name: "Reconnect" }).click();
+  await expect(page.locator(".meter b").first()).toHaveText("58%");
+});
