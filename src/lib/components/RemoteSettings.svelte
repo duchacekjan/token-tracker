@@ -209,7 +209,7 @@
     {@const hook = hookState.hooks[source]}
     <div class="preference">
       <span>{label} · {hookState.busy[source] ? "Working…" : hook?.status === "installed" ? "Installed" : hook?.status === "outdated" ? "Reinstall needed" : hook?.status === "error" ? "Unavailable" : hook ? "Not installed" : "Loading…"}</span>
-      <div class="inline">
+      <div class="inline hook-actions">
         {#if hook?.status === "missing"}
           <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "install")}>Install</button>
         {:else if hook?.status === "installed" || hook?.status === "outdated"}
@@ -310,7 +310,8 @@
   .trust-guide p { margin-block: var(--space-2) 0; }
   code, strong { overflow-wrap: anywhere; }
   .warning { color: var(--warn); background: var(--warn-bg); padding: var(--space-2); border-radius: var(--radius-md); }
-  .hook-delete { display: inline-grid; place-items: center; width: var(--control-height); padding: 0; color: var(--danger); }
+  .hook-actions button { height: var(--control-height); }
+  .hook-actions .hook-delete { display: inline-grid; place-items: center; width: var(--control-height); padding: 0; color: var(--danger); }
   .hook-delete svg { width: var(--space-4); height: var(--space-4); }
   .inline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
   .content { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--space-4); margin-block: var(--space-4); }

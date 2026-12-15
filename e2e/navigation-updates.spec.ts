@@ -554,6 +554,9 @@ test("activity hooks can be managed while sharing is disabled", async ({ page })
   await expect(codex.getByRole("button", { name: "Reinstall" })).toBeVisible();
   const trash = codex.getByRole("button", { name: "Uninstall" });
   await expect(trash).toHaveText("");
+  const [reinstallBox, trashBox] = await Promise.all([codex.getByRole("button", { name: "Reinstall" }).boundingBox(), trash.boundingBox()]);
+  expect(Math.abs(trashBox!.width - trashBox!.height)).toBeLessThan(1);
+  expect(Math.abs(trashBox!.height - reinstallBox!.height)).toBeLessThan(1);
   await expect(trash).toHaveCSS("color", await page.evaluate(() => { const p = document.createElement("span"); p.style.color = "var(--danger)"; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; }));
   await claude.getByRole("button", { name: "Reinstall" }).click();
   await expect(claude).toContainText("Installed");
