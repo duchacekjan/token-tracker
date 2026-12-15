@@ -11,6 +11,7 @@
 - Align paired-device Revoke buttons to the right.
 - Close Remote Display Settings by clicking or tapping outside the dialog.
 - Open macOS tray menus on secondary fullscreen displays through the status item without changing activation policy during tracking.
+- Show Remote Display harnesses in disabled colors after 5 minutes of desktop connection failure, zero Session and Weekly after 15 minutes, and show Offline usage after 60 minutes or immediate browser network loss.
 
 ## 1.8.1
 
