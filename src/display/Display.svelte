@@ -107,9 +107,9 @@
   let rowY = 0;
   async function ignoreActivity(id: string) {
     openId = null;
-    ignoredIds = [...ignoredIds, id];
+    if (!ignoredIds.includes(id)) ignoredIds = [...ignoredIds, id];
     try {
-      const response = await fetch("/activities/ignore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+      const response = await post("/activities/ignore", { id });
       if (!response.ok) throw Error();
     } catch {
       ignoredIds = ignoredIds.filter(value => value !== id);
@@ -197,6 +197,8 @@
     networkLost = false;
     status = "Connected";
     data = value;
+    const present = new Set((value.activities ?? []).map((activity) => activity.id));
+    if (ignoredIds.some((id) => !present.has(id))) ignoredIds = ignoredIds.filter((id) => present.has(id));
     order = [...new Set([...order, ...value.rows.map((r) => r.id)])];
   }
   function offline() {
@@ -251,7 +253,7 @@
       if (id === generation) offline();
     }
   }
-  const post = (path: string, value = "") =>
+  const post = (path: string, value: unknown = "") =>
     fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Display": "1" },
@@ -587,6 +589,8 @@
                   {@const state = activityState(activity, row)}
                   {@const shortId = activity.id?.slice(0, 6)}
                   {@const revealed = !!activity.id && openId === activity.id}
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <!-- Touch-only swipe gesture; the keyboard path is the always-tabbable Ignore button. -->
                   <div class="activity-row" class:revealed
                     ontouchstart={(event) => { rowX = event.touches[0].clientX; rowY = event.touches[0].clientY; }}
                     ontouchend={(event) => {
@@ -597,7 +601,7 @@
                       interact();
                       if (activity.id) openId = dx > 0 ? activity.id : null;
                     }}>
-                    {#if activity.id}<button type="button" class="ignore-button" tabindex={revealed ? 0 : -1} aria-label={"Ignore session " + activity.title} onclick={() => ignoreActivity(activity.id!)}>Ignore</button>{/if}
+                    {#if activity.id}<button type="button" class="ignore-button" aria-label={"Ignore session " + activity.title} onclick={() => ignoreActivity(activity.id!)}>Ignore</button>{/if}
                     <div class="activity">
                       <svg class="activity-icon" class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
                       <div class="activity-copy"><strong>{activity.project}</strong><span class="activity-sub"><small>{activity.title}</small>{#if shortId}<small class="activity-id">{shortId}</small>{/if}</span><small class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
@@ -736,11 +740,10 @@
   .activity-heading { padding-bottom: var(--space-2); }
   .activity-heading strong { margin-left: 0; text-align: left; }
   .activity-row { --ignore-width: calc(2 * var(--nav-button-size)); position: relative; overflow: hidden; border-top: 1px solid var(--border); touch-action: pan-y; }
-  .activity-row .activity { position: relative; background: var(--surface); transition: transform 0.2s; }
+  .activity-row .activity { position: relative; background: var(--surface); }
   .activity-row.revealed .activity, .activity-row:focus-within .activity { transform: translateX(calc(-1 * var(--ignore-width))); }
   .ignore-button { position: absolute; top: 0; right: 0; bottom: 0; width: var(--ignore-width); border: 0; border-radius: 0; background: var(--danger); color: var(--accent-text); opacity: 0; pointer-events: none; }
   .activity-row.revealed .ignore-button, .activity-row:focus-within .ignore-button { opacity: 1; pointer-events: auto; }
-  @media (prefers-reduced-motion: reduce) { .activity-row .activity { transition: none; } }
   .activity-sub { display: flex; justify-content: space-between; gap: var(--space-2); }
   .activity-id { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
   .activity { padding: var(--space-2) 0; }

@@ -883,9 +883,10 @@ test("swipe left reveals Ignore, tap posts id and hides row", async ({ browser }
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   let body: any;
+  let header: string | undefined;
   await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
   await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
-  await page.route("**/activities/ignore", route => { body = route.request().postDataJSON(); return route.fulfill({ status: 204 }); });
+  await page.route("**/activities/ignore", route => { body = route.request().postDataJSON(); header = route.request().headers()["x-display"]; return route.fulfill({ status: 204 }); });
   await page.goto("/src/display/index.html");
   const cdp = await context.newCDPSession(page);
   const box = (await page.locator(".activity-row").boundingBox())!;
@@ -897,7 +898,23 @@ test("swipe left reveals Ignore, tap posts id and hides row", async ({ browser }
   await page.getByRole("button", { name: "Ignore session Label" }).tap();
   await expect(page.locator(".activity")).toHaveCount(0);
   expect(body).toEqual({ id: hashId });
+  expect(header).toBe("1");
   await context.close();
+});
+
+test("keyboard Tab reaches Ignore, reveals row and Enter posts", async ({ page }) => {
+  let body: any;
+  await page.addInitScript(() => { (window as any).EventSource = class { close() {} }; });
+  await page.route("**/snapshot*", route => route.fulfill({ json: { version: 1, remaining: true, rows: rows.slice(0, 2), updated: new Date().toISOString(), activities: [idActivity] } }));
+  await page.route("**/activities/ignore", route => { body = route.request().postDataJSON(); return route.fulfill({ status: 204 }); });
+  await page.goto("/src/display/index.html");
+  const button = page.getByRole("button", { name: "Ignore session Label" });
+  for (let i = 0; i < 30 && !(await button.evaluate(el => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(button).toBeFocused();
+  await expect(button).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".activity")).toHaveCount(0);
+  expect(body).toEqual({ id: hashId });
 });
 
 test("failed ignore restores the row", async ({ page }) => {
