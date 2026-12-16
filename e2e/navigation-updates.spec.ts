@@ -476,6 +476,175 @@ test("Settings selects, text fields and date controls share one height", async (
   await expect(settings.getByRole("switch", { name: "Enable sharing" })).toHaveCSS("height", "20px");
 });
 
+test("activity hooks can be managed while sharing is disabled", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const w = window as any;
+    const bridge = w.__TAURI_INTERNALS__;
+    const original = bridge.invoke;
+    const states: Record<string, string> = { codex: "missing", claude: "outdated" };
+    w.__hookCalls = [];
+    let failed = false;
+    bridge.invoke = async (command: string, args: any) => {
+      if (command === "remote_display") return { enabled: false, trusted: [], https: false, devices: {}, interfaces: [] };
+      if (command !== "activity_hooks") return original(command, args);
+      w.__hookCalls.push({ ...args });
+      if (args.source === "codex" && args.action === "install" && !failed) {
+        failed = true;
+        throw new Error("Install failed");
+      }
+      if (args.action === "install") states[args.source] = "installed";
+      if (args.action === "uninstall") states[args.source] = "missing";
+      return { status: states[args.source] };
+    };
+  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("switch", { name: "Enable sharing" })).not.toBeChecked();
+  const codex = page.locator(".preference").filter({ hasText: "Codex ·" });
+  const claude = page.locator(".preference").filter({ hasText: "Claude Code ·" });
+  await expect(codex).toContainText("Not installed");
+  await expect(claude).toContainText("Reinstall needed");
+  const sidebarDot = page.locator("button.nav-button .attention-dot");
+  const navDot = page.getByRole("link", { name: /Active session tracking/ }).locator(".attention-dot");
+  await expect(sidebarDot).toBeVisible();
+  await expect(navDot).toBeVisible();
+  await expect(page.getByRole("button", { name: "Settings, activity hooks need reinstalling" })).toBeVisible();
+  await expect(sidebarDot).toHaveCSS("background-color", await page.evaluate(() => { const p = document.createElement("span"); p.style.color = "var(--info)"; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; }));
+  await page.getByRole("link", { name: "Active session tracking" }).click();
+  await expect(page).toHaveURL(/#settings-activity$/);
+  await expect(page.locator("#settings-activity")).toBeInViewport();
+  const codexGuide = page.locator("details.trust-guide").filter({ has: page.getByLabel("Set hooks as trusted for Codex") });
+  const claudeGuide = page.locator("details.trust-guide").filter({ has: page.getByLabel("Set hooks as trusted for Claude Code") });
+  await expect(codexGuide).not.toHaveAttribute("open", "");
+  await expect(claudeGuide).not.toHaveAttribute("open", "");
+  await page.evaluate(() => { (window as any).__hookCalls = []; });
+  await codexGuide.locator("summary").click();
+  await expect(codexGuide).toHaveAttribute("open", "");
+  await expect(claudeGuide).not.toHaveAttribute("open", "");
+  await expect(codexGuide).toContainText("Desktop");
+  await expect(codexGuide).toContainText("User config");
+  await expect(codexGuide).toContainText("CLI");
+  await expect(codexGuide).toContainText("/hooks");
+  await expect(codexGuide).toContainText("token-tracker-hook");
+  await expect(codexGuide).toContainText("argument codex");
+  await expect(codexGuide).toContainText("path may be quoted");
+  await claudeGuide.locator("summary").click();
+  await expect(claudeGuide).toHaveAttribute("open", "");
+  await expect(claudeGuide).toContainText("Desktop");
+  await expect(claudeGuide).toContainText("workspace trust");
+  await expect(claudeGuide).toContainText("CLI");
+  await expect(claudeGuide).toContainText("/hooks");
+  await expect(claudeGuide).toContainText("token-tracker-hook");
+  await expect(claudeGuide).toContainText("argument claude");
+  await expect(claudeGuide).toContainText("path may be quoted");
+  expect(await page.evaluate(() => (window as any).__hookCalls)).toEqual([]);
+  await page.evaluate(() => { (window as any).__hookCalls = []; });
+  await page.getByRole("button", { name: "Check hooks" }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__hookCalls.length)).toBe(2);
+  expect(await page.evaluate(() => (window as any).__hookCalls)).toEqual(expect.arrayContaining([
+    { source: "codex", action: "status" },
+    { source: "claude", action: "status" },
+  ]));
+  await codex.getByRole("button", { name: "Install" }).click();
+  await expect(page.getByRole("alert")).toContainText("Install failed");
+  await codex.getByRole("button", { name: "Retry" }).click();
+  await codex.getByRole("button", { name: "Install" }).click();
+  await expect(codex).toContainText("Installed");
+  await expect(codex.getByRole("button", { name: "Reinstall" })).toBeVisible();
+  const trash = codex.getByRole("button", { name: "Uninstall" });
+  await expect(trash).toHaveText("");
+  const [reinstallBox, trashBox] = await Promise.all([codex.getByRole("button", { name: "Reinstall" }).boundingBox(), trash.boundingBox()]);
+  expect(Math.abs(trashBox!.width - trashBox!.height)).toBeLessThan(1);
+  expect(Math.abs(trashBox!.height - reinstallBox!.height)).toBeLessThan(1);
+  await expect(trash).toHaveCSS("color", await page.evaluate(() => { const p = document.createElement("span"); p.style.color = "var(--danger)"; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; }));
+  await claude.getByRole("button", { name: "Reinstall" }).click();
+  await expect(claude).toContainText("Installed");
+  await expect(sidebarDot).toHaveCount(0);
+  await expect(navDot).toHaveCount(0);
+  await codex.getByRole("button", { name: "Uninstall" }).click();
+  await expect(codex).toContainText("Not installed");
+  await expect(codex.getByRole("button", { name: "Install" })).toBeVisible();
+  await expect(codex.getByRole("button", { name: "Reinstall" })).toHaveCount(0);
+  await expect(codex.getByRole("button", { name: "Uninstall" })).toHaveCount(0);
+  await expect(claude).toContainText("Installed");
+  expect(await page.evaluate(() => (window as any).__hookCalls)).toEqual(expect.arrayContaining([
+    { source: "codex", action: "install" },
+    { source: "claude", action: "install" },
+    { source: "codex", action: "uninstall" },
+  ]));
+});
+
+test("paired displays can be renamed and revoked", async ({ page }) => {
+  await mockUpdater(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const w = window as any;
+    const bridge = w.__TAURI_INTERNALS__;
+    const invoke = bridge.invoke;
+    const devices: Record<string, string> = {
+      first: "192.168.25.106 · 63d893",
+      second: "192.168.25.101 · 90a475",
+    };
+    const deviceNames: Record<string, string> = {};
+    w.__deviceActions = [];
+    bridge.invoke = async (command: string, args: any) => {
+      if (command !== "remote_display") return invoke(command, args);
+      if (args.action === "rename") {
+        w.__deviceActions.push({ action: args.action, value: args.value, name: args.name });
+        const name = args.name.trim();
+        if (name) deviceNames[args.value] = name;
+        else delete deviceNames[args.value];
+      }
+      if (args.action === "revoke") {
+        w.__deviceActions.push({ action: args.action, value: args.value });
+        delete devices[args.value];
+        delete deviceNames[args.value];
+      }
+      return { enabled: true, trusted: [], https: false, url: "http://192.168.25.1:8743", devices: { ...devices }, deviceNames: { ...deviceNames } };
+    };
+  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  const first = page.locator(".device").first();
+  const second = page.locator(".device").nth(1);
+  await expect(first).toBeVisible();
+  const firstEdit = first.getByRole("button", { name: "Rename device" });
+  const firstRevoke = first.getByRole("button", { name: "Revoke" });
+  const secondRevoke = second.getByRole("button", { name: "Revoke" });
+  await expect(firstEdit.locator("svg")).toBeVisible();
+  expect((await firstEdit.boundingBox())!.x).toBeLessThan((await first.getByText("192.168.25.106 · 63d893").boundingBox())!.x);
+  expect(Math.abs((await firstRevoke.boundingBox())!.x - (await secondRevoke.boundingBox())!.x)).toBeLessThan(1);
+
+  await firstEdit.click();
+  const name = first.getByRole("textbox", { name: "Device name" });
+  await expect(name).toBeFocused();
+  await name.fill("Living room");
+  await page.waitForTimeout(1200);
+  await expect(name).toHaveValue("Living room");
+  await first.getByRole("button", { name: "Cancel" }).click();
+  await expect(name).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__deviceActions)).toEqual([]);
+
+  await firstEdit.click();
+  await name.fill("Living room");
+  await first.getByRole("button", { name: "Save" }).click();
+  await expect(first.getByText("Living room", { exact: true })).toBeVisible();
+  await expect(first.getByText("192.168.25.106 · 63d893", { exact: true })).toBeVisible();
+  await firstEdit.click();
+  await name.fill("");
+  await first.getByRole("button", { name: "Save" }).click();
+  await expect(first.getByText("Living room", { exact: true })).toHaveCount(0);
+  await expect(first.getByText("192.168.25.106 · 63d893", { exact: true })).toBeVisible();
+  await firstRevoke.click();
+  await expect(page.locator(".device")).toHaveCount(1);
+  await expect(page.locator(".device").first()).toContainText("192.168.25.101 · 90a475");
+  expect(await page.evaluate(() => (window as any).__deviceActions)).toEqual([
+    { action: "rename", value: "first", name: "Living room" },
+    { action: "rename", value: "first", name: "" },
+    { action: "revoke", value: "first" },
+  ]);
+});
+
 test("sharing trusts a LAN and pairs using the selected IP address", async ({ page }) => {
   await mockUpdater(page);
   await page.goto("/");

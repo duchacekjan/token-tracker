@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.9.0
+
+### Added
+
+- Rename paired Remote Display devices in desktop Settings. Names persist locally, and clearing a name restores the original label.
+- Show active Codex and Claude sessions on Remote Display cards: project name, git branch (or session label and 6-character ID), state, and elapsed time. States are Running, Needs input, Background task and Out of usage.
+- Ignore a session on Remote Display with a long press (or Enter, Space or ContextMenu on a focused row) and a confirmation dialog. Ignored sessions apply to all paired displays and can be restored in desktop Settings → Active session tracking.
+- Add a harness carousel with vertical (portrait) and horizontal (landscape) navigation, position dots, wheel support and an autoscroll interval setting.
+- Add native Codex and Claude activity hook installation, a Check hooks action and trust guides in desktop Settings. A blue dot on the Settings button and the Active session tracking item shows when hooks need reinstalling.
+- Add `--info` and `--success` status colour tokens.
+
+### Changed
+
+- Align paired-device Revoke buttons to the right.
+- Close Remote Display Settings by clicking or tapping outside the dialog.
+- Open macOS tray menus on secondary fullscreen displays through the status item without changing activation policy during tracking.
+- Hook rows in desktop Settings show Install when a hook is missing, and Reinstall plus a red trash button when it is installed.
+- Show Remote Display harnesses in disabled colors after 5 minutes of desktop connection failure, zero Session and Weekly after 15 minutes, and show Offline usage after 60 minutes or immediate browser network loss.
+
+### Fixed
+
+- Resolve the session project name from the repository root, so it no longer changes when the agent works in a subfolder.
+- Keep Active sessions visible with None when the display is stale or offline.
+
 ## 1.8.1
 
 ### Fixed

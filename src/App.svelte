@@ -14,6 +14,7 @@
   import ExportModal from "./lib/components/ExportModal.svelte";
   import SessionList from "./lib/components/SessionList.svelte";
   import SessionDetail from "./lib/components/SessionDetail.svelte";
+  import { checkHooks, hooksNeedReinstall } from "./lib/hooksStatus.svelte";
   import SettingsPanel from "./lib/components/SettingsPanel.svelte";
   import Widget from "./lib/components/Widget.svelte";
 
@@ -144,6 +145,14 @@
     }
   }
 
+  const hookReinstall = $derived(hooksNeedReinstall());
+  onMount(() => {
+    if (!isWidget && isTauri()) {
+      checkHooks();
+      const hookTimer = setInterval(checkHooks, 30_000);
+      return () => clearInterval(hookTimer);
+    }
+  });
   onMount(() => {
     if (!isWidget) void resolveVersionLabel().then((value) => (versionLabel = value));
     if (isWidget || !isTauri()) return;
@@ -315,12 +324,13 @@
       <button
         class="nav-button"
         class:active={view === "settings"}
-        title="Settings"
-        aria-label="Settings"
+        title={hookReinstall ? "Settings: activity hooks need reinstalling" : "Settings"}
+        aria-label={hookReinstall ? "Settings, activity hooks need reinstalling" : "Settings"}
         aria-current={view === "settings" ? "page" : undefined}
         onclick={() => (view = "settings")}
       >
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        {#if hookReinstall}<span class="attention-dot" aria-hidden="true"></span>{/if}
       </button>
     </div>
   </nav>

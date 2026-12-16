@@ -1,5 +1,6 @@
 <script lang="ts">
   import RemoteSettings from "./RemoteSettings.svelte";
+  import { hooksNeedReinstall } from "../hooksStatus.svelte";
   import { getClaudeInstall, getSettings, pickDirectory, refreshPricing, saveSettings } from "../api";
   import DateInput from "./DateInput.svelte";
   import HarnessIcon from "./HarnessIcon.svelte";
@@ -7,6 +8,7 @@
   import type { Settings, SettingsView, Source } from "../types";
   import { fmtDateTime } from "../format";
 
+  const hookReinstall = $derived(hooksNeedReinstall());
   interface Props {
     version: string;
     onpricing: () => void;
@@ -225,6 +227,11 @@
         </svg>
         Remote Display
       </a>
+      <a href="#settings-activity">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" /><path d="M8 12h3l2-4 2 8 1-4h2" /></svg>
+        Active session tracking
+        {#if hookReinstall}<span class="attention-dot" aria-hidden="true"></span><span class="sr-only">Hooks need reinstalling</span>{/if}
+      </a>
       <a href="#settings-pricing">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
           <path d="M20.5 13.5 13 21l-9-9V4h8z" />
@@ -435,6 +442,8 @@
   .settings-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 24px; align-items: start; }
   .settings-nav { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 12px; }
   .settings-nav a { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
+  .settings-nav .attention-dot { position: static; flex: none; margin-left: auto; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .nav-icon { flex: none; width: 16px; height: 16px; }
   .harness-group-label { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; background: transparent; color: var(--muted); text-align: left; }
   .harness-group-label:hover, .harness-group-label:focus-visible { color: var(--text); background: var(--surface-2); }

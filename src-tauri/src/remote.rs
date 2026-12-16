@@ -12,10 +12,11 @@ use axum::{
 };
 use axum_server::{tls_rustls::RustlsConfig, Handle};
 use rand::{rngs::OsRng, Rng};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     convert::Infallible,
     fs,
     net::{Ipv4Addr, SocketAddr, TcpListener},
@@ -50,6 +51,7 @@ fn secret() -> String {
 fn digest(data: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(data))
 }
+mod activity;
 mod network;
 use network::{Lan, Preferences};
 
@@ -105,11 +107,30 @@ struct Pending {
     reply: oneshot::Sender<String>,
     expires: Instant,
 }
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(untagged)]
+enum Device {
+    Original(String),
+    Named { label: String, name: String },
+}
+impl Device {
+    fn label(&self) -> &str {
+        match self {
+            Self::Original(label) | Self::Named { label, .. } => label,
+        }
+    }
+    fn name(&self) -> Option<&str> {
+        match self {
+            Self::Original(_) => None,
+            Self::Named { name, .. } => Some(name),
+        }
+    }
+}
 #[derive(Default)]
 struct Access {
     invite: Option<Invite>,
     pending: Option<Pending>,
-    devices: BTreeMap<String, String>,
+    devices: BTreeMap<String, Device>,
 }
 impl Access {
     fn expire(&mut self) {
@@ -129,13 +150,99 @@ impl Access {
         }
     }
     fn save(&self, path: &Path) -> std::io::Result<()> {
+        Self::save_devices(path, &self.devices)
+    }
+    fn save_devices(path: &Path, devices: &BTreeMap<String, Device>) -> std::io::Result<()> {
         let mut tmp = tempfile::NamedTempFile::new_in(path)?;
-        serde_json::to_writer(&mut tmp, &self.devices)?;
+        serde_json::to_writer(&mut tmp, devices)?;
         tmp.persist(path.join("devices.json"))?;
         Ok(())
     }
+    fn rename(&mut self, path: &Path, id: &str, name: Option<&str>) -> Result<(), String> {
+        let name = name.ok_or("Device name is required.")?.trim();
+        let device = self.devices.get(id).ok_or("Device not found.")?;
+        let label = device.label().to_owned();
+        let mut devices = self.devices.clone();
+        devices.insert(
+            id.to_owned(),
+            if name.is_empty() {
+                Device::Original(label)
+            } else {
+                Device::Named {
+                    label,
+                    name: name.to_owned(),
+                }
+            },
+        );
+        Self::save_devices(path, &devices).map_err(|e| e.to_string())?;
+        self.devices = devices;
+        Ok(())
+    }
+}
+// Hidden session ids, persisted so a hidden session stays hidden across restarts.
+struct Ignored {
+    path: PathBuf,
+    ids: Mutex<BTreeSet<String>>,
+}
+impl Ignored {
+    fn load(path: PathBuf) -> Self {
+        let ids = fs::read(&path)
+            .ok()
+            .and_then(|d| serde_json::from_slice::<BTreeSet<String>>(&d).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|id| activity::valid_id(id))
+            .collect();
+        Self {
+            path,
+            ids: Mutex::new(ids),
+        }
+    }
+    fn save(&self, ids: &BTreeSet<String>) {
+        let write = || -> std::io::Result<()> {
+            let dir = self.path.parent().unwrap_or(Path::new("."));
+            fs::create_dir_all(dir)?;
+            let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+            serde_json::to_writer(&mut tmp, ids)?;
+            tmp.persist(&self.path)?;
+            Ok(())
+        };
+        let _ = write();
+    }
+    fn contains(&self, id: &str) -> bool {
+        self.ids.lock().unwrap().contains(id)
+    }
+    fn count(&self) -> usize {
+        self.ids.lock().unwrap().len()
+    }
+    fn insert(&self, id: &str) {
+        let mut ids = self.ids.lock().unwrap();
+        if ids.insert(id.to_owned()) {
+            self.save(&ids);
+        }
+    }
+    fn clear(&self) {
+        let mut ids = self.ids.lock().unwrap();
+        if !ids.is_empty() {
+            ids.clear();
+            self.save(&ids);
+        }
+    }
+    // Keep only ids that still have a hook file, so the list cannot grow forever.
+    fn prune(&self, present: &BTreeSet<&str>) {
+        let mut ids = self.ids.lock().unwrap();
+        let before = ids.len();
+        ids.retain(|id| present.contains(id.as_str()));
+        if ids.len() != before {
+            self.save(&ids);
+        }
+    }
+}
+fn ignored_path(app: &tauri::AppHandle) -> anyhow::Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join("ignored-activities.json"))
 }
 struct Server {
+    ignored: Ignored,
     interface: (String, Ipv4Addr, Ipv4Addr),
     dir: PathBuf,
     host: String,
@@ -371,14 +478,57 @@ static DISPLAY_BUILD: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| 
     digest([env!("CARGO_PKG_VERSION").as_bytes(), index].concat())
 });
 
-async fn snapshot(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code> {
+fn client_data(mut value: Value, uri: &axum::http::Uri) -> Value {
+    if !uri
+        .query()
+        .is_some_and(|q| q.split('&').any(|part| part == "activities=1"))
+    {
+        if let Some(object) = value.as_object_mut() {
+            object.remove("activities");
+        }
+    }
+    value
+}
+async fn snapshot(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    uri: axum::http::Uri,
+) -> Result<Response, Code> {
     if !s.authorized(&key(&s, &h)?) {
         return Err(Code::UNAUTHORIZED);
     }
-    let value = s.data.borrow().clone();
+    let value = client_data(s.data.borrow().clone(), &uri);
     Ok(([("x-display-build", DISPLAY_BUILD.as_str())], Json(value)).into_response())
 }
-async fn events(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code> {
+async fn ignore_activity(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Code, Code> {
+    if !s.authorized(&key(&s, &h)?) {
+        return Err(Code::UNAUTHORIZED);
+    }
+    let id = body
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| activity::valid_id(id))
+        .ok_or(Code::BAD_REQUEST)?;
+    s.ignored.insert(id);
+    s.data.send_if_modified(|value| {
+        let Some(items) = value.get_mut("activities").and_then(Value::as_array_mut) else {
+            return false;
+        };
+        let before = items.len();
+        items.retain(|item| item["id"] != id);
+        items.len() != before
+    });
+    Ok(Code::NO_CONTENT)
+}
+async fn events(
+    State(s): State<Shared>,
+    h: HeaderMap,
+    uri: axum::http::Uri,
+) -> Result<Response, Code> {
     let key = key(&s, &h)?;
     if !s.authorized(&key) {
         return Err(Code::UNAUTHORIZED);
@@ -387,7 +537,7 @@ async fn events(State(s): State<Shared>, h: HeaderMap) -> Result<Response, Code>
     let stream = async_stream::stream! {
     loop{
     if !s.authorized(&key){break}
-    let data=rx.borrow_and_update().to_string();
+    let data=client_data(rx.borrow_and_update().clone(), &uri).to_string();
     yield Ok::<_,Infallible>(Event::default().data(data));
     loop{
     tokio::select!{
@@ -569,6 +719,7 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
         return stream_fixture(s).await;
     }
     let mut last = None;
+    let mut activity_last: Option<Instant> = None;
     let mut day = chrono::Local::now().date_naive();
     let changes = app.state::<Remote>();
     let cache = app.state::<crate::quota::Refresh>();
@@ -588,6 +739,7 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
             .store(active, std::sync::atomic::Ordering::Relaxed);
         if !active {
             last = None;
+            activity_last = None;
             s.data.send_replace(Value::Null);
         } else if last.is_none_or(|t: Instant| t.elapsed().as_secs() >= 60) {
             last = Some(Instant::now());
@@ -599,15 +751,57 @@ async fn refresh(s: Shared, app: tauri::AppHandle) {
                 break;
             };
             let settings = crate::discovery::load_settings(&dir);
-            let value = crate::snapshot::build(
+            let previous = s.data.borrow().clone();
+            let mut value = crate::snapshot::build(
                 &settings,
                 &q,
                 observed,
                 sessions.as_deref().ok(),
-                &s.data.borrow(),
+                &previous,
                 chrono::Utc::now(),
             );
+            if let Some(activities) = previous.get("activities").and_then(Value::as_array) {
+                let visible: Vec<Value> = activities
+                    .iter()
+                    .filter(|item| !item["id"].as_str().is_some_and(|id| s.ignored.contains(id)))
+                    .filter(|item| {
+                        value["rows"]
+                            .as_array()
+                            .is_some_and(|rows| rows.iter().any(|row| row["id"] == item["source"]))
+                    })
+                    .cloned()
+                    .collect();
+                value["activities"] = json!(visible);
+            }
             s.data.send_replace(value);
+            activity_last = None;
+        }
+        if active && activity_last.is_none_or(|t| t.elapsed() >= Duration::from_secs(2)) {
+            activity_last = Some(Instant::now());
+            if let Ok((activities, stems)) = tokio::task::spawn_blocking(activity::collect).await {
+                if let Some(stems) = stems {
+                    s.ignored.prune(&stems.iter().map(String::as_str).collect());
+                }
+                let activities: Vec<_> = activities
+                    .into_iter()
+                    .filter(|a| !s.ignored.contains(a.id()))
+                    .collect();
+                let mut value = s.data.borrow().clone();
+                if let Some(rows) = value.get("rows").and_then(Value::as_array) {
+                    let activities = serde_json::to_value(activities).unwrap_or_default();
+                    let visible: Vec<Value> = activities
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|item| rows.iter().any(|row| row["id"] == item["source"]))
+                        .cloned()
+                        .collect();
+                    if value["activities"] != json!(visible) {
+                        value["activities"] = json!(visible);
+                        s.data.send_replace(value);
+                    }
+                }
+            }
         }
         tokio::select! {
             _=stop.changed()=>break,
@@ -636,6 +830,7 @@ async fn start(app: tauri::AppHandle, lan: &Lan) -> anyhow::Result<Shared> {
         .and_then(|d| serde_json::from_slice(&d).ok())
         .unwrap_or_default();
     let s = Arc::new(Server {
+        ignored: Ignored::load(ignored_path(&app)?),
         interface,
         dir,
         host: format!("{name}:{PORT}"),
@@ -666,10 +861,33 @@ fn routes(s: &Shared) -> Router {
         .route("/disconnect", post(disconnect))
         .route("/snapshot", get(snapshot))
         .route("/events", get(events))
+        .route("/activities/ignore", post(ignore_activity))
         .fallback(get(asset))
         .layer(axum::extract::DefaultBodyLimit::max(256))
         .layer(middleware::from_fn_with_state(s.clone(), guard))
         .with_state(s.clone())
+}
+
+// Count of hidden sessions, and a way to show them again. Works with sharing off.
+#[tauri::command]
+pub async fn ignored_activities(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Remote>,
+    restore: bool,
+) -> Result<usize, String> {
+    let session = state.0.lock().await;
+    let fallback;
+    let ignored = match &session.running {
+        Some(active) => &active.server.ignored,
+        None => {
+            fallback = Ignored::load(ignored_path(&app).map_err(|e| e.to_string())?);
+            &fallback
+        }
+    };
+    if restore {
+        ignored.clear();
+    }
+    Ok(ignored.count())
 }
 
 #[tauri::command]
@@ -678,6 +896,7 @@ pub async fn remote_display(
     state: tauri::State<'_, Remote>,
     action: String,
     value: String,
+    name: Option<String>,
 ) -> Result<Value, String> {
     let mut session = state.0.lock().await;
     let dir = display_dir(&app).map_err(|e| e.to_string())?;
@@ -716,6 +935,9 @@ pub async fn remote_display(
         session.refresh(&app).await;
     }
     let Some(active) = &session.running else {
+        if action == "rename" {
+            return Err("Device not found.".into());
+        }
         return Ok(json!({
             "interfaces":session.lans, "https":USE_HTTPS, "enabled":session.preferences.enabled,
             "trusted":session.preferences.trusted, "networkError":session.error,
@@ -734,8 +956,10 @@ pub async fn remote_display(
             if action == "approve" {
                 let token = secret();
                 let hash = digest(&token);
-                a.devices
-                    .insert(hash.clone(), format!("{} · {}", p.peer.ip(), &p.id[..6]));
+                a.devices.insert(
+                    hash.clone(),
+                    Device::Original(format!("{} · {}", p.peer.ip(), &p.id[..6])),
+                );
                 if let Err(e) = a.save(&s.dir) {
                     a.devices.remove(&hash);
                     return Err(e.to_string());
@@ -750,6 +974,7 @@ pub async fn remote_display(
             a.devices.remove(&value);
             a.save(&s.dir).map_err(|e| e.to_string())?;
         }
+        "rename" => a.rename(&s.dir, &value, name.as_deref())?,
         _ => {}
     }
     let url = s.url();
@@ -773,13 +998,70 @@ pub async fn remote_display(
         "fingerprint": s.fingerprint,
         "invite": invitation,
         "pending": a.pending.as_ref().map(|p|json!({"id":p.id,"ip":p.peer.ip()})),
-        "devices": a.devices
+        "devices": a.devices.iter().map(|(id, device)| (id, device.label())).collect::<BTreeMap<_, _>>(),
+        "deviceNames": a.devices.iter().filter_map(|(id, device)| device.name().map(|name| (id, name))).collect::<BTreeMap<_, _>>()
     }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn prune_keeps_ids_with_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let ignored = Ignored::load(temp.path().join("ignored.json"));
+        let (kept, gone) = ("a".repeat(64), "b".repeat(64));
+        ignored.insert(&kept);
+        ignored.insert(&gone);
+        ignored.prune(&BTreeSet::from([kept.as_str()]));
+        assert!(ignored.contains(&kept));
+        assert!(!ignored.contains(&gone));
+    }
+    #[test]
+    fn activity_requires_explicit_client_opt_in() {
+        let value = json!({"version":1,"activities":[{"project":"private"}]});
+        for path in ["/snapshot", "/events", "/events?activities=0"] {
+            assert!(client_data(value.clone(), &path.parse().unwrap())
+                .get("activities")
+                .is_none());
+        }
+        for path in ["/snapshot?activities=1", "/events?activities=1"] {
+            assert_eq!(
+                client_data(value.clone(), &path.parse().unwrap())["activities"],
+                value["activities"]
+            );
+        }
+    }
+    #[test]
+    fn device_names_preserve_existing_pairings() {
+        let temp = tempfile::tempdir().unwrap();
+        let devices = serde_json::from_str(r#"{"hash":"192.168.1.2 · abc123"}"#).unwrap();
+        let mut access = Access {
+            devices,
+            ..Default::default()
+        };
+        assert!(access.rename(temp.path(), "hash", None).is_err());
+        assert!(access
+            .rename(temp.path(), "unknown", Some("Tablet"))
+            .is_err());
+        assert!(access
+            .rename(&temp.path().join("missing"), "hash", Some("Tablet"))
+            .is_err());
+        assert_eq!(access.devices["hash"].name(), None);
+        access
+            .rename(temp.path(), "hash", Some("  Tablet  "))
+            .unwrap();
+        let saved: BTreeMap<String, Device> =
+            serde_json::from_slice(&fs::read(temp.path().join("devices.json")).unwrap()).unwrap();
+        assert_eq!(saved["hash"].label(), "192.168.1.2 · abc123");
+        assert_eq!(saved["hash"].name(), Some("Tablet"));
+        access.devices = saved;
+        access.rename(temp.path(), "hash", Some("  ")).unwrap();
+        let saved: BTreeMap<String, Device> =
+            serde_json::from_slice(&fs::read(temp.path().join("devices.json")).unwrap()).unwrap();
+        assert_eq!(saved["hash"].label(), "192.168.1.2 · abc123");
+        assert_eq!(saved["hash"].name(), None);
+    }
     #[test]
     fn single_use_both_ways() {
         for manual in [true, false] {
@@ -849,6 +1131,7 @@ mod tests {
         let code = invite.code.clone();
         let qr = invite.token.clone();
         let s = Arc::new(Server {
+            ignored: Ignored::load(temp.path().join("ignored-activities.json")),
             interface: (
                 "wifi".into(),
                 "192.168.10.5".parse().unwrap(),
@@ -969,7 +1252,7 @@ mod tests {
             .lock()
             .unwrap()
             .devices
-            .insert(hash.clone(), "device".into());
+            .insert(hash.clone(), Device::Original("device".into()));
         let snapshot = client
             .get(format!("{url}/snapshot"))
             .header("cookie", cookie.split(';').next().unwrap())
@@ -982,12 +1265,59 @@ mod tests {
         #[cfg(display_assets)]
         {
             let html = client.get(&url).send().await.unwrap().text().await.unwrap();
+            let script = html
+                .split("src=\"/")
+                .nth(1)
+                .unwrap()
+                .split('"')
+                .next()
+                .unwrap();
+            let response = client.get(format!("{url}/{script}")).send().await.unwrap();
+            assert_eq!(response.status(), 200);
+            assert_eq!(
+                response.bytes().await.unwrap().as_ref(),
+                fs::read(
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../dist/remote")
+                        .join(script)
+                )
+                .unwrap()
+            );
             assert!(html.contains(&format!(r#"<meta name="display-build" content="{build}">"#)));
             assert!(html.contains(&format!(
                 r#"<meta name="display-version" content="{}">"#,
                 crate::commands::version_label()
             )));
         }
+        let id = "b".repeat(64);
+        let activity = json!({"id":id,"source":"codex","project":"example","title":"Working","state":"running","since":"2026-12-15T00:00:00Z"});
+        s.data
+            .send_replace(json!({"version":1,"activities":[activity.clone()]}));
+        let auth = cookie.split(';').next().unwrap();
+        for path in ["snapshot", "snapshot?activities=1"] {
+            let value: Value = client
+                .get(format!("{url}/{path}"))
+                .header("cookie", auth)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if path.contains('?') {
+                assert_eq!(value["activities"], json!([activity]));
+            } else {
+                assert!(value.get("activities").is_none());
+            }
+        }
+        let mut opted_stream = client
+            .get(format!("{url}/events?activities=1"))
+            .header("cookie", auth)
+            .send()
+            .await
+            .unwrap();
+        let opted = opted_stream.chunk().await.unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&opted).contains("\"activities\""));
         let mut stream = client
             .get(format!("{url}/events"))
             .header("cookie", cookie.split(';').next().unwrap())
@@ -995,11 +1325,54 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(stream.headers()["cache-control"], "no-store");
-        assert!(
-            String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("version")
+        let default_chunk = stream.chunk().await.unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&default_chunk).contains("version"));
+        assert!(!String::from_utf8_lossy(&default_chunk).contains("activities"));
+        let ignore = |auth: Option<&str>, body: Value| {
+            let mut request = client
+                .post(format!("{url}/activities/ignore"))
+                .header("origin", &url)
+                .header("x-display", "1")
+                .json(&body);
+            if let Some(auth) = auth {
+                request = request.header("cookie", auth);
+            }
+            request.send()
+        };
+        assert_eq!(ignore(None, json!({"id":id})).await.unwrap().status(), 401);
+        assert_eq!(s.ignored.count(), 0);
+        for bad in [
+            json!({"id":"short"}),
+            json!({"id":"B".repeat(64)}),
+            json!({"id":7}),
+            json!({}),
+        ] {
+            assert_eq!(ignore(Some(auth), bad).await.unwrap().status(), 400);
+        }
+        assert_eq!(
+            ignore(Some(auth), json!({"id":id})).await.unwrap().status(),
+            204
         );
+        assert!(s.ignored.contains(&id));
+        let pushed =
+            String::from_utf8_lossy(&opted_stream.chunk().await.unwrap().unwrap()).into_owned();
+        assert!(pushed.contains("\"activities\":[]"), "{pushed}");
+        let after: Value = client
+            .get(format!("{url}/snapshot?activities=1"))
+            .header("cookie", auth)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(after["activities"], json!([]));
+        assert!(stream.chunk().await.unwrap().is_some());
+        s.ignored.prune(&BTreeSet::new());
+        assert_eq!(s.ignored.count(), 0);
         s.access.lock().unwrap().devices.remove(&hash);
         assert!(stream.chunk().await.unwrap().is_none());
+        assert!(opted_stream.chunk().await.unwrap().is_none());
         s.stop();
         task.await.unwrap().unwrap();
     }

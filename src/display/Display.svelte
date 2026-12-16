@@ -15,7 +15,9 @@
     status: string;
     usage: Record<string, { tokens: number | null; cost: number | null; coverage: string }>;
   };
+  type Activity = { id?: string; source: Source; project: string; title: string; branch?: string; state: "input" | "running" | "background" | "out_of_usage"; since: string };
   type Snapshot = {
+    activities?: Activity[];
     version: number;
     rows: Row[];
     updated: string;
@@ -71,7 +73,16 @@
     field.value = characters[index];
   }
   let now = $state(Date.now());
+  let disconnectedAt = $state<number | null>(null);
+  let browserOnline = $state(navigator.onLine);
+  let networkLost = $state(!navigator.onLine);
   let dialog: HTMLDialogElement;
+  let backdropPress = false;
+  function outsideDialog(event: MouseEvent | PointerEvent, target: HTMLDialogElement = dialog) {
+    const bounds = target.getBoundingClientRect();
+    return event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom;
+  }
   let stream: EventSource | undefined;
   let retry: number;
   let watchdog: number;
@@ -81,15 +92,103 @@
   const media = matchMedia("(prefers-color-scheme: dark)");
   let dark = $state(media.matches);
   let theme = $state(localStorage.theme || "System");
-  let layout = $state(["Table", "Rings"].includes(localStorage.layout) ? localStorage.layout : "Card");
+  let layout = $state(localStorage.layout === "Rings" ? "Rings" : "Card");
+  let showActivities = $state(localStorage.showActivities !== "false");
   let period = $state(localStorage.period || "Today");
+  let interval = $state([5, 10, 15, 20, 25, 30].includes(Number(localStorage.carouselInterval)) ? Number(localStorage.carouselInterval) : 10);
+  let page = $state(0);
+  let lastInteraction = Date.now();
+  let touchStart = 0;
+  let touchStartX = 0;
+  let interacting = false;
+  let ignoreDialog: HTMLDialogElement;
+  let ignoreBackdropPress = false;
+  let ignoreTarget = $state<{ id: string; project: string; shortId: string } | null>(null);
+  let ignoreOpen = $state(false);
+  let ignoreRow: HTMLElement | null = null;
+  let ignoreOpenedAt = 0;
+  let ignoredIds = $state<string[]>([]);
+  const HOLD_MS = 500;
+  const HOLD_SLOP = 10;
+  let hold: { pointerId: number; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  let suppressClick = false;
+  function cancelHold() {
+    if (hold) clearTimeout(hold.timer);
+    hold = null;
+  }
+  function askIgnore(row: HTMLElement, activity: { id?: string; project: string }, held = false) {
+    if (!activity.id) return;
+    ignoreRow = row;
+    ignoreTarget = { id: activity.id, project: activity.project, shortId: activity.id.slice(0, 6) };
+    ignoreOpen = true;
+    ignoreOpenedAt = held ? Date.now() : 0;
+    ignoreDialog.showModal();
+    interact();
+  }
+  function rowKey(event: KeyboardEvent, activity: { id?: string; project: string }) {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " " || event.key === "ContextMenu") {
+      event.preventDefault();
+      askIgnore(event.currentTarget as HTMLElement, activity);
+    }
+  }
+  function rowDown(event: PointerEvent, activity: { id?: string; project: string }) {
+    suppressClick = false;
+    if (!activity.id || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const row = event.currentTarget as HTMLElement;
+    cancelHold();
+    hold = {
+      pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      timer: setTimeout(() => {
+        hold = null;
+        suppressClick = true;
+        askIgnore(row, activity, true);
+      }, HOLD_MS),
+    };
+  }
+  function rowMove(event: PointerEvent) {
+    if (hold && event.pointerId === hold.pointerId && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > HOLD_SLOP) cancelHold();
+  }
+  function rowClick() {
+    suppressClick = false;
+  }
+  async function ignoreActivity(id: string) {
+    if (!ignoredIds.includes(id)) ignoredIds = [...ignoredIds, id];
+    try {
+      const response = await post("/activities/ignore", { id });
+      if (!response.ok) throw Error();
+    } catch {
+      ignoredIds = ignoredIds.filter(value => value !== id);
+    }
+  }
+  let wheelAt = 0;
+  let settingsOpen = $state(false);
+  function navigate(delta: number) {
+    page = (Math.min(page, rows.length - 2) + delta + rows.length - 1) % (rows.length - 1);
+    lastInteraction = Date.now();
+  }
+  function interact() { lastInteraction = Date.now(); }
+  function isScrollableContent(target: EventTarget | null) {
+    const element = target instanceof Element ? target : null;
+    if (element?.closest(".activities")) return true;
+    const quota = element?.closest(".quota-content");
+    return !!quota && quota.scrollHeight > quota.clientHeight;
+  }
+
   let order = $state<Source[]>(JSON.parse(localStorage.order || "[]"));
   let rows = $derived([...(data?.rows ?? [])].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)));
+  let visibleRows = $derived(rows.length > 2 ? rows.slice(Math.min(page, rows.length - 2), Math.min(page, rows.length - 2) + 2) : rows);
+  $effect(() => { if (page > Math.max(0, rows.length - 2)) page = Math.max(0, rows.length - 2); });
   let awake = $state(localStorage.awake === "true");
+  const wakeSupported = !!navigator.wakeLock;
   let wake: WakeLockSentinel | undefined;
   let wakeError = $state(false);
   let stale = $derived(data && (status !== "Connected" || now - Date.parse(data.updated) > 125000));
   const connectionLabel = $derived(status + (stale ? " · Stale" : ""));
+  const disconnectedFor = $derived(disconnectedAt === null ? 0 : now - disconnectedAt);
+  const offlineDisplay = $derived(networkLost || !browserOnline || disconnectedFor >= 60 * 60_000);
+  const disabledDisplay = $derived(offlineDisplay || disconnectedFor >= 5 * 60_000);
+  const zeroQuotas = $derived(offlineDisplay || disconnectedFor >= 15 * 60_000);
 
   $effect(() => {
     document.documentElement.dataset.theme = (
@@ -98,6 +197,8 @@
     Object.assign(localStorage, {
       theme,
       layout,
+      carouselInterval: String(interval),
+      showActivities: String(showActivities),
       period,
       order: JSON.stringify(order),
       awake: String(awake),
@@ -121,6 +222,11 @@
     stream?.close();
   }
   function receive(value: Snapshot | null) {
+    if (!browserOnline || !navigator.onLine) {
+      networkLost = true;
+      offline();
+      return;
+    }
     clearTimeout(watchdog);
     watchdog = window.setTimeout(offline, 130000);
     if (!value) {
@@ -133,20 +239,31 @@
       status = "Incompatible version · Reload display";
       return;
     }
+    disconnectedAt = null;
+    networkLost = false;
     status = "Connected";
     data = value;
+    const present = new Set((value.activities ?? []).map((activity) => activity.id));
+    if (ignoredIds.some((id) => !present.has(id))) ignoredIds = ignoredIds.filter((id) => present.has(id));
     order = [...new Set([...order, ...value.rows.map((r) => r.id)])];
   }
   function offline() {
     stop();
+    if (disconnectedAt === null) disconnectedAt = Date.now();
+    now = Date.now();
     status = "Offline";
     retry = window.setTimeout(connect, document.hidden ? 30000 : 2000);
   }
   async function connect() {
+    if (!browserOnline || !navigator.onLine) {
+      networkLost = true;
+      offline();
+      return;
+    }
     stop();
     const id = generation;
     try {
-      const response = await fetch("/snapshot", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      const response = await fetch("/snapshot" + (showActivities ? "?activities=1" : ""), { cache: "no-store", signal: AbortSignal.timeout(5000) });
       if (id !== generation) return;
       if (response.status === 401) {
         data = undefined;
@@ -171,7 +288,7 @@
       if (id !== generation) return;
       receive(value);
       if (id !== generation) return;
-      stream = new EventSource("/events");
+      stream = new EventSource("/events" + (showActivities ? "?activities=1" : ""));
       stream.onmessage = (e) => {
         if (id === generation) receive(JSON.parse(e.data));
       };
@@ -182,7 +299,7 @@
       if (id === generation) offline();
     }
   }
-  const post = (path: string, value = "") =>
+  const post = (path: string, value: unknown = "") =>
     fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Display": "1" },
@@ -248,14 +365,30 @@
         if (!pairing) connect();
       }
     };
+    const networkOnline = () => {
+      browserOnline = true;
+      resume();
+    };
+    const networkOffline = () => {
+      browserOnline = false;
+      networkLost = true;
+      if (!pairing) offline();
+    };
     const restorePage = (event: PageTransitionEvent) => {
       if (event.persisted) resume();
     };
+    const releaseInteraction = () => { interacting = false; interact(); };
+    window.addEventListener("pointerup", releaseInteraction);
+    window.addEventListener("pointercancel", releaseInteraction);
     media.addEventListener("change", change);
     document.addEventListener("visibilitychange", resume);
-    window.addEventListener("online", resume);
+    window.addEventListener("online", networkOnline);
+    window.addEventListener("offline", networkOffline);
     window.addEventListener("pageshow", restorePage);
-    const timer = setInterval(() => (now = Date.now()), 5000);
+    const timer = setInterval(() => {
+      now = Date.now();
+      if (rows.length > 2 && !document.hidden && !settingsOpen && !ignoreOpen && !interacting && now - lastInteraction >= interval * 1000) navigate(1);
+    }, 1000);
     lock();
     if (challenge) pair(challenge);
     else connect();
@@ -263,9 +396,12 @@
       stop();
       clearInterval(timer);
       wake?.release();
+      window.removeEventListener("pointerup", releaseInteraction);
+      window.removeEventListener("pointercancel", releaseInteraction);
       media.removeEventListener("change", change);
       document.removeEventListener("visibilitychange", resume);
-      window.removeEventListener("online", resume);
+      window.removeEventListener("online", networkOnline);
+      window.removeEventListener("offline", networkOffline);
       window.removeEventListener("pageshow", restorePage);
     };
   });
@@ -277,6 +413,13 @@
     order = order.map((id) => (active.has(id) ? visible.shift()! : id));
   }
   let drag = -1;
+  function elapsed(since: string, time: number) {
+    const minutes = Math.max(0, Math.floor((time - Date.parse(since)) / 60000)) || 0;
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor((minutes % 1440) / 60);
+    const remainder = minutes % 60;
+    return [days && `${days}d`, hours && `${hours}h`, (remainder || (!days && !hours)) && `${remainder}m`].filter(Boolean).join(" ");
+  }
   function reset(value: string | null, time: number) {
     if (!value) return "";
     const m = Math.ceil((Date.parse(value) - time) / 60000);
@@ -288,6 +431,28 @@
     );
   }
   const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  function displayedWindows(row: Row): WindowData[] {
+    if (!zeroQuotas) return row.windows;
+    const windows = [...row.windows];
+    for (const label of ["Session", "Weekly"]) {
+      if (!windows.some((window) => window.label === label)) {
+        windows.push({ label, usedPercent: 0, resetsAt: null });
+      }
+    }
+    return windows;
+  }
+  function quotaAmount(window: WindowData) {
+    return zeroQuotas && ["Session", "Weekly"].includes(window.label)
+      ? 0 : amount(window.usedPercent, !!data?.remaining);
+  }
+  function activityState(activity: Activity, row: Row): Activity["state"] {
+    if (activity.state !== "running" || row.status !== "live" || stale) return activity.state;
+    const exhausted = row.windows.some((window) =>
+      ["Session", "Weekly"].includes(window.label) && window.usedPercent >= 100 &&
+      (!window.resetsAt || Date.parse(window.resetsAt) > now),
+    );
+    return exhausted ? "out_of_usage" : activity.state;
+  }
   function tokens(n: number | null) {
     return n == null ? "—" : fmtCompact(n).replace(/([KMB])?$/, " $1Tok");
   }
@@ -295,8 +460,8 @@
 
 {#snippet usage(row: Row)}
   {@const u = row.usage[period]}
-  <div class="usage"><span>Usage</span><strong>{tokens(u.tokens)} · {fmtUsd(u.cost)}</strong></div>
-  {#if u.coverage === "partial"}<small>Partial pricing</small>{/if}
+  <div class="usage"><span>Usage</span><strong>{offlineDisplay ? "Offline" : `${tokens(u.tokens)} · ${fmtUsd(u.cost)}`}</strong></div>
+  {#if !offlineDisplay && u.coverage === "partial"}<small>Partial pricing</small>{/if}
 {/snippet}
 {#snippet name(row: Row)}
   <h2><HarnessIcon source={row.id} />{SOURCE_LABEL[row.id]}</h2>
@@ -312,19 +477,20 @@
   {/if}
 {/snippet}
 {#snippet meter(w: WindowData)}
-  {@const pct = amount(w.usedPercent, !!data?.remaining)}
+  {@const pct = quotaAmount(w)}
   <div class="meter">
     <div>
       {#if layout !== "Table"}{w.label}{/if} <b
-        style:color={quotaTextColor(w.usedPercent, data?.thresholds)}>{Math.round(pct)}%</b
+        style:color={disabledDisplay ? "var(--muted)" : quotaTextColor(w.usedPercent, data?.thresholds)}>{Math.round(pct)}%</b
       >
     </div>
     {#if layout !== "Rings"}<div class="track">
-        <div style:width={pct + "%"} style:background={quotaColor(w.usedPercent, data?.thresholds)}></div>
+        <div style:width={pct + "%"} style:background={disabledDisplay ? "var(--muted)" : quotaColor(w.usedPercent, data?.thresholds)}></div>
       </div>{/if}
-    <small>{reset(w.resetsAt, now)}</small>
+    {#if !offlineDisplay}<small>{reset(w.resetsAt, now)}</small>{/if}
   </div>
 {/snippet}
+
 <div class="display" class:standalone>
   <header>
     <h1>Token Tracker</h1>
@@ -350,7 +516,7 @@
       </div>
     {/if}
     {#if data}
-      <button class="dashboard-icon-button" aria-label="Settings" title="Settings" onclick={() => dialog.showModal()}>
+      <button class="dashboard-icon-button" aria-label="Settings" title="Settings" onclick={() => { settingsOpen = true; dialog.showModal(); }}>
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
     {/if}
@@ -411,66 +577,93 @@
     </form>
   {:else if data}
     {#if !rows.length}<p>No visible harnesses</p>
-    {:else if layout === "Table"}
-      <div class="scroll">
-        <table>
-          <thead><tr><th>Harness</th><th>Session</th><th>Weekly</th></tr></thead>
-          <tbody>
-            {#each rows as row}
-              <tr style:--harness={"var(--" + row.id + ")"}>
-                <td>{@render name(row)}{@render usage(row)}</td>
-                {#each ["Session", "Weekly"] as label}
-                  <td>
-                    <span class="column-label" aria-hidden="true">{label}</span>
-                    {#each row.windows.filter((w) => w.label === label) as w}{@render meter(w)}{:else}—{/each}
-                  </td>
-                {/each}
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
     {:else}
-      <div class="cards" class:rings={layout === "Rings"} class:single={rows.length === 1}>
-        {#each rows as row}
-          <article style:--harness={"var(--" + row.id + ")"}>
+      <div class="carousel" class:multiple={rows.length > 2}>
+      <div role="region" aria-label="Harness cards" class="cards" class:single={rows.length === 1} class:vertical={rows.length > 2}
+        onpointerdown={() => { interacting = true; interact(); }} onscroll={() => { cancelHold(); interact(); }} onwheel={(event) => {
+          interact();
+          if (rows.length <= 2) return;
+          const horizontal = matchMedia("(orientation: landscape)").matches;
+          const delta = horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+          if (isScrollableContent(event.target) && !(horizontal && Math.abs(event.deltaX) > Math.abs(event.deltaY))) return;
+          if (Math.abs(delta) > 5) { event.preventDefault(); const time = Date.now(); if (time - wheelAt > 600) navigate(delta > 0 ? 1 : -1); wheelAt = time; }
+        }}
+        ontouchstart={(event) => { interact(); touchStart = event.touches[0].clientY; touchStartX = event.touches[0].clientX; }}
+        ontouchend={(event) => {
+          if (rows.length <= 2) return;
+          const horizontal = matchMedia("(orientation: landscape)").matches;
+          const dx = touchStartX - event.changedTouches[0].clientX;
+          const dy = touchStart - event.changedTouches[0].clientY;
+          if (horizontal ? Math.abs(dx) <= Math.abs(dy) : isScrollableContent(event.target)) return;
+          const distance = horizontal ? dx : dy;
+          if (Math.abs(distance) > 40) navigate(distance > 0 ? 1 : -1);
+        }}>
+        {#each visibleRows as row (row.id)}
+          {@const windows = displayedWindows(row)}
+          {@const activities = showActivities && !stale ? (data.activities ?? []).filter(a => a.source === row.id && !(a.id && ignoredIds.includes(a.id))).sort((a, b) => Number(b.state === "input") - Number(a.state === "input")) : []}
+          <article class:disabled={disabledDisplay} style:--harness={"var(--" + row.id + ")"}>
+            <div class="quota-content">
             {@render name(row)}
             {#if layout === "Rings"}
-              {#each Array.from( { length: Math.ceil(row.windows.length / 2) }, (_, i) => row.windows.slice(i * 2, i * 2 + 2) ) as pair}
-                <div class="ring">
-                  <svg viewBox="0 0 100 100" aria-hidden="true">
-                    {#each pair as w, i}
-                      {@const length = pair.length === 1 ? 100 : 48}
-                      <g transform={i ? "rotate(93 50 50)" : "rotate(-87 50 50)"}>
-                        <circle
-                          cx="50"
-                          cy="50"
-                          r="44"
-                          pathLength="100"
-                          stroke="var(--border)"
-                          stroke-dasharray={length + " 100"}
-                        />
-                        <circle
-                          cx="50"
-                          cy="50"
-                          r="44"
-                          pathLength="100"
-                          stroke={quotaColor(w.usedPercent, data.thresholds)}
-                          stroke-dasharray={(length * amount(w.usedPercent, data.remaining)) / 100 + " 100"}
-                        />
-                      </g>
-                    {/each}
+              {#each Array.from({ length: Math.ceil(windows.length / 2) }, (_, i) => windows.slice(i * 2, i * 2 + 2)) as pair}
+                <div class="ring-row">
+                  <svg viewBox="0 0 44 44" aria-hidden="true">
+                    {#if pair.length === 1}
+                      <circle class="ring-track" cx="22" cy="22" r="17" />
+                      {#if quotaAmount(pair[0]) > 0}<circle class="ring-fill" stroke={disabledDisplay ? "var(--muted)" : quotaColor(pair[0].usedPercent, data.thresholds)} cx="22" cy="22" r="17" pathLength="100" transform="rotate(-90 22 22)" stroke-dasharray={quotaAmount(pair[0]) + " 100"} />{/if}
+                    {:else}
+                      {#each pair as w, i}
+                        {@const path = i === 0 ? "M 6.1 16 A 17 17 0 0 1 37.9 16" : "M 37.9 28 A 17 17 0 0 1 6.1 28"}
+                        <path class="ring-track" d={path} pathLength="100" />
+                        {#if quotaAmount(w) > 0}<path class="ring-fill" d={path} pathLength="100" stroke={disabledDisplay ? "var(--muted)" : quotaColor(w.usedPercent, data.thresholds)} stroke-dasharray={quotaAmount(w) + " 100"} />{/if}
+                      {/each}
+                    {/if}
                   </svg>
-                  <span><HarnessIcon source={row.id} /></span>
+                  <div class="ring-details">{#each pair as w}{@render meter(w)}{/each}</div>
                 </div>
-                {#each pair as w}{@render meter(w)}{/each}
               {/each}
             {:else}
-              {#each row.windows as w}{@render meter(w)}{/each}
+              {#each windows as w}{@render meter(w)}{/each}
             {/if}
             {@render usage(row)}
+            </div>
+            {#if showActivities}
+              <section class="activities" aria-label="Active sessions" onscroll={cancelHold}>
+                <div class="activity-heading"><strong>Active sessions</strong><span>{activities.length || "None"}</span></div>
+                {#each activities as activity}
+                  {@const state = activityState(activity, row)}
+                  {@const shortId = activity.id?.slice(0, 6)}
+                  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+                  <!-- Long press (touch, pen, mouse) or Enter, Space or ContextMenu on the focused row opens the ignore dialog. -->
+                  <div class="activity-row" role="group" tabindex={activity.id ? 0 : undefined} aria-label={activity.project + " " + (shortId ?? "") + ", press and hold or Enter to ignore"}
+                    onkeydown={(event) => rowKey(event, activity)}
+                    onpointerdown={(event) => rowDown(event, activity)}
+                    onpointermove={rowMove}
+                    onpointerup={cancelHold}
+                    onpointercancel={cancelHold}
+                    onpointerleave={cancelHold}
+                    onclick={rowClick}
+                    oncontextmenu={(event) => event.preventDefault()}
+                    ontouchend={(event) => event.stopPropagation()}>
+                    <div class="activity">
+                      <svg class="activity-icon" class:running={state === "running"} class:background={state === "background"} class:warning={state === "input" || state === "out_of_usage"} viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d={state === "input" || state === "out_of_usage" ? "M12 7v6m0 3v1" : state === "running" ? "M10 8l6 4-6 4z" : "M12 7v5l3 2"} /></svg>
+                      <div class="activity-copy"><strong class="activity-project">{activity.project}</strong><span class="activity-sub">{#if activity.branch}<small class="activity-branch" title={activity.branch}><bdi>{activity.branch}</bdi></small>{:else}<small class="activity-label">{activity.title === "Session " + shortId ? "Session" : activity.title}</small>{#if shortId}<small class="activity-id">{shortId}</small>{/if}{/if}</span><small class="activity-state" class:background={state === "background"} class:warning={state === "input" || state === "out_of_usage"}>{state === "input" ? "Needs input" : state === "out_of_usage" ? "Out of usage" : state === "background" ? "Background task" : "Running"}</small></div>
+                      <small class="activity-elapsed">{elapsed(activity.since, now)}</small>
+                    </div>
+                  </div>
+                {/each}
+              </section>
+            {/if}
           </article>
         {/each}
+      </div>
+      {#if rows.length > 2}
+        <nav class="carousel-dots" aria-label="Harness pages">
+          {#each Array.from({ length: rows.length - 1 }) as _, i}
+            <button type="button" aria-label={`Show harnesses ${i + 1} and ${i + 2}`} aria-current={page === i ? "true" : undefined} onclick={() => { page = i; interact(); }}><span></span></button>
+          {/each}
+        </nav>
+      {/if}
       </div>
     {/if}
     <footer>
@@ -480,23 +673,30 @@
   {/if}
 </div>
 
-<dialog bind:this={dialog} aria-label="Settings">
+<dialog bind:this={dialog} aria-label="Settings" onclose={() => { settingsOpen = false; interact(); }}
+  onpointerdown={(event) => { backdropPress = outsideDialog(event); }}
+  onpointercancel={() => { backdropPress = false; }}
+  onclick={(event) => {
+    if (backdropPress && outsideDialog(event)) dialog.close();
+    backdropPress = false;
+  }}>
   <header>
     <h2>Settings</h2>
     <button aria-label="Close" onclick={() => dialog.close()}>×</button>
   </header>
   <div class="segments">
-    {#each ["Card", "Table", "Rings"] as option}
-      <button aria-pressed={layout === option} onclick={() => (layout = option)}>{option}</button>
+    {#each ["Card", "Rings"] as option}
+      <button aria-pressed={layout === option} onclick={() => (layout = option)}>{option === "Card" ? "Progress bar" : "Ring"}</button>
     {/each}
   </div>
+  <label class="awake">Show active sessions <input class="switch" type="checkbox" role="switch" checked={showActivities} onchange={(event) => { showActivities = event.currentTarget.checked; if (!pairing) connect(); }} /></label>
+  <label class="awake">Autoscroll interval <select aria-label="Autoscroll interval" bind:value={interval} onchange={interact}>{#each [5, 10, 15, 20, 25, 30] as seconds}<option value={seconds}>{seconds}s</option>{/each}</select></label>
+  <label class="awake" for="usage-period">Usage period
+    <select id="usage-period" bind:value={period}>
+      {#each ["Today", "Week", "Month", "Billing"] as option}<option value={option}>{option}</option>{/each}
+    </select>
+  </label>
   <div class="prefs">
-    <div>
-      <h3>Usage period</h3>
-      {#each ["Today", "Week", "Month", "Billing"] as option}
-        <label><input type="radio" bind:group={period} value={option} /> {option}</label>
-      {/each}
-    </div>
     <div>
       <h3>Harness order</h3>
       {#each rows as row, i}
@@ -544,24 +744,90 @@
       <button aria-pressed={theme === option} onclick={() => (theme = option)}>{option}</button>
     {/each}
   </div>
-  {#if "wakeLock" in navigator}
-    <label class="awake">
-      Keep awake <input type="checkbox" bind:checked={awake} onchange={() => setTimeout(lock)} />
-    </label>
-    {#if wakeError}<p class="warning" role="alert">Wake lock unavailable</p>{/if}
+  <label class="awake">
+    Keep awake <input class="switch" type="checkbox" role="switch" bind:checked={awake} disabled={!wakeSupported} onchange={() => setTimeout(lock)} />
+  </label>
+  {#if !wakeSupported}
+    <small>{!window.isSecureContext ? "Keep awake requires HTTPS or localhost." : "Keep awake is not supported by this browser."}</small>
+  {:else if wakeError}
+    <p class="warning" role="alert">Wake lock unavailable</p>
   {/if}
   <div class="actions">
     <button onclick={reloadFromDesktop} disabled={reloading}>
-      {reloading ? "Reloading…" : "Reload from desktop"}
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9A7 7 0 0 1 18 7l2 5M4 12l2 5a7 7 0 0 0 12.5-2"/></svg>
+      {reloading ? "Refreshing…" : "Refresh"}
     </button>
-    <button onclick={disconnect} disabled={reloading}>Disconnect</button>
+    <button onclick={disconnect} disabled={reloading}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg>Disconnect</button>
   </div>
   {#if reloadFailed}
     <p class="warning" role="alert">Cannot reach the desktop. Check sharing and try again.</p>
   {/if}
 </dialog>
 
+<dialog bind:this={ignoreDialog} class="confirm" aria-labelledby="ignore-title" aria-describedby="ignore-body"
+  onclose={() => { ignoreOpen = false; interact(); if (ignoreRow?.isConnected) ignoreRow.focus(); ignoreRow = null; }}
+  onpointerdown={(event) => { ignoreBackdropPress = outsideDialog(event, ignoreDialog); }}
+  onpointercancel={() => { ignoreBackdropPress = false; }}
+  onclickcapture={(event) => {
+    // The click synthesized when the opening long press is released lands on the new dialog; drop it.
+    if (ignoreOpenedAt && Date.now() - ignoreOpenedAt < 400) { event.stopPropagation(); event.preventDefault(); ignoreBackdropPress = false; }
+  }}
+  onclick={(event) => {
+    if (ignoreBackdropPress && outsideDialog(event, ignoreDialog)) ignoreDialog.close();
+    ignoreBackdropPress = false;
+  }}>
+  <h2 id="ignore-title">Ignore this session?</h2>
+  {#if ignoreTarget}
+    <p id="ignore-body"><strong>{ignoreTarget.project} · {ignoreTarget.shortId}</strong><br />It is hidden on all paired displays until restored in desktop Settings.</p>
+  {/if}
+  <div class="actions confirm-actions">
+    <button type="button" onclick={() => ignoreDialog.close()}>Cancel</button>
+    <button type="button" class="primary" onclick={() => { const target = ignoreTarget; ignoreDialog.close(); if (target) ignoreActivity(target.id); }}>Ignore</button>
+  </div>
+</dialog>
+
 <style>
+  :global(body) { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  :global(input, textarea) { user-select: text; -webkit-user-select: text; }
+  dialog select { height: var(--control-height); width: calc(3 * var(--nav-button-size)); }
+  .actions button { height: var(--control-height); display: inline-flex; align-items: center; gap: var(--space-2); }
+  .actions svg { width: var(--space-4); height: var(--space-4); flex: none; }
+  dialog .switch { appearance: none; flex: none; width: var(--nav-button-size); height: calc(var(--space-4) + var(--space-1)); margin: 0; border: 1px solid var(--muted); border-radius: var(--nav-button-size); background: var(--muted); cursor: pointer; }
+  dialog .switch::before { content: ""; display: block; width: calc(var(--space-4) - var(--space-1) / 2); height: calc(var(--space-4) - var(--space-1) / 2); margin: calc(var(--space-1) / 2); border-radius: 50%; background: var(--surface); }
+  dialog .switch:checked { background: var(--accent); border-color: var(--accent); }
+  dialog .switch:checked::before { transform: translateX(var(--space-4)); }
+  @media (forced-colors: active) { dialog .switch { appearance: auto; } dialog .switch::before { display: none; } }
+  .ring-row { display: flex; align-items: center; gap: var(--space-3); }
+  .ring-row svg { width: calc(2 * var(--nav-button-size)); flex: none; fill: none; stroke-width: 4; stroke-linecap: round; }
+  .ring-track { stroke: var(--border); }
+  .ring-details { flex: 1; min-width: 0; }
+  .quota-content { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+  .activities { min-height: var(--space-4); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); padding-top: var(--space-2); }
+  .activity-heading { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .activity { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: start; }
+  .activity-heading { padding-bottom: var(--space-2); }
+  .activity-heading strong { margin-left: 0; text-align: left; }
+  .activity-row { border-top: 1px solid var(--border); touch-action: pan-y; -webkit-touch-callout: none; }
+  .activity-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .confirm p { margin-top: var(--space-2); line-height: 1.5; }
+  .confirm-actions { justify-content: flex-end; margin-top: var(--space-4); }
+  .confirm-actions button { height: var(--control-height); }
+  .activity-sub { display: contents; }
+  .activity-id { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .activity { padding: var(--space-2) 0; }
+  .activity-icon { grid-row: 1 / 4; grid-column: 1; width: var(--space-4); height: var(--space-4); color: var(--muted); }
+  .activity-icon.running { color: var(--success); }
+  .activity-icon.background, .activity-state.background { color: var(--info); }
+  .activity-icon.warning { color: var(--warn); }
+  .activity-copy { display: contents; }
+  .activity-project { grid-column: 2; grid-row: 1; margin-left: 0; justify-self: start; max-width: 100%; }
+  .activity-label { grid-column: 2; grid-row: 2; }
+  .activity-branch { grid-column: 2 / 4; grid-row: 2; direction: rtl; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; min-width: 0; }
+  .activity-state { grid-column: 2; grid-row: 3; }
+  .activity-elapsed { grid-column: 3; grid-row: 1; }
+  .activity-id { grid-column: 3; grid-row: 2; }
+  .activity-elapsed, .activity-id { justify-self: end; white-space: nowrap; }
+  .activity strong, .activity small { display: block; text-align: left; overflow-wrap: anywhere; }
   .display,
   dialog {
     font: clamp(16px, 1.85vw, 30px)/1.35 system-ui;
@@ -573,7 +839,7 @@
       max(2vw, env(safe-area-inset-bottom)) max(2vw, env(safe-area-inset-right));
     display: flex;
     flex-direction: column;
-    min-height: 100dvh;
+    height: 100dvh;
     gap: 1em;
   }
   .display.standalone {
@@ -631,6 +897,11 @@
   .warning {
     color: var(--warn);
   }
+  .disabled,
+  .disabled .warning,
+  .disabled strong {
+    color: var(--muted);
+  }
   button.reconnect {
     color: var(--warn);
   }
@@ -640,14 +911,21 @@
   }
   article,
   dialog,
-  form,
-  table {
+  form {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 0.7em;
   }
+  .carousel { display: flex; flex: 1; gap: var(--space-2); min-height: 0; }
+  .carousel.multiple { flex: 1; }
+  .carousel-dots { display: flex; flex-direction: column; justify-content: center; gap: var(--space-1); }
+  .carousel-dots button { padding: var(--space-1); min-width: 0; min-height: 0; border: 0; background: transparent; }
+  .carousel-dots span { display: block; width: var(--space-2); height: var(--space-2); border-radius: var(--radius-md); background: var(--muted); }
+  .carousel-dots button[aria-current="true"] span { background: var(--accent); }
+  .cards.vertical { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .cards.vertical article { width: 100%; max-height: calc((100% - var(--space-2)) / 2); min-height: 0; overflow: auto; }
   .cards {
-    flex: none;
+    flex: 1; min-height: 0; height: 100%;
     display: grid;
     align-items: start;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -656,6 +934,7 @@
   .cards.single {
     grid-template-columns: 1fr;
   }
+  .cards article { max-height: calc((100% - var(--space-2)) / 2); min-height: 0; overflow: auto; }
   article {
     display: flex;
     flex-direction: column;
@@ -684,87 +963,10 @@
     font-weight: 550;
     text-align: right;
   }
-  .scroll {
-    overflow: auto;
-    flex: none;
-    display: grid;
-    align-items: start;
-  }
-  table {
-    width: 100%;
-    border-spacing: 0;
-    text-align: left;
-  }
-  th,
-  td {
-    font-size: 1em;
-    padding: 0.9em;
-    border-bottom: 1px solid var(--border);
-    min-width: 9em;
-  }
-  th + th,
-  td + td {
-    width: 33%;
-    border-left: 1px solid var(--border);
-  }
-  td .usage {
-    justify-content: start;
-    white-space: nowrap;
-    border: none;
-  }
-  td .meter + .meter {
-    margin-top: 1em;
-  }
-  .rings {
-    grid-template-columns: repeat(auto-fit, minmax(20%, 1fr));
-    text-align: center;
-  }
-  .rings h2 {
-    font-size: 1.05em;
-  }
-  .rings h2 :global(img) {
-    display: none;
-  }
-  .ring {
-    display: grid;
-    place-items: center;
-  }
-  .ring > * {
-    grid-area: 1/1;
-  }
-  .ring span {
-    font-size: 3em;
-  }
-  .ring :global(img) {
-    margin: 0;
-  }
   .connection {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-  }
-  .ring svg {
-    width: 100%;
-    max-height: 30vh;
-    fill: none;
-    stroke-width: 8;
-  }
-  .rings .meter > div:first-child,
-  .rings .usage {
-    display: block;
-  }
-  .rings b,
-  .rings strong {
-    display: block;
-    text-align: center;
-    font-size: 1.1em;
-  }
-  .rings b {
-    font-size: 1.6em;
-  }
-  .rings .meter + .meter {
-    border-top: 1px solid var(--border);
-    padding-top: 0.7em;
   }
   form,
   dialog {
@@ -833,10 +1035,6 @@
     gap: 1em;
     justify-content: space-between;
   }
-  .prefs label {
-    display: block;
-    padding: 0.45em 0;
-  }
   .order {
     margin-bottom: 0.25em;
   }
@@ -849,24 +1047,8 @@
   input {
     accent-color: var(--accent);
   }
-  @media (orientation: portrait) {
-    .rings {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    .ring svg {
-      max-height: 14vh;
-    }
-    th,
-    td {
-      padding: 0.55em;
-      min-width: 7em;
-    }
-  }
-  .column-label {
-    display: none;
-  }
   @media (pointer: coarse) {
-    button, .prefs label {
+    button {
       min-height: calc(var(--nav-button-size) + var(--space-2));
     }
     button {
@@ -926,7 +1108,7 @@
     .display {
       gap: var(--space-2);
     }
-    .cards, .rings {
+    .cards {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .cards article {
@@ -934,6 +1116,7 @@
       padding: var(--space-2) var(--space-3);
       gap: var(--space-1);
     }
+    .quota-content { gap: var(--space-1); }
     .cards h2, .cards .meter b {
       font-size: var(--stat-value-size);
     }
@@ -957,10 +1140,6 @@
       grid-column: 1 / -1;
       margin: var(--space-1) 0 0;
     }
-    .rings .meter + .meter {
-      border: none;
-      padding: 0;
-    }
     .cards .usage {
       display: flex;
       padding-top: var(--space-1);
@@ -971,53 +1150,29 @@
     article strong {
       margin-left: auto;
     }
-    .ring svg {
-      max-height: calc(2 * var(--nav-button-size));
-      max-width: 50%;
-    }
-    .ring span {
-      font-size: inherit;
-      width: var(--control-height);
-    }
-    .ring span :global(img) {
-      width: 100%;
-      height: auto;
-    }
-    .scroll, table, tbody {
-      display: block;
-    }
-    thead {
-      position: absolute;
-      clip-path: inset(100%);
-    }
-    tr {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-    td, td + td {
-      width: auto;
-      min-width: 0;
-      padding: var(--space-2) var(--space-3);
-      white-space: normal;
-    }
-    td:first-child {
-      grid-column: 1 / -1;
-    }
-    td .usage {
-      flex-wrap: nowrap;
-    }
-    .column-label {
-      display: block;
-      color: var(--muted);
-    }
+
+  }
+  @media (max-height: 480px) and (min-width: 601px) {
+    .cards { display: flex; flex-direction: column; }
+    .cards article { width: 100%; flex-direction: row; align-items: stretch; }
+    .quota-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; gap: 0; }
+    .activities { flex: 1; border-top: 0; border-left: 1px solid var(--border); padding-top: 0; padding-left: var(--space-2); }
+    .activity { padding-block: 0; }
   }
   @media (max-width: 600px) {
-    .cards {
-      grid-template-columns: minmax(0, 1fr);
-    }
+    .cards { display: flex; flex-direction: column; }
+    .cards article { width: 100%; }
+
 
     .prefs > div {
       width: 100%;
     }
+  }
+  @media (orientation: landscape) {
+    .cards, .cards.vertical { display: flex; flex-direction: row; align-items: stretch; }
+    .cards article, .cards.vertical article { flex: 1 1 0; width: auto; min-width: 0; height: 100%; max-height: 100%; flex-direction: column; }
+    .quota-content { flex: none; overflow-y: visible; gap: var(--space-1); }
+    .activities { flex: 1; border-left: 0; border-top: 1px solid var(--border); padding-left: 0; padding-top: var(--space-2); }
+    .activity { padding-block: var(--space-2); }
   }
 </style>
