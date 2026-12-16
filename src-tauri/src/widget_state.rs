@@ -412,6 +412,21 @@ struct MonitorInfo {
     scale: f64,
 }
 
+fn dock_area(info: MonitorInfo, macos: bool) -> Area {
+    let mut area = info.area;
+    if macos {
+        area.height = (info.bounds.y + info.bounds.height - area.y).max(area.height);
+    }
+    area
+}
+
+fn dock_areas(infos: &[MonitorInfo]) -> Vec<Area> {
+    infos
+        .iter()
+        .map(|info| dock_area(*info, LOGICAL_SPACE))
+        .collect()
+}
+
 fn monitor_infos(window: &WebviewWindow) -> Vec<MonitorInfo> {
     window
         .available_monitors()
@@ -594,7 +609,7 @@ fn place_locked(window: &WebviewWindow, store: Option<&StoredState>) {
     let Some(rect) = window_rect(window) else {
         return;
     };
-    let areas = areas_of(&monitor_infos(window));
+    let areas = dock_areas(&monitor_infos(window));
     let Some(area) = pick_area(rect, &areas) else {
         return;
     };
@@ -781,7 +796,7 @@ fn apply_docked(
     let Some(index) = index else {
         return;
     };
-    let fraction = dock_fraction(state, infos[index].area, rect);
+    let fraction = dock_fraction(state, dock_area(infos[index], LOGICAL_SPACE), rect);
     dock_on(window, infos[index], logical, fraction);
 }
 
@@ -792,8 +807,9 @@ fn dock_on(window: &WebviewWindow, info: MonitorInfo, logical: (f64, f64), fract
     let requested = physical(logical, info.scale);
     let _ = window.set_size(LogicalSize::new(logical.0, logical.1));
     let place = |size: (u32, u32)| {
-        let center = center_of_fraction(fraction, info.area);
-        let point = docked_position(clamp_center(center, size, info.area), size, info.area);
+        let area = dock_area(info, LOGICAL_SPACE);
+        let center = center_of_fraction(fraction, area);
+        let point = docked_position(clamp_center(center, size, area), size, area);
         set_position_on(window, point, info.scale);
     };
     let size = actual_size(requested, window.outer_size().ok());
@@ -883,8 +899,10 @@ pub async fn widget_layout(
             let rect = window_rect(&window);
             // Dock centre on the work area the docked window is on.
             let center = rect.and_then(|r| {
-                pick_area(r, &areas)
-                    .map(|area| center_of_fraction(dock_fraction(&state, area, Some(r)), area))
+                pick_index(r, &areas).map(|i| {
+                    let area = dock_area(infos[i], LOGICAL_SPACE);
+                    center_of_fraction(dock_fraction(&state, area, Some(r)), area)
+                })
             });
             if let (Some(expanded), Some(center)) = (state.position, center) {
                 // Pick the monitor for the restored spot, then size with its scale.
@@ -921,7 +939,12 @@ pub async fn widget_layout(
                 .unwrap_or_else(|| guess_scale(&window));
             // The tab starts on the nearest mark of the screen the window is on.
             let fraction = index
-                .map(|i| snap_fraction(fraction_of_center(rect.y + rect.height / 2, areas[i])))
+                .map(|i| {
+                    snap_fraction(fraction_of_center(
+                        rect.y + rect.height / 2,
+                        dock_area(infos[i], LOGICAL_SPACE),
+                    ))
+                })
                 .unwrap_or(DEFAULT_DOCK_FRACTION);
             let captured = widget_position(&window);
             store.update(|state| {
@@ -980,7 +1003,7 @@ pub async fn widget_dock_drag(app: tauri::AppHandle, delta_y: f64) -> Result<(),
     let Some(index) = pick_index(rect, &areas) else {
         return Ok(());
     };
-    let area = areas[index];
+    let area = dock_area(infos[index], LOGICAL_SPACE);
     let scale = infos[index].scale;
     let size = (rect.width as u32, rect.height as u32);
     // Track and display the unsnapped fraction until the drag finishes.
@@ -1101,7 +1124,7 @@ fn follow_to(window: &WebviewWindow, store: &StoredState, infos: &[MonitorInfo],
         });
     } else {
         // Keep the same mark of the screen height on the target work area.
-        let fraction = dock_fraction(&state, from.area, Some(rect));
+        let fraction = dock_fraction(&state, dock_area(from, LOGICAL_SPACE), Some(rect));
         // Size with the target scale, then dock with the size actually applied.
         let logical = if mode == WidgetMode::Collapsed {
             store
@@ -1255,7 +1278,7 @@ pub fn initialize(
                 window,
                 info,
                 PLACEHOLDER_COLLAPSED,
-                dock_fraction(&state, info.area, None),
+                dock_fraction(&state, dock_area(info, LOGICAL_SPACE), None),
             );
         }
     } else if let Some(position) = state.position {
@@ -1415,6 +1438,30 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn mac_docked_area_reaches_screen_bottom_and_clamps() {
+        let info = MonitorInfo {
+            area: area(0, 25, 1440, 775),
+            bounds: area(0, 0, 1440, 900),
+            scale: 1.0,
+        };
+        let dock = dock_area(info, true);
+        assert_eq!(dock, area(0, 25, 1440, 875));
+        assert_eq!(dock_area(info, false), info.area);
+        assert_eq!(
+            docked_position(center_of_fraction(0.1, dock), (30, 100), dock).y,
+            762
+        );
+        assert_eq!(
+            docked_position(center_of_fraction(0.0, dock), (30, 100), dock).y,
+            800
+        );
+        assert_eq!(
+            docked_position(center_of_fraction(1.0, dock), (30, 100), dock).y,
+            25
+        );
     }
 
     #[test]
