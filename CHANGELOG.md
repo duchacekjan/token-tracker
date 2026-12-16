@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.1
+
+### Fixed
+
+- Prevent the macOS widget from jumping above the Dock while preserving screen-edge clamping.
+
 ## 1.9.0
 
 ### Added
