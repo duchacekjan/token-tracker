@@ -216,6 +216,12 @@ fn manage_with(
             write(&helper, HELPER, true)?;
             write(&marker, hash(HELPER).as_bytes(), false)?;
             package::generate(source, &market, &helper)?;
+            let config_dir = path
+                .parent()
+                .ok_or_else(|| anyhow::anyhow!("Invalid client configuration path"))?;
+            safe(config_dir)?;
+            std::fs::create_dir_all(config_dir)?;
+            safe(config_dir)?;
             install_fn(source, market)?;
             if !installed_fn(source, market)? {
                 anyhow::bail!("Plugin was not enabled after installation");
@@ -388,6 +394,32 @@ mod storage_tests {
             "missing"
         );
         assert_eq!(value["other"], true);
+    }
+    #[test]
+    fn install_creates_missing_client_config_directory() {
+        fn enabled(_: &str, _: &Path) -> anyhow::Result<bool> {
+            Ok(true)
+        }
+        fn ok(_: &str, _: &Path) -> anyhow::Result<()> {
+            Ok(())
+        }
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().canonicalize().unwrap();
+        let path = home.join("new-client/hooks.json");
+        manage_with(
+            "codex",
+            "install",
+            &path,
+            &home.join("bin/hook"),
+            &home.join("bin/hash"),
+            &home.join("market"),
+            &home,
+            enabled,
+            ok,
+            ok,
+        )
+        .unwrap();
+        assert!(path.parent().unwrap().is_dir());
     }
     #[test]
     fn legacy_uninstall_without_market_does_not_call_cli() {
