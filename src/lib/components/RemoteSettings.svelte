@@ -198,10 +198,11 @@
 
 <h3 id="settings-activity">Active session tracking</h3>
 <div class="section preferences">
-  <p>Paired displays can see project names and session status when tracking is installed.</p>
+  <p>Paired displays can see project names and session status when the Token Tracker plugin is installed.</p>
+  <p>Reinstall replaces older Token Tracker hooks with the plugin.</p>
   <div class="preference">
-    <span>Check hook configuration and helper</span>
-    <button disabled={hookState.busy.codex || hookState.busy.claude} onclick={checkHooks}>Check hooks</button>
+    <span>Check plugin installation and helper</span>
+    <button disabled={hookState.busy.codex || hookState.busy.claude} onclick={checkHooks}>Check plugins</button>
   </div>
   {#each ["codex", "claude"] as sourceValue}
     {@const source = sourceValue as HookSource}
@@ -214,7 +215,7 @@
           <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "install")}>Install</button>
         {:else if hook?.status === "installed" || hook?.status === "outdated"}
           <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "install")}>Reinstall</button>
-          <button class="hook-delete" disabled={hookState.busy[source]} aria-label={"Uninstall " + label + " hook"} title="Uninstall" onclick={() => manageHook(source, "uninstall")}>
+          <button class="hook-delete" disabled={hookState.busy[source]} aria-label={"Uninstall " + label + " plugin"} title="Uninstall" onclick={() => manageHook(source, "uninstall")}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 10v6m4-6v6" /></svg>
           </button>
         {:else if hook?.status === "error"}
@@ -225,7 +226,7 @@
     <details class="trust-guide">
       <summary aria-label={'Set hooks as trusted for ' + label}>Set hooks as trusted</summary>
       {#if source === "codex"}
-        <p><strong>Desktop</strong> Open Codex Settings → Hooks → From Config → User config. Expand each hook and check its executable is <code>token-tracker-hook</code> (or <code>token-tracker-hook.exe</code>) with the argument <code>codex</code>. The executable path may be quoted. Trust and enable only matching entries. The hook number can vary.</p>
+        <p><strong>Desktop</strong> Open Codex Settings → Hooks and find the Token Tracker plugin entries. For older direct hooks, open From Config → User config. Expand each hook and check its executable is <code>token-tracker-hook</code> (or <code>token-tracker-hook.exe</code>) with the argument <code>codex</code>. The executable path may be quoted. Trust and enable only matching entries. The hook number can vary.</p>
         <p><strong>CLI</strong> Open <code>/hooks</code>, then review, trust and enable the matching Token Tracker entries.</p>
       {:else}
         <p>Claude Code does not require separate approval for each hook.</p>
@@ -240,7 +241,7 @@
     <span>Ignored sessions ({ignored})</span>
     <button disabled={ignoredBusy || ignored === 0} onclick={() => ignoredSessions(true)}>Restore ignored sessions</button>
   </div>
-  <p>Installed checks the configuration and helper. It does not check hook trust or live execution.</p>
+  <p>Installed checks the plugin installation and helper. It does not check hook trust or live execution.</p>
 </div>
 
 <dialog class="app-dialog" bind:this={dialog} aria-labelledby="pair-title"

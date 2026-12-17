@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.10.0
+
+### Added
+
+- Install Token Tracker activity plugins for Codex and Claude Code, with the app icon where supported.
+
+### Changed
+
+- Migrate existing Token Tracker hooks to plugins on Reinstall while preserving unrelated hooks.
+
+### Fixed
+
+- Prevent the macOS widget from jumping above the Dock while preserving screen-edge clamping.
+
 ## 1.9.0
 
 ### Added
