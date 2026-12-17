@@ -1,4 +1,6 @@
+mod cli;
 mod config;
+mod package;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -103,6 +105,7 @@ fn write_checked(
     tmp.persist(path)?;
     Ok(())
 }
+#[cfg(test)]
 fn manage_at(
     source: &str,
     action: &str,
@@ -218,22 +221,101 @@ fn clear_activity(dir: &Path, source: &str) -> anyhow::Result<()> {
 }
 fn manage(source: &str, action: &str) -> anyhow::Result<&'static str> {
     let (path, helper, marker) = paths(source)?;
-    let (other, _, _) = paths(if source == "codex" { "claude" } else { "codex" })?;
-    let status = manage_at(source, action, &path, &other, &helper, &marker)?;
-    if action == "uninstall" && status == "missing" {
-        if let Some(home) = dirs::home_dir() {
-            clear_activity(&home.join(".token-tracker/activity"), source)?;
+    let home = dirs::home_dir().ok_or_else(|| anyhow::anyhow!("Home directory unavailable"))?;
+    let market = home.join(".token-tracker/plugins").join(source);
+    let input = read(&path)?;
+    let mut legacy = match &input {
+        Some(data) => serde_json::from_slice(data)?,
+        None => serde_json::json!({}),
+    };
+    let legacy_status = config::configure(&mut legacy, source, &helper, "status")?;
+    let old = read(&helper)?;
+    let marker_data = read(&marker)?;
+    let owned = old.as_ref().is_some_and(|b| {
+        b.as_slice() == HELPER
+            || marker_data
+                .as_ref()
+                .is_some_and(|m| hash(b).as_bytes() == m.as_slice())
+    });
+    let installed = cli::installed(source, &market)?;
+    match action {
+        "status" => Ok(
+            if legacy_status != "missing"
+                || (installed
+                    && (!owned
+                        || old.as_deref() != Some(HELPER)
+                        || !package::current(source, &market, &helper)?))
+            {
+                "outdated"
+            } else if installed {
+                "installed"
+            } else {
+                "missing"
+            },
+        ),
+        "install" => {
+            if old.is_some() && !owned {
+                anyhow::bail!("Existing helper is not managed by Token Tracker");
+            }
+            write(&helper, HELPER, true)?;
+            write(&marker, hash(HELPER).as_bytes(), false)?;
+            package::generate(source, &market, &helper)?;
+            cli::install(source, &market)?;
+            if legacy_status != "missing" {
+                let input = read(&path)?;
+                legacy = match &input {
+                    Some(data) => serde_json::from_slice(data)?,
+                    None => serde_json::json!({}),
+                };
+                config::configure(&mut legacy, source, &helper, "uninstall")?;
+                write_checked(
+                    &path,
+                    &serde_json::to_vec_pretty(&legacy)?,
+                    false,
+                    Some(&input),
+                )?;
+            }
+            Ok("installed")
         }
+        "uninstall" => {
+            if installed {
+                cli::uninstall(source, &market)?;
+            }
+            if legacy_status != "missing" {
+                let input = read(&path)?;
+                legacy = match &input {
+                    Some(data) => serde_json::from_slice(data)?,
+                    None => serde_json::json!({}),
+                };
+                config::configure(&mut legacy, source, &helper, "uninstall")?;
+                write_checked(
+                    &path,
+                    &serde_json::to_vec_pretty(&legacy)?,
+                    false,
+                    Some(&input),
+                )?;
+            }
+            clear_activity(&home.join(".token-tracker/activity"), source)?;
+            Ok("missing")
+        }
+        _ => anyhow::bail!("Unknown action"),
     }
-    Ok(status)
 }
 #[tauri::command]
-pub(crate) fn activity_hooks(action: String, source: String) -> HookResult {
-    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    match manage(&source, &action) {
-        Ok(status) => HookResult {
+pub(crate) async fn activity_hooks(action: String, source: String) -> HookResult {
+    match tauri::async_runtime::spawn_blocking(move || {
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        manage(&source, &action)
+    })
+    .await
+    {
+        Ok(Ok(status)) => HookResult {
             status: status.into(),
             message: None,
+        },
+        Ok(Err(e)) => HookResult {
+            status: "error".into(),
+            message: Some(e.to_string()),
         },
         Err(e) => HookResult {
             status: "error".into(),

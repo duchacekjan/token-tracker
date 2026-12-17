@@ -2,9 +2,17 @@ use anyhow::{bail, Result};
 use serde_json::json;
 use std::path::Path;
 
-use super::{config, write};
+use super::{config, read, write};
 
 pub(super) fn generate(source: &str, root: &Path, helper: &Path) -> Result<()> {
+    process(source, root, helper, false).map(|_| ())
+}
+
+pub(super) fn current(source: &str, root: &Path, helper: &Path) -> Result<bool> {
+    process(source, root, helper, true)
+}
+
+fn process(source: &str, root: &Path, helper: &Path, check: bool) -> Result<bool> {
     let plugin = root.join("plugins/token-tracker");
     let mut hooks = json!({});
     config::configure(&mut hooks, source, helper, "install")?;
@@ -30,25 +38,32 @@ pub(super) fn generate(source: &str, root: &Path, helper: &Path) -> Result<()> {
             json!({"name":"token-tracker-local", "owner":{"name":"Token Tracker"}, "plugins":[{"name":"token-tracker", "source":"./plugins/token-tracker", "description":"Show active coding sessions in Token Tracker."}]}),
         )
     };
-    write(
-        &plugin.join(manifest_path),
-        &serde_json::to_vec_pretty(&manifest)?,
-        false,
-    )?;
-    write(
-        &plugin.join("hooks/hooks.json"),
-        &serde_json::to_vec_pretty(&hooks)?,
-        false,
-    )?;
-    write(
-        &plugin.join("assets/icon.png"),
-        include_bytes!("../../icons/128x128.png"),
-        false,
-    )?;
-    write(
-        &root.join(marketplace_path),
-        &serde_json::to_vec_pretty(&marketplace)?,
-        false,
-    )?;
-    Ok(())
+    let files = [
+        (
+            plugin.join(manifest_path),
+            serde_json::to_vec_pretty(&manifest)?,
+        ),
+        (
+            plugin.join("hooks/hooks.json"),
+            serde_json::to_vec_pretty(&hooks)?,
+        ),
+        (
+            plugin.join("assets/icon.png"),
+            include_bytes!("../../icons/128x128.png").to_vec(),
+        ),
+        (
+            root.join(marketplace_path),
+            serde_json::to_vec_pretty(&marketplace)?,
+        ),
+    ];
+    for (path, data) in files {
+        if check {
+            if read(&path)?.as_deref() != Some(data.as_slice()) {
+                return Ok(false);
+            }
+        } else {
+            write(&path, &data, false)?;
+        }
+    }
+    Ok(true)
 }
