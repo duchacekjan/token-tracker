@@ -476,7 +476,7 @@ test("Settings selects, text fields and date controls share one height", async (
   await expect(settings.getByRole("switch", { name: "Enable sharing" })).toHaveCSS("height", "20px");
 });
 
-test("activity hooks can be managed while sharing is disabled", async ({ page }) => {
+test("activity plugins can be managed while sharing is disabled", async ({ page }) => {
   await mockUpdater(page);
   await page.goto("/");
   await page.evaluate(() => {
@@ -503,6 +503,8 @@ test("activity hooks can be managed while sharing is disabled", async ({ page })
   await expect(page.getByRole("switch", { name: "Enable sharing" })).not.toBeChecked();
   const codex = page.locator(".preference").filter({ hasText: "Codex ·" });
   const claude = page.locator(".preference").filter({ hasText: "Claude Code ·" });
+  await expect(page.getByText("Reinstall replaces older Token Tracker hooks with the plugin.")).toBeVisible();
+  await expect(page.getByText("Check plugin installation and helper")).toBeVisible();
   await expect(codex).toContainText("Not installed");
   await expect(claude).toContainText("Reinstall needed");
   const sidebarDot = page.locator("button.nav-button .attention-dot");

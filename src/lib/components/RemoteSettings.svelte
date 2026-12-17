@@ -198,9 +198,10 @@
 
 <h3 id="settings-activity">Active session tracking</h3>
 <div class="section preferences">
-  <p>Paired displays can see project names and session status when tracking is installed.</p>
+  <p>Paired displays can see project names and session status when the Token Tracker plugin is installed.</p>
+  <p>Reinstall replaces older Token Tracker hooks with the plugin.</p>
   <div class="preference">
-    <span>Check hook configuration and helper</span>
+    <span>Check plugin installation and helper</span>
     <button disabled={hookState.busy.codex || hookState.busy.claude} onclick={checkHooks}>Check hooks</button>
   </div>
   {#each ["codex", "claude"] as sourceValue}
@@ -214,7 +215,7 @@
           <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "install")}>Install</button>
         {:else if hook?.status === "installed" || hook?.status === "outdated"}
           <button disabled={hookState.busy[source]} onclick={() => manageHook(source, "install")}>Reinstall</button>
-          <button class="hook-delete" disabled={hookState.busy[source]} aria-label={"Uninstall " + label + " hook"} title="Uninstall" onclick={() => manageHook(source, "uninstall")}>
+          <button class="hook-delete" disabled={hookState.busy[source]} aria-label={"Uninstall " + label + " plugin"} title="Uninstall" onclick={() => manageHook(source, "uninstall")}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 10v6m4-6v6" /></svg>
           </button>
         {:else if hook?.status === "error"}
@@ -240,7 +241,7 @@
     <span>Ignored sessions ({ignored})</span>
     <button disabled={ignoredBusy || ignored === 0} onclick={() => ignoredSessions(true)}>Restore ignored sessions</button>
   </div>
-  <p>Installed checks the configuration and helper. It does not check hook trust or live execution.</p>
+  <p>Installed checks the plugin installation and helper. It does not check hook trust or live execution.</p>
 </div>
 
 <dialog class="app-dialog" bind:this={dialog} aria-labelledby="pair-title"
