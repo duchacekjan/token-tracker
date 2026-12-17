@@ -74,7 +74,7 @@ fn run(source: &str, args: &[&str]) -> Result<Value> {
     })
 }
 
-pub(super) fn installed(source: &str, root: &Path) -> Result<bool> {
+fn state(source: &str, root: &Path) -> Result<Option<bool>> {
     let value = run(source, &["plugin", "list", "--json"])?;
     let entries = if source == "codex" {
         value["installed"].as_array()
@@ -88,7 +88,7 @@ pub(super) fn installed(source: &str, root: &Path) -> Result<bool> {
         } else {
             &entry["id"]
         };
-        if id.as_str() != Some(ID) || entry["enabled"].as_bool() != Some(true) {
+        if id.as_str() != Some(ID) {
             continue;
         }
         let path = if source == "codex" {
@@ -101,17 +101,24 @@ pub(super) fn installed(source: &str, root: &Path) -> Result<bool> {
         } else {
             root.join("plugins/token-tracker")
         };
-        return Ok(path.is_some_and(|p| {
+        if !path.is_some_and(|p| {
             std::fs::canonicalize(p).ok() == std::fs::canonicalize(&expected).ok()
                 && std::fs::canonicalize(p).is_ok()
-        }));
+        }) {
+            bail!("Plugin {ID} belongs to another marketplace path");
+        }
+        return Ok(Some(entry["enabled"].as_bool().unwrap_or(false)));
     }
-    Ok(false)
+    Ok(None)
+}
+
+pub(super) fn installed(source: &str, root: &Path) -> Result<bool> {
+    Ok(state(source, root)? == Some(true))
 }
 
 pub(super) fn install(source: &str, root: &Path) -> Result<()> {
     let path = root.to_str().context("Marketplace path is not Unicode")?;
-    if installed(source, root)? {
+    if state(source, root)?.is_some() {
         uninstall(source, root)?;
     }
     if source == "codex" {
@@ -139,7 +146,7 @@ pub(super) fn install(source: &str, root: &Path) -> Result<()> {
 }
 
 pub(super) fn uninstall(source: &str, root: &Path) -> Result<()> {
-    if !installed(source, root)? {
+    if state(source, root)?.is_none() {
         return Ok(());
     }
     if source == "codex" {
