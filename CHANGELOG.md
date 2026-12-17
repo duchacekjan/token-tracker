@@ -1,6 +1,14 @@
 # Changelog
 
-## 1.9.1
+## 1.10.0
+
+### Added
+
+- Install Token Tracker activity plugins for Codex and Claude Code, with the app icon where supported.
+
+### Changed
+
+- Migrate existing Token Tracker hooks to plugins on Reinstall while preserving unrelated hooks.
 
 ### Fixed
 
