@@ -118,6 +118,30 @@ pub(super) fn installed(source: &str, root: &Path) -> Result<bool> {
 
 pub(super) fn install(source: &str, root: &Path) -> Result<()> {
     let path = root.to_str().context("Marketplace path is not Unicode")?;
+    let marketplaces = run(source, &["plugin", "marketplace", "list", "--json"])?;
+    let entries = if source == "codex" {
+        marketplaces["marketplaces"].as_array()
+    } else {
+        marketplaces.as_array()
+    }
+    .context("Invalid marketplace list")?;
+    for entry in entries {
+        if entry["name"].as_str() == Some("token-tracker-local") {
+            let existing = if source == "codex" {
+                entry["root"].as_str()
+            } else {
+                entry["path"].as_str()
+            };
+            if !existing.is_some_and(|p| {
+                std::fs::canonicalize(p)
+                    .ok()
+                    .zip(std::fs::canonicalize(root).ok())
+                    .is_some_and(|(a, b)| a == b)
+            }) {
+                bail!("Marketplace token-tracker-local belongs to another path");
+            }
+        }
+    }
     if state(source, root)?.is_some() {
         uninstall(source, root)?;
     }
