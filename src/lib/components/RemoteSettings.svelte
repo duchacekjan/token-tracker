@@ -202,7 +202,7 @@
   <p>Reinstall replaces older Token Tracker hooks with the plugin.</p>
   <div class="preference">
     <span>Check plugin installation and helper</span>
-    <button disabled={hookState.busy.codex || hookState.busy.claude} onclick={checkHooks}>Check hooks</button>
+    <button disabled={hookState.busy.codex || hookState.busy.claude} onclick={checkHooks}>Check plugins</button>
   </div>
   {#each ["codex", "claude"] as sourceValue}
     {@const source = sourceValue as HookSource}
@@ -226,7 +226,7 @@
     <details class="trust-guide">
       <summary aria-label={'Set hooks as trusted for ' + label}>Set hooks as trusted</summary>
       {#if source === "codex"}
-        <p><strong>Desktop</strong> Open Codex Settings → Hooks → From Config → User config. Expand each hook and check its executable is <code>token-tracker-hook</code> (or <code>token-tracker-hook.exe</code>) with the argument <code>codex</code>. The executable path may be quoted. Trust and enable only matching entries. The hook number can vary.</p>
+        <p><strong>Desktop</strong> Open Codex Settings → Hooks and find the Token Tracker plugin entries. For older direct hooks, open From Config → User config. Expand each hook and check its executable is <code>token-tracker-hook</code> (or <code>token-tracker-hook.exe</code>) with the argument <code>codex</code>. The executable path may be quoted. Trust and enable only matching entries. The hook number can vary.</p>
         <p><strong>CLI</strong> Open <code>/hooks</code>, then review, trust and enable the matching Token Tracker entries.</p>
       {:else}
         <p>Claude Code does not require separate approval for each hook.</p>
