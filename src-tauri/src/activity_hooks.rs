@@ -355,7 +355,7 @@ mod storage_tests {
         let marker = home.join("bin/hash");
         let market = home.join("market");
         let mut value = serde_json::json!({"other": true});
-        config::configure(&mut value, "codex", &helper, "install").unwrap();
+        config::install_legacy(&mut value, "codex", &helper);
         std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
         assert_eq!(
             manage_with(
@@ -436,7 +436,7 @@ mod storage_tests {
         let marker = home.join("hash");
         let market = home.join("market");
         let mut value = serde_json::json!({"other": true});
-        config::configure(&mut value, "codex", &helper, "install").unwrap();
+        config::install_legacy(&mut value, "codex", &helper);
         std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
         assert_eq!(
             manage_with(

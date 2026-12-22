@@ -1,0 +1,13 @@
+{
+  "name": "token-tracker-local",
+  "owner": {
+    "name": "Token Tracker"
+  },
+  "plugins": [
+    {
+      "name": "token-tracker",
+      "source": "./plugins/token-tracker",
+      "description": "Show active coding sessions in Token Tracker."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "token-tracker-local",
+  "interface": {
+    "displayName": "Token Tracker"
+  },
+  "plugins": [
+    {
+      "name": "token-tracker",
+      "source": {
+        "source": "local",
+        "path": "./plugins/token-tracker"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
