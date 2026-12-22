@@ -31,6 +31,7 @@ jobs:
       build: ${{ steps.gate.outputs.build }}
       tag: ${{ steps.version.outputs.tag }}
       release_id: ${{ steps.existing_release.outputs.release_id }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,6 +64,29 @@ jobs:
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Read release notes from changelog
+        id: notes
+        if: steps.gate.outputs.build == 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          notes=$(awk -v heading="## ${TAG#v}" '
+            { sub(/\r$/, "") }
+            /^## / { found = ($0 == heading); next }
+            found && (started || NF) { started = 1; print }
+          ' CHANGELOG.md)
+          if [[ -z "$notes" ]]; then
+            echo "::error file=CHANGELOG.md::CHANGELOG.md has no entry for ${TAG#v}. Add a \"## ${TAG#v}\" section before releasing."
+            exit 1
+          fi
+          delimiter="notes_$(openssl rand -hex 16)"
+          {
+            echo "notes<<${delimiter}"
+            echo "$notes"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Find existing release for forced upload
         id: existing_release
@@ -140,7 +164,7 @@ jobs:
           tagName: ${{ needs.preflight.outputs.tag }}
           releaseCommitish: ${{ github.sha }}
           releaseName: Token Tracker v__VERSION__
-          releaseBody: See the assets below to download this version.
+          releaseBody: ${{ needs.preflight.outputs.notes }}
           releaseDraft: ${{ github.event_name == 'workflow_dispatch' && inputs.release_draft || false }}
           prerelease: false
           args: ${{ matrix.args }}
