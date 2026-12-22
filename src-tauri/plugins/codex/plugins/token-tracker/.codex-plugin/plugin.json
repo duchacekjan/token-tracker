@@ -1,0 +1,11 @@
+{
+  "name": "token-tracker",
+  "version": "1.1.0",
+  "description": "Show active coding sessions in Token Tracker.",
+  "interface": {
+    "displayName": "Token Tracker",
+    "shortDescription": "Show active coding sessions",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}

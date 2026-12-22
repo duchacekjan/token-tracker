@@ -1,0 +1,114 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: prompt submitted"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: tool started"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: tool finished"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: permission requested"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: turn finished"
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: turn interrupted"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: session ended"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: subagent started"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: subagent finished"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: session started"
+          }
+        ]
+      }
+    ]
+  }
+}

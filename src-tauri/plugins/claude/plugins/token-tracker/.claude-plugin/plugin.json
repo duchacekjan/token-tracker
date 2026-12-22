@@ -1,0 +1,6 @@
+{
+  "name": "token-tracker",
+  "version": "1.0.0",
+  "description": "Show active coding sessions in Token Tracker.",
+  "icon": "./assets/icon.png"
+}

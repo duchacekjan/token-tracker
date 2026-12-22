@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.10.2
+
+### Changed
+
+- Plugin files for Codex and Claude Code are static files in the repository and ship inside the app instead of being built at runtime. Both plugins show Reinstall needed once after updating.
+
+### Fixed
+
+- Codex Settings → Hooks shows a descriptive name for each Token Tracker hook instead of "Hook 1". Select Reinstall in Settings → Active session tracking after updating, then review hook trust in Codex.
+
 ## 1.10.1
 
 ### Fixed

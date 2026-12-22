@@ -2,6 +2,25 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::path::Path;
 
+/// Validates the helper path and quotes it for the shell that runs hook commands.
+pub(super) fn quoted_helper(executable: &Path) -> Result<String> {
+    let path = executable
+        .to_str()
+        .context("Hook path is not valid Unicode")?;
+    if path.chars().any(|c| c.is_control()) {
+        bail!("Invalid hook path");
+    }
+    #[cfg(windows)]
+    {
+        if path.contains(['"', '%', '!', '&', '|', '<', '>', '^']) {
+            bail!("Unsupported hook path characters");
+        }
+        Ok(format!("\"{path}\""))
+    }
+    #[cfg(not(windows))]
+    Ok(format!("'{}'", path.replace('\'', "'\\''")))
+}
+
 pub(super) fn configure(
     root: &mut Value,
     source: &str,
@@ -13,24 +32,10 @@ pub(super) fn configure(
         "claude" => include_str!("../../../scripts/activity-hook-examples/claude.json"),
         _ => bail!("Unknown hook source"),
     };
-    if !matches!(action, "status" | "install" | "uninstall") {
+    if !matches!(action, "status" | "uninstall") {
         bail!("Unknown hook action");
     }
-    let path = executable
-        .to_str()
-        .context("Hook path is not valid Unicode")?;
-    if path.chars().any(|c| c.is_control()) {
-        bail!("Invalid hook path");
-    }
-    #[cfg(windows)]
-    let command = {
-        if path.contains(['"', '%', '!', '&', '|', '<', '>', '^']) {
-            bail!("Unsupported hook path characters");
-        }
-        format!("\"{path}\" {source}")
-    };
-    #[cfg(not(windows))]
-    let command = format!("'{}' {source}", path.replace('\'', "'\\''"));
+    let command = format!("{} {source}", quoted_helper(executable)?);
     let group = json!({"hooks": [{"type": "command", "command": command}]});
     let examples: Value = serde_json::from_str(example)?;
     let events = examples["hooks"]
@@ -82,24 +87,28 @@ pub(super) fn configure(
     for groups in hooks.values_mut().filter_map(Value::as_array_mut) {
         groups.retain(|v| v != &group);
     }
-    for event in events.keys() {
-        if action == "install" {
-            let groups = hooks
-                .entry(event.clone())
-                .or_insert_with(|| json!([]))
-                .as_array_mut()
-                .unwrap();
-            groups.retain(|v| v != &group);
-            groups.push(group.clone());
-        } else if let Some(groups) = hooks.get_mut(event).and_then(Value::as_array_mut) {
-            groups.retain(|v| v != &group);
+    Ok("missing")
+}
+
+/// Builds the direct hooks that earlier releases wrote into the client configuration.
+#[cfg(test)]
+pub(super) fn install_legacy(root: &mut Value, source: &str, executable: &Path) {
+    let command = format!("{} {source}", quoted_helper(executable).unwrap());
+    let group = json!({"hooks": [{"type": "command", "command": command}]});
+    let example = match source {
+        "codex" => include_str!("../../../scripts/activity-hook-examples/codex.json"),
+        _ => include_str!("../../../scripts/activity-hook-examples/claude.json"),
+    };
+    let examples: Value = serde_json::from_str(example).unwrap();
+    for event in examples["hooks"].as_object().unwrap().keys() {
+        if root["hooks"][event].is_null() {
+            root["hooks"][event] = json!([]);
         }
+        root["hooks"][event]
+            .as_array_mut()
+            .unwrap()
+            .push(group.clone());
     }
-    Ok(if action == "install" {
-        "installed"
-    } else {
-        "missing"
-    })
 }
 
 #[cfg(test)]
@@ -113,7 +122,7 @@ mod tests {
             configure(&mut v, "codex", path, "status").unwrap(),
             "missing"
         );
-        configure(&mut v, "codex", path, "install").unwrap();
+        install_legacy(&mut v, "codex", path);
         assert_eq!(
             configure(&mut v, "codex", path, "status").unwrap(),
             "installed"
@@ -131,17 +140,17 @@ mod tests {
     fn removes_obsolete_owned_events() {
         let mut v = json!({});
         let p = Path::new("/tmp/hook");
-        configure(&mut v, "codex", p, "install").unwrap();
+        install_legacy(&mut v, "codex", p);
         v["hooks"]["Obsolete"] = v["hooks"]["Stop"].clone();
         assert_eq!(configure(&mut v, "codex", p, "status").unwrap(), "outdated");
-        configure(&mut v, "codex", p, "install").unwrap();
+        configure(&mut v, "codex", p, "uninstall").unwrap();
         assert!(v["hooks"]["Obsolete"].as_array().unwrap().is_empty());
     }
     #[test]
     fn rejects_malformed_without_changes() {
         let mut v = json!({"hooks": {"Stop": false}});
         let before = v.clone();
-        assert!(configure(&mut v, "claude", Path::new("/tmp/hook"), "install").is_err());
+        assert!(configure(&mut v, "claude", Path::new("/tmp/hook"), "uninstall").is_err());
         assert_eq!(v, before);
     }
 }
