@@ -167,4 +167,18 @@ mod tests {
             assert!(!current(source, &root, &helper).unwrap());
         }
     }
+
+    #[test]
+    fn codex_hooks_are_named() {
+        let value: Value = serde_json::from_str(package("codex").unwrap().hooks).unwrap();
+        let mut messages = BTreeSet::new();
+        for (event, groups) in value["hooks"].as_object().unwrap() {
+            let message = groups[0]["hooks"][0]["statusMessage"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{event} has no statusMessage"));
+            let name = message.strip_prefix("Token Tracker: ");
+            assert!(name.is_some_and(|n| !n.trim().is_empty()), "{event}");
+            assert!(messages.insert(message), "{event} repeats {message}");
+        }
+    }
 }

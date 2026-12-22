@@ -5,7 +5,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{TOKEN_TRACKER_HELPER}} codex"
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: prompt submitted"
           }
         ]
       }
@@ -15,7 +16,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{TOKEN_TRACKER_HELPER}} codex"
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: tool started"
           }
         ]
       }
@@ -25,7 +27,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{TOKEN_TRACKER_HELPER}} codex"
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: tool finished"
           }
         ]
       }
@@ -35,7 +38,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{TOKEN_TRACKER_HELPER}} codex"
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: permission requested"
           }
         ]
       }
@@ -45,7 +49,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{TOKEN_TRACKER_HELPER}} codex"
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: turn finished"
           }
         ]
       }
@@ -55,7 +60,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{TOKEN_TRACKER_HELPER}} codex"
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: turn interrupted"
           }
         ]
       }
@@ -65,7 +71,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{TOKEN_TRACKER_HELPER}} codex"
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: session ended"
           }
         ]
       }
@@ -75,7 +82,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{TOKEN_TRACKER_HELPER}} codex"
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: subagent started"
           }
         ]
       }
@@ -85,7 +93,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{TOKEN_TRACKER_HELPER}} codex"
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: subagent finished"
           }
         ]
       }
@@ -95,7 +104,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "{{TOKEN_TRACKER_HELPER}} codex"
+            "command": "{{TOKEN_TRACKER_HELPER}} codex",
+            "statusMessage": "Token Tracker: session started"
           }
         ]
       }
