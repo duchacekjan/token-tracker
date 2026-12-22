@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.1
+
+### Fixed
+
+- Installing, checking or removing the Codex activity plugin no longer fails with "codex CLI timed out" when Codex's remote plugin catalogue is slow to respond.
+
 ## 1.10.0
 
 ### Added
