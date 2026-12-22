@@ -8,6 +8,17 @@ use std::{
 
 const ID: &str = "token-tracker@token-tracker-local";
 
+// Codex fetches its remote plugin catalogue during plugin commands, which can block past our
+// timeout. `-c` is used because `--disable` fails on versions that lack the feature.
+fn argv<'a>(source: &str, args: &[&'a str]) -> Vec<&'a str> {
+    let mut argv = Vec::new();
+    if source == "codex" {
+        argv.extend(["-c", "features.remote_plugin=false"]);
+    }
+    argv.extend_from_slice(args);
+    argv
+}
+
 fn run(source: &str, args: &[&str]) -> Result<Value> {
     if !matches!(source, "codex" | "claude") {
         bail!("Unknown client");
@@ -27,7 +38,7 @@ fn run(source: &str, args: &[&str]) -> Result<Value> {
     let out = tempfile::tempfile()?;
     let err = tempfile::tempfile()?;
     let mut child = Command::new(source)
-        .args(args)
+        .args(argv(source, args))
         .env("PATH", std::env::join_paths(paths)?)
         .stdin(Stdio::null())
         .stdout(Stdio::from(out.try_clone()?))
@@ -182,4 +193,31 @@ pub(super) fn uninstall(source: &str, root: &Path) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::argv;
+
+    #[test]
+    fn codex_calls_disable_remote_plugin_catalogue() {
+        assert_eq!(
+            argv("codex", &["plugin", "list", "--json"]),
+            [
+                "-c",
+                "features.remote_plugin=false",
+                "plugin",
+                "list",
+                "--json"
+            ]
+        );
+    }
+
+    #[test]
+    fn claude_argv_is_unchanged() {
+        assert_eq!(
+            argv("claude", &["plugin", "list", "--json"]),
+            ["plugin", "list", "--json"]
+        );
+    }
 }
